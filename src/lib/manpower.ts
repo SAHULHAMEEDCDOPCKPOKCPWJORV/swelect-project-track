@@ -61,9 +61,24 @@ export function isManpowerSection(section: string | null | undefined): boolean {
   return /civil/i.test(s) || /site\s*(and\s*|&\s*)?execution/i.test(s);
 }
 
-/** Civil & Site Execution activities of the Master Schedule, in Master Schedule order. */
-export function manpowerActivities(acts: Activity[]): Activity[] {
-  return acts.filter((a) => isManpowerSection(a.section)).sort((a, b) => a.sNo - b.sNo);
+/** Section names compared without regard to case or extra spaces. */
+export const sectionKey = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Manpower activities of the Master Schedule, in Master Schedule order. A project can choose its own manpower
+ * sections (e.g. "CIVIL & STRUCTURAL WORKS" and "BESS INSTALLATION"); without a choice, the Civil & Site
+ * Execution sections are used.
+ */
+export function manpowerActivities(acts: Activity[], sections?: string[] | null): Activity[] {
+  const pick = sections?.length ? new Set(sections.map(sectionKey)) : null;
+  return acts.filter((a) => (pick ? pick.has(sectionKey(a.section)) : isManpowerSection(a.section))).sort((a, b) => a.sNo - b.sNo);
+}
+
+/** The project's sections in Master Schedule order (first appearance). */
+export function scheduleSections(acts: Activity[]): string[] {
+  const seen = new Map<string, string>();
+  for (const a of [...acts].sort((x, y) => x.sNo - y.sNo)) if (a.section && !seen.has(sectionKey(a.section))) seen.set(sectionKey(a.section), a.section);
+  return [...seen.values()];
 }
 
 export const weekdayOf = (date: string) => WEEKDAYS[toDate(date).getUTCDay()];
@@ -188,12 +203,12 @@ export interface ActivityView {
   active: boolean;
 }
 
-export function activityViews(acts: Activity[], daily: MPDaily[], settings: MPActivitySetting[], holidays: CompanyHoliday[], today: string): ActivityView[] {
+export function activityViews(acts: Activity[], daily: MPDaily[], settings: MPActivitySetting[], holidays: CompanyHoliday[], today: string, sections?: string[] | null): ActivityView[] {
   const hmap = approvedHolidayMap(holidays);
   const recs = new Map<string, MPDaily[]>();
   for (const r of daily) (recs.get(r.activityId) ?? recs.set(r.activityId, []).get(r.activityId)!).push(r);
   const set = new Map(settings.map((s) => [s.activityId, s]));
-  return manpowerActivities(acts).map((a) => {
+  return manpowerActivities(acts, sections).map((a) => {
     const days = buildDays(a, recs.get(a.activityId) ?? [], hmap, today);
     const range = activityRange(a, today);
     return {
@@ -213,9 +228,9 @@ export function actualPerDay(v: Pick<ActivityView, 'totals'>): number | null {
   return v.totals.avgActual == null ? null : Math.round(v.totals.avgActual * 10) / 10;
 }
 
-/** Saved manpower whose activity is no longer in the Civil & Site Execution schedule (kept, shown for review). */
-export function orphanRecords(acts: Activity[], daily: MPDaily[]): MPDaily[] {
-  const ids = new Set(manpowerActivities(acts).map((a) => a.activityId));
+/** Saved manpower whose activity is no longer in the manpower sections of the schedule (kept, shown for review). */
+export function orphanRecords(acts: Activity[], daily: MPDaily[], sections?: string[] | null): MPDaily[] {
+  const ids = new Set(manpowerActivities(acts, sections).map((a) => a.activityId));
   return daily.filter((r) => !ids.has(r.activityId));
 }
 

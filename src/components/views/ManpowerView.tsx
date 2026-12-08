@@ -5,14 +5,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, CalendarDays, Check, ListChecks, Lock, FileDown, FileSpreadsheet, HardHat, Plus, RefreshCw, Search, ShieldCheck, Trash2, UserRound, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ListChecks, Lock, FileDown, FileSpreadsheet, HardHat, Layers, Plus, RefreshCw, Search, ShieldCheck, Trash2, UserRound, X } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Empty, Field, Input, Modal, Select, Spinner, tooltipStyle } from '../ui';
 import { api, type ManpowerData, type ManpowerEntry } from '@/lib/api';
 import { todayIso } from '@/lib/calendar';
 import {
-  activityViews, actualPerDay, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
+  activityViews, actualPerDay, isManpowerSection, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
   type ActivityView, type DayRow, type MPDaily,
 } from '@/lib/manpower';
 import { TN_YEARS } from '@/lib/tnHolidays';
@@ -90,9 +90,21 @@ export default function ManpowerView() {
   const canEdit = !!data?.canEdit && user.canEdit;
   const holidays = data?.holidays ?? [];
   // Live from the Master Schedule open in the app (falls back to the server copy): renames and new actual dates show at once.
-  const civil = useMemo(() => manpowerActivities(activities.length ? activities : data?.activities ?? []), [activities, data?.activities]);
-  const views = useMemo(() => (data ? activityViews(civil, daily, data.settings, holidays, today) : []), [civil, daily, data, holidays, today]);
-  const orphans = useMemo(() => (data ? orphanRecords(civil, daily) : []), [civil, daily, data]);
+  const mpSections = data?.sections ?? null;
+  const civil = useMemo(() => manpowerActivities(activities.length ? activities : data?.activities ?? [], mpSections), [activities, data?.activities, mpSections]);
+  const views = useMemo(() => (data ? activityViews(civil, daily, data.settings, holidays, today, mpSections) : []), [civil, daily, data, holidays, today, mpSections]);
+  const orphans = useMemo(() => (data ? orphanRecords(civil, daily, mpSections) : []), [civil, daily, data, mpSections]);
+  // Section picker: which Master Schedule sections get Manpower Management in this project.
+  const secLabel = mpSections?.length ? mpSections.join(' · ') : 'Civil and Site Execution';
+  const [secOpen, setSecOpen] = useState(false);
+  const [secPick, setSecPick] = useState<string[]>([]);
+  const [secBusy, setSecBusy] = useState(false);
+  const saveSections = async (list: string[]) => {
+    setSecBusy(true);
+    try { await api.setManpowerSections(pid, list); setSecOpen(false); await load(); toast(list.length ? `Manpower sections: ${list.join(', ')}` : 'Manpower back to the Civil & Site Execution sections'); }
+    catch (e) { toast((e as Error).message, 'err'); }
+    finally { setSecBusy(false); }
+  };
   const incharges = useMemo(() => {
     const s = new Set<string>();
     for (const i of data?.incharges ?? []) if (i.active) s.add(i.name);
@@ -170,7 +182,8 @@ export default function ManpowerView() {
 
   const exportCtx = () => ({
     project: data!.project, today, dashboard: dash, views: filtered, holidays,
-    scope: filtering ? [from || to ? `${from ? dmy(from) : 'start'} to ${to ? dmy(to) : 'end'}` : '', actFilter ? 'one activity' : '', incFilter ? `site incharge ${incFilter}` : '', !types.work || !types.holiday ? `day types: ${(Object.keys(types) as (keyof DayTypes)[]).filter((k) => types[k]).join(', ')}` : '', search ? `search "${search}"` : ''].filter(Boolean).join(' · ') : 'All Civil & Site Execution activities, all dates',
+    sections: secLabel,
+    scope: filtering ? [from || to ? `${from ? dmy(from) : 'start'} to ${to ? dmy(to) : 'end'}` : '', actFilter ? 'one activity' : '', incFilter ? `site incharge ${incFilter}` : '', !types.work || !types.holiday ? `day types: ${(Object.keys(types) as (keyof DayTypes)[]).filter((k) => types[k]).join(', ')}` : '', search ? `search "${search}"` : ''].filter(Boolean).join(' · ') : `All ${secLabel} activities, all dates`,
   });
   const [busyExport, setBusyExport] = useState<'' | 'xlsx' | 'pdf'>('');
   const doExport = async (kind: 'xlsx' | 'pdf') => {
@@ -189,18 +202,38 @@ export default function ManpowerView() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="MANPOWER MANAGEMENT" subtitle="Daily Manpower Planning & Actual Deployment – Civil and Site Execution."
+      <PageHeader title="MANPOWER MANAGEMENT" subtitle={`Daily Manpower Planning & Actual Deployment – ${secLabel}.`}
         right={
           <div className="flex flex-wrap items-center gap-2">
             <span className={clsx('text-xs', saving === 'error' ? 'text-rose-400' : 'text-slate-400')}>
               {saving === 'saving' ? 'Saving…' : saving === 'saved' ? <span className="inline-flex items-center gap-1 text-emerald-300"><Check className="h-3.5 w-3.5" />All changes saved</span> : saving === 'error' ? 'Not saved' : canEdit ? 'Changes save automatically' : 'View only'}
             </span>
+            {canEdit && <Button variant="outline" size="sm" onClick={() => { setSecPick(mpSections ?? (data.allSections ?? []).filter((x) => isManpowerSection(x))); setSecOpen((o) => !o); }}><Layers className="h-4 w-4" />Sections</Button>}
             {user.canExport && <>
               <Button variant="outline" size="sm" loading={busyExport === 'xlsx'} onClick={() => void doExport('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</Button>
               <Button variant="outline" size="sm" loading={busyExport === 'pdf'} onClick={() => void doExport('pdf')}><FileDown className="h-4 w-4" />PDF</Button>
             </>}
           </div>
         } />
+
+      {secOpen && canEdit && (
+        <div className="rounded-xl border border-brand-blue/40 bg-dark-900/90 p-4">
+          <div className="mb-1 text-sm font-bold text-white">Manpower sections of this project</div>
+          <p className="mb-3 text-xs text-slate-400">Activities of the ticked Master Schedule sections get daily manpower planning. Saved manpower of a section you untick is kept.</p>
+          <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+            {(data.allSections ?? []).map((sec) => (
+              <label key={sec} className="flex cursor-pointer items-center gap-2 rounded-lg border border-dark-700 px-3 py-2 text-sm text-slate-200 hover:border-dark-500">
+                <input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={secPick.includes(sec)} onChange={(e) => setSecPick((cur) => (e.target.checked ? [...cur, sec] : cur.filter((x) => x !== sec)))} />{sec}
+              </label>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" loading={secBusy} disabled={!secPick.length} onClick={() => void saveSections(secPick)}><Check className="h-4 w-4" />Save sections</Button>
+            {mpSections && <Button variant="ghost" size="sm" disabled={secBusy} onClick={() => void saveSections([])}>Use Civil &amp; Site Execution (default)</Button>}
+            <Button variant="ghost" size="sm" onClick={() => setSecOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
 
       {/* Dashboard summary: always from saved records (and the filters below). */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -224,7 +257,7 @@ export default function ManpowerView() {
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <AlertTriangle className="mr-1.5 inline h-4 w-4" />
           {flagged > 0 && <>{flagged} saved day record{flagged === 1 ? ' is' : 's are'} outside the activity&apos;s current actual dates (the Master Schedule changed). They are kept and marked <b>Review</b> in the daily view. </>}
-          {orphans.length > 0 && <>{orphans.length} saved record{orphans.length === 1 ? ' belongs' : 's belong'} to activities no longer in Civil &amp; Site Execution ({[...new Set(orphans.map((o) => o.activityName || o.activityId))].slice(0, 4).join(', ')}). They are kept and included in the Excel export.</>}
+          {orphans.length > 0 && <>{orphans.length} saved record{orphans.length === 1 ? ' belongs' : 's belong'} to activities no longer in the manpower sections ({[...new Set(orphans.map((o) => o.activityName || o.activityId))].slice(0, 4).join(', ')}). They are kept and included in the Excel export.</>}
         </div>
       )}
 
@@ -256,7 +289,7 @@ export default function ManpowerView() {
       </div>
 
       {!views.length ? (
-        <Empty icon={<HardHat className="h-8 w-8" />} title="No Civil & Site Execution activities" text="This project's Master Schedule has no activity in a Civil or Site Execution section yet. Activities appear here automatically when they are added there." />
+        <Empty icon={<HardHat className="h-8 w-8" />} title={mpSections ? 'No activities in the manpower sections' : 'No Civil & Site Execution activities'} text={mpSections ? `None of the chosen sections (${secLabel}) has an activity yet. Use Sections to choose others.` : "This project's Master Schedule has no activity in a Civil or Site Execution section yet. Activities appear here automatically when they are added there, or use Sections to choose other sections."} />
       ) : tab === 'summary' ? (
         <ManpowerSheet views={filtered} canEdit={canEdit} today={today} queue={queue} onActivity={(id, p) => void setActivity(id, p)} onOpen={setDetail} />
       ) : tab === 'reports' ? (

@@ -41,6 +41,8 @@ export interface ManpowerData {
   project: { id: string; name: string; location: string; capacityMw: number };
   activities: Activity[]; daily: MPDaily[]; settings: MPActivitySetting[]; incharges: SiteIncharge[]; holidays: CompanyHoliday[];
   today: string; canEdit: boolean; isAdmin: boolean;
+  /** Chosen manpower sections (null = Civil & Site Execution) and all sections of the project's schedule. */
+  sections?: string[] | null; allSections?: string[];
 }
 
 export class ApiError extends Error {
@@ -85,6 +87,7 @@ export const api = {
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil & Site Execution) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
+  setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),
   saveManpower: (id: string, entries: ManpowerEntry[]) => req<{ saved: MPDaily[] }>(`/api/projects/${encodeURIComponent(id)}/manpower`, { method: 'PUT', json: { entries } }),
   setActivityIncharge: (id: string, activityId: string, siteIncharge: string | null) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/manpower/settings`, { method: 'PUT', json: { activityId, siteIncharge } }),
   setActivityManpower: (id: string, activityId: string, patch: { siteIncharge?: string | null; plannedManpower?: number | null }) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/manpower/settings`, { method: 'PUT', json: { activityId, ...patch } }),

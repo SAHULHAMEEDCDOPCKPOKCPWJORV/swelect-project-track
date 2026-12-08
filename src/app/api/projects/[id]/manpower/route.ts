@@ -4,7 +4,8 @@ import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { manpowerStore } from '@/server/manpowerStore';
-import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, type MPDaily } from '@/lib/manpower';
+import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, scheduleSections, type MPDaily } from '@/lib/manpower';
+import { getManpowerSections } from '@/server/manpowerSections';
 import { isValidIso, todayIso } from '@/lib/calendar';
 import { canEditModule } from '@/lib/access';
 
@@ -19,10 +20,12 @@ export const GET = handler(async (_req: Request, ctx: Ctx) => {
   const project = await store.getProject(id);
   if (!project) throw new HttpError(404, 'Project not found');
   const mp = manpowerStore();
-  const [acts, daily, settings, incharges, holidays] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listSettings(id), mp.listIncharges(id), mp.listHolidays()]);
+  const [acts, daily, settings, incharges, holidays, sections] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listSettings(id), mp.listIncharges(id), mp.listHolidays(), getManpowerSections(id)]);
   return ok({
     project: { id: project.id, name: project.name, location: [project.district, project.state].filter(Boolean).join(', '), capacityMw: project.capacityMw },
-    activities: manpowerActivities(acts),
+    activities: manpowerActivities(acts, sections),
+    // the chosen manpower sections (null = Civil & Site Execution) and all sections of the schedule
+    sections, allSections: scheduleSections(acts),
     daily, settings, incharges, holidays,
     today: todayIso(),
     canEdit: canEditModule(u, 'manpower'),
@@ -46,8 +49,8 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   if (entries.length > 500) throw new HttpError(400, 'At most 500 entries per save');
 
   const mp = manpowerStore();
-  const [acts, existing, holidays] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listHolidays()]);
-  const civil = new Map(manpowerActivities(acts).map((a) => [a.activityId, a]));
+  const [acts, existing, holidays, sections] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listHolidays(), getManpowerSections(id)]);
+  const civil = new Map(manpowerActivities(acts, sections).map((a) => [a.activityId, a]));
   const have = new Map(existing.map((r) => [`${r.activityId}|${r.date}`, r]));
   const hmap = approvedHolidayMap(holidays);
   const today = todayIso();

@@ -3,6 +3,7 @@ import { refitProject, sanitizeProjectInput, assertCodeFree } from '@/server/pro
 import { assertProjectAccess, assertProjectVisible, checkPassword, forgetPassword, lockState } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { cleanGroup, getGroups, setProjectGroup, withGroup } from '@/server/projectGroups';
+import { setManpowerSections } from '@/server/manpowerSections';
 import { clientIp, enforce, LIMITS } from '@/server/rateLimit';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -65,6 +66,7 @@ export const DELETE = handler(async (req: Request, ctx: Ctx) => {
   await store.deleteProject(id);
   await forgetPassword(id);
   await setProjectGroup(id, '');
+  await setManpowerSections(id, []);
   await store.addAudit([audit(u, { action: 'PROJECT_DELETED', projectId: id, projectName: prev.name, newValue: `Deleted with project password and signed declaration by ${u.email}` })]);
   return ok({ ok: true });
 });

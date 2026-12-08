@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activityRange, activityViews, actualPerDay, bandOf, buildDays, cleanCount, dashboardOf, deploymentOf, isManpowerSection, manpowerActivities,
+  activityRange, activityViews, actualPerDay, bandOf, buildDays, cleanCount, dashboardOf, deploymentOf, isManpowerSection, manpowerActivities, scheduleSections,
   periodReport, approvedHolidayMap, orphanRecords, type CompanyHoliday, type MPDaily,
 } from '../../src/lib/manpower';
 import { WorkCalendar } from '../../src/lib/calendar';
@@ -22,6 +22,19 @@ test('only Civil & Site Execution sections are included', () => {
     assert.ok(!isManpowerSection(s), s);
   const list = manpowerActivities([act('A3', 'PROCUREMENT & MATERIALS', null, null), act('A2', 'CIVIL AND SITE EXECUTION', null, null), act('A1', 'CIVIL AND SITE EXECUTION', null, null)]);
   assert.deepEqual(list.map((a) => a.activityId), ['A1', 'A2']); // Master Schedule order
+});
+
+test('a project can choose its own manpower sections', () => {
+  const acts = [act('B4', 'BESS INSTALLATION (1 MW / 5 MWh LFP)', null, null), act('B3', 'PROCUREMENT', null, null), act('B2', 'CIVIL & STRUCTURAL WORKS', null, null), act('B5', 'TESTING', null, null)];
+  // default rule: only the civil section
+  assert.deepEqual(manpowerActivities(acts).map((a) => a.activityId), ['B2']);
+  // chosen sections (case and spaces do not matter), in Master Schedule order
+  const pick = ['civil & structural  works', 'BESS INSTALLATION (1 MW / 5 MWh LFP)'];
+  assert.deepEqual(manpowerActivities(acts, pick).map((a) => a.activityId), ['B2', 'B4']);
+  assert.deepEqual(manpowerActivities(acts, []).map((a) => a.activityId), ['B2']); // empty = default
+  assert.deepEqual(activityViews(acts, [], [], [], '2026-12-01', pick).map((v) => v.activity.activityId), ['B2', 'B4']);
+  assert.equal(orphanRecords(acts, [rec('B4', '2026-12-01', 3), rec('B3', '2026-12-01', 2)], pick).length, 1); // only the procurement record
+  assert.deepEqual(scheduleSections(acts), ['CIVIL & STRUCTURAL WORKS', 'PROCUREMENT', 'BESS INSTALLATION (1 MW / 5 MWh LFP)', 'TESTING']);
 });
 
 test('daily rows: every date from actual start to actual end, Sundays included as working days', () => {

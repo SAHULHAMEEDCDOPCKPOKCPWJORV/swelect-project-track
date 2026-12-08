@@ -4,6 +4,7 @@ import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { manpowerStore } from '@/server/manpowerStore';
 import { cleanCount, manpowerActivities, MAX_MANPOWER } from '@/lib/manpower';
+import { getManpowerSections } from '@/server/manpowerSections';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,8 +16,8 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   const project = await store.getProject(id);
   if (!project) throw new HttpError(404, 'Project not found');
   const b = await body<{ activityId?: string; siteIncharge?: string | null; plannedManpower?: number | string | null }>(req);
-  const a = manpowerActivities(await store.listActivities(id)).find((x) => x.activityId === String(b.activityId ?? '').toUpperCase());
-  if (!a) throw new HttpError(400, 'Not a Civil & Site Execution activity of this project');
+  const a = manpowerActivities(await store.listActivities(id), await getManpowerSections(id)).find((x) => x.activityId === String(b.activityId ?? '').toUpperCase());
+  if (!a) throw new HttpError(400, 'Not a manpower activity of this project');
   const mp = manpowerStore();
   const cur = (await mp.listSettings(id)).find((x) => x.activityId === a.activityId);
   const next = { activityId: a.activityId, siteIncharge: cur?.siteIncharge ?? null, plannedManpower: cur?.plannedManpower ?? null, activityName: a.activityName, sNo: a.sNo };
