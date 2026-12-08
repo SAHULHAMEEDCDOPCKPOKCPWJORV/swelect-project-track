@@ -3,11 +3,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, Search, Route, Columns2, Table2, MoveHorizontal, Plus, Columns3 } from 'lucide-react';
 import { useApp } from '../AppShell';
-import { Card, C, STATUS_COLORS, SERIES, Select, Input, StatusBadge } from '../ui';
+import { SERIES, Select, Input, StatusBadge } from '../ui';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { AddActivityModal } from './ScheduleSheet';
-import { GanttInsights } from '../GanttInsights';
-import { SCurvePanel } from '../SCurvePanel';
 import { Flag } from 'lucide-react';
 import { addDays, diffDays, fmt, toDate, toIso } from '@/lib/calendar';
 import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
@@ -314,32 +312,6 @@ export default function GanttView() {
         </div>
       </div>
 
-      <SCurvePanel curve={m.curve} today={m.today} baseline={project!.plannedEndDate > m.kpis.plannedFinish ? project!.plannedEndDate : m.kpis.plannedFinish} forecast={m.kpis.forecastFinish} actualPct={m.kpis.overallProgress} height={280} />
-      <GanttInsights />
-
-      <Card title="Programme Overview" subtitle="Section envelopes: planned (outline) vs forecast (fill) with progress">
-        <div className="space-y-1.5">
-          {m.sections.map((s, i) => {
-            const total = Math.max(1, totalDays);
-            const left = (diffDays(start, s.start) / total) * 100;
-            const width = ((diffDays(s.start, s.finish) + 1) / total) * 100;
-            const fw = ((diffDays(s.start, s.forecastFinish) + 1) / total) * 100;
-            const late = s.forecastFinish > s.finish;
-            return (
-              <div key={s.key} className="flex items-center gap-3 text-xs">
-                <div className="w-28 shrink-0 truncate text-slate-300 sm:w-56"><span className="mr-1.5 text-slate-500">{i + 1}.</span>{s.key}</div>
-                <div className="relative h-5 flex-1 rounded bg-dark-900">
-                  <div className="absolute top-0.5 h-4 rounded border" style={{ left: `${left}%`, width: `${width}%`, borderColor: colorOf(s.key) }} />
-                  <div className="absolute top-1.5 h-2 rounded opacity-50" style={{ left: `${left}%`, width: `${fw}%`, background: late ? C.rose : C.emerald }} />
-                  <div className="absolute top-1.5 h-2 rounded" style={{ left: `${left}%`, width: `${(fw * s.actual) / 100}%`, background: C.amber }} />
-                  <div className="absolute top-0 h-5 w-px bg-solar-gold" style={{ left: `${(diffDays(start, m.today) / total) * 100}%` }} />
-                </div>
-                <div className="w-24 shrink-0 text-right font-mono text-[11px] text-slate-400 sm:w-28 sm:text-xs">{s.actual}% · <span className={late ? 'text-brand-rose' : 'text-brand-emerald'}>{fmt(s.forecastFinish).slice(0, 5)}</span></div>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
       {addOpen && <AddActivityModal open onClose={() => setAddOpen(false)} />}
     </div>
   );
