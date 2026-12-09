@@ -11,7 +11,7 @@ export interface ManpowerExportCtx {
   holidays: CompanyHoliday[];
   /** Filter description shown on the report, e.g. "01-12-2026 to 31-12-2026". */
   scope: string;
-  /** The manpower sections, e.g. "Civil and Site Execution" or "CIVIL & STRUCTURAL WORKS · BESS INSTALLATION". */
+  /** The manpower sections, e.g. "Civil, Site Execution and Construction" or "CIVIL & STRUCTURAL WORKS · BESS INSTALLATION". */
   sections?: string;
 }
 
@@ -47,7 +47,7 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
     ['Colours', 'Green 100% · Orange 75% to below 100% · Red below 75% (manpower deployment, not staff performance)'],
   ];
   s.addRow(['SWELECT Project Control – Manpower Management']).font = { bold: true, size: 14 };
-  s.addRow([`Daily Manpower Planning & Actual Deployment – ${x.sections || 'Civil and Site Execution'}`]).font = { italic: true };
+  s.addRow([`Daily Manpower Planning & Actual Deployment – ${x.sections || 'Civil, Site Execution and Construction'}`]).font = { italic: true };
   s.addRow([]);
   for (const r of rows) { const row = s.addRow(r); row.getCell(1).font = { bold: true }; }
 
@@ -115,7 +115,7 @@ export async function exportManpowerPdf(x: ManpowerExportCtx) {
   banner();
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
-  doc.text(clean(`Daily Manpower Planning & Actual Deployment - ${x.sections || 'Civil and Site Execution'}`), 10, 26);
+  doc.text(clean(`Daily Manpower Planning & Actual Deployment - ${x.sections || 'Civil, Site Execution and Construction'}`), 10, 26);
   autoTable(doc, {
     startY: 30, theme: 'grid', styles: { fontSize: 9 }, headStyles: { fillColor: navy },
     head: [['Project', 'Location', 'Capacity', 'Scope']],

@@ -14,11 +14,13 @@ const rec = (activityId: string, date: string, actual: number | null, extra: Par
   ({ activityId, date, planned: null, actual, siteIncharge: null, remarks: null, offDayWork: false, ...extra });
 const hol = (date: string, name: string, status: CompanyHoliday['status']): CompanyHoliday => ({ date, name, source: 'Company', reference: null, status });
 
-test('only Civil & Site Execution sections are included', () => {
+test('only Civil, Site Execution and Construction sections are included by default', () => {
   assert.ok(isManpowerSection('CIVIL AND SITE EXECUTION'));
   assert.ok(isManpowerSection('Civil & Infrastructure Works'));
   assert.ok(isManpowerSection('Site Execution'));
-  for (const s of ['PROCUREMENT & MATERIALS', 'ENGINEERING, DESIGN AND DRAWINGS', 'LAND AND SITE DEVELOPMENT', 'OHTL – OVERHEAD TRANSMISSION LINE', 'Mechanical Installation'])
+  assert.ok(isManpowerSection('CONSTRUCTION'));
+  assert.ok(isManpowerSection('Construction Works'));
+  for (const s of ['PROCUREMENT & MATERIALS', 'ENGINEERING, DESIGN AND DRAWINGS', 'LAND AND SITE DEVELOPMENT', 'OHTL – OVERHEAD TRANSMISSION LINE', 'Mechanical Installation', 'PERFORMANCE TEST, TRIAL RUN & COD', 'FACILITY HANDOVER'])
     assert.ok(!isManpowerSection(s), s);
   const list = manpowerActivities([act('A3', 'PROCUREMENT & MATERIALS', null, null), act('A2', 'CIVIL AND SITE EXECUTION', null, null), act('A1', 'CIVIL AND SITE EXECUTION', null, null)]);
   assert.deepEqual(list.map((a) => a.activityId), ['A1', 'A2']); // Master Schedule order

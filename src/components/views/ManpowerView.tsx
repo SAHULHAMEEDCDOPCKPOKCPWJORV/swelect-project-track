@@ -1,6 +1,6 @@
 'use client';
-// MANPOWER MANAGEMENT – Daily Manpower Planning & Actual Deployment – Civil and Site Execution.
-// Activities come live from the Master Schedule (Civil & Site Execution sections only); only manpower numbers
+// MANPOWER MANAGEMENT – Daily Manpower Planning & Actual Deployment – Civil, Site Execution & Construction (or the project's chosen sections).
+// Activities come live from the Master Schedule (the manpower sections only); only manpower numbers
 // are stored here. Every change is saved automatically.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
@@ -12,7 +12,7 @@ import { Button, Card, Empty, Field, Input, Modal, Select, Spinner, tooltipStyle
 import { api, type ManpowerData, type ManpowerEntry } from '@/lib/api';
 import { todayIso } from '@/lib/calendar';
 import {
-  activityViews, actualPerDay, isManpowerSection, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
+  activityViews, actualPerDay, isManpowerSection, DEFAULT_MANPOWER_LABEL, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
   type ActivityView, type DayRow, type MPDaily,
 } from '@/lib/manpower';
 import { TN_YEARS } from '@/lib/tnHolidays';
@@ -95,13 +95,13 @@ export default function ManpowerView() {
   const views = useMemo(() => (data ? activityViews(civil, daily, data.settings, holidays, today, mpSections) : []), [civil, daily, data, holidays, today, mpSections]);
   const orphans = useMemo(() => (data ? orphanRecords(civil, daily, mpSections) : []), [civil, daily, data, mpSections]);
   // Section picker: which Master Schedule sections get Manpower Management in this project.
-  const secLabel = mpSections?.length ? mpSections.join(' · ') : 'Civil and Site Execution';
+  const secLabel = mpSections?.length ? mpSections.join(' · ') : DEFAULT_MANPOWER_LABEL;
   const [secOpen, setSecOpen] = useState(false);
   const [secPick, setSecPick] = useState<string[]>([]);
   const [secBusy, setSecBusy] = useState(false);
   const saveSections = async (list: string[]) => {
     setSecBusy(true);
-    try { await api.setManpowerSections(pid, list); setSecOpen(false); await load(); toast(list.length ? `Manpower sections: ${list.join(', ')}` : 'Manpower back to the Civil & Site Execution sections'); }
+    try { await api.setManpowerSections(pid, list); setSecOpen(false); await load(); toast(list.length ? `Manpower sections: ${list.join(', ')}` : `Manpower back to the ${DEFAULT_MANPOWER_LABEL} sections`); }
     catch (e) { toast((e as Error).message, 'err'); }
     finally { setSecBusy(false); }
   };
@@ -229,7 +229,7 @@ export default function ManpowerView() {
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" loading={secBusy} disabled={!secPick.length} onClick={() => void saveSections(secPick)}><Check className="h-4 w-4" />Save sections</Button>
-            {mpSections && <Button variant="ghost" size="sm" disabled={secBusy} onClick={() => void saveSections([])}>Use Civil &amp; Site Execution (default)</Button>}
+            {mpSections && <Button variant="ghost" size="sm" disabled={secBusy} onClick={() => void saveSections([])}>Use Civil, Site Execution &amp; Construction (default)</Button>}
             <Button variant="ghost" size="sm" onClick={() => setSecOpen(false)}>Cancel</Button>
           </div>
         </div>
@@ -289,7 +289,7 @@ export default function ManpowerView() {
       </div>
 
       {!views.length ? (
-        <Empty icon={<HardHat className="h-8 w-8" />} title={mpSections ? 'No activities in the manpower sections' : 'No Civil & Site Execution activities'} text={mpSections ? `None of the chosen sections (${secLabel}) has an activity yet. Use Sections to choose others.` : "This project's Master Schedule has no activity in a Civil or Site Execution section yet. Activities appear here automatically when they are added there, or use Sections to choose other sections."} />
+        <Empty icon={<HardHat className="h-8 w-8" />} title={mpSections ? 'No activities in the manpower sections' : `No ${DEFAULT_MANPOWER_LABEL} activities`} text={mpSections ? `None of the chosen sections (${secLabel}) has an activity yet. Use Sections to choose others.` : "This project's Master Schedule has no activity in a Civil or Site Execution section yet. Activities appear here automatically when they are added there, or use Sections to choose other sections."} />
       ) : tab === 'summary' ? (
         <ManpowerSheet views={filtered} canEdit={canEdit} today={today} queue={queue} onActivity={(id, p) => void setActivity(id, p)} onOpen={setDetail} />
       ) : tab === 'reports' ? (
@@ -305,7 +305,7 @@ export default function ManpowerView() {
 }
 
 // ───────────────────────── Manpower Sheet (activity summary + daily grid, type straight in) ─────────────────────────
-// S.No, Activity, Actual Start Date and Actual End Date come from the Master Schedule (Civil & Site Execution) and are
+// S.No, Activity, Actual Start Date and Actual End Date come from the Master Schedule (the manpower sections) and are
 // never edited here. The day columns run from the earliest actual start to the latest actual end of the activities.
 // Planned manpower, site incharge and each day's actual manpower are typed straight into the grid.
 

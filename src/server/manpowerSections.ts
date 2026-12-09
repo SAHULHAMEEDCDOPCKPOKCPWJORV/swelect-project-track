@@ -1,6 +1,6 @@
 // The sections of a project whose activities get Manpower Management. Settings key "manpower.sections":
 //   { [projectId]: ["CIVIL & STRUCTURAL WORKS", "BESS INSTALLATION (1 MW / 5 MWh LFP)"] }
-// A project without an entry uses the Civil & Site Execution sections (isManpowerSection).
+// A project without an entry uses the Civil, Site Execution & Construction sections (isManpowerSection).
 import { getSetting, setSetting } from './db';
 import { TtlCache } from './resilience';
 
@@ -16,7 +16,7 @@ async function all(): Promise<All> {
   return cache.get('all')!;
 }
 
-/** The chosen sections, or null when the project uses the default (Civil & Site Execution). */
+/** The chosen sections, or null when the project uses the default (Civil, Site Execution & Construction). */
 export async function getManpowerSections(projectId: string): Promise<string[] | null> {
   const v = (await all())[projectId];
   return Array.isArray(v) && v.length ? v.map(String) : null;

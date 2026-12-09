@@ -7,7 +7,7 @@ import { scheduleSections, sectionKey } from '@/lib/manpower';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** PUT { sections: ["CIVIL & STRUCTURAL WORKS", ...] } — [] or null goes back to the Civil & Site Execution sections. */
+/** PUT { sections: ["CIVIL & STRUCTURAL WORKS", ...] } — [] or null goes back to the Civil, Site Execution & Construction sections. */
 export const PUT = handler(async (req: Request, ctx: Ctx) => {
   const u = await requireUser({ edit: true, module: 'manpower' });
   const { id } = await ctx.params;
@@ -26,6 +26,6 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   const chosen = own.filter((s) => want.includes(sectionKey(s)));
   const before = await getManpowerSections(id);
   await setManpowerSections(id, chosen);
-  await store.addAudit([audit(u, { action: 'MANPOWER_SECTIONS_SET', projectId: id, projectName: project.name, fieldName: 'manpowerSections', oldValue: before ? before.join(' | ') : 'Civil & Site Execution (default)', newValue: chosen.length ? chosen.join(' | ') : 'Civil & Site Execution (default)' })]);
+  await store.addAudit([audit(u, { action: 'MANPOWER_SECTIONS_SET', projectId: id, projectName: project.name, fieldName: 'manpowerSections', oldValue: before ? before.join(' | ') : 'Civil, Site Execution & Construction (default)', newValue: chosen.length ? chosen.join(' | ') : 'Civil, Site Execution & Construction (default)' })]);
   return ok({ sections: chosen.length ? chosen : null });
 });

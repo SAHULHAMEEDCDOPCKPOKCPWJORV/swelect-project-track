@@ -41,7 +41,7 @@ export interface ManpowerData {
   project: { id: string; name: string; location: string; capacityMw: number };
   activities: Activity[]; daily: MPDaily[]; settings: MPActivitySetting[]; incharges: SiteIncharge[]; holidays: CompanyHoliday[];
   today: string; canEdit: boolean; isAdmin: boolean;
-  /** Chosen manpower sections (null = Civil & Site Execution) and all sections of the project's schedule. */
+  /** Chosen manpower sections (null = Civil, Site Execution & Construction) and all sections of the project's schedule. */
   sections?: string[] | null; allSections?: string[];
 }
 
@@ -85,7 +85,7 @@ export const api = {
   projects: () => req<{ projects: Project[]; summaries: ProjectSummary[]; groupOrder?: string[] }>('/api/projects'),
   project: (id: string) => req<{ project: Project; activities: Activity[] }>(`/api/projects/${encodeURIComponent(id)}`),
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
-  // ── Manpower Management (Civil & Site Execution) ──
+  // ── Manpower Management (Civil, Site Execution & Construction) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
   projectOpened: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/opened`, { method: 'POST' }),
   setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),

@@ -13,7 +13,7 @@ export const canSeeActivity = (u: { department: string; role: string }, a: Pick<
 // ───────── Access control: which parts of the app each account can use ─────────
 export const MODULES = [
   { key: 'projects', label: 'Projects', hint: 'Project list, Master Schedule, Gantt, dashboard, delays, reports, holidays' },
-  { key: 'manpower', label: 'Manpower Management', hint: 'Civil & Site Execution daily manpower: Site Execution and Planning teams only' },
+  { key: 'manpower', label: 'Manpower Management', hint: 'Civil, Site Execution & Construction daily manpower: Site Execution and Planning teams only' },
   { key: 'news', label: 'Solar News', hint: 'Daily industry news digest' },
   { key: 'reputation', label: 'Reputation', hint: 'Mentions, reviews, reputation report' },
   { key: 'social', label: 'Social Media', hint: 'Own channels and competitor benchmark' },
@@ -37,7 +37,7 @@ export function defaultAccess(u: U): AccessMap {
   const mkt = u.department === 'MKT';
   return {
     projects: project ? 'edit' : 'none',
-    // Civil & Site Execution manpower: Site Execution and Planning only (admins always have it).
+    // Civil, Site Execution & Construction manpower: Site Execution and Planning only (admins always have it).
     manpower: u.department === 'SITE' || u.department === 'PLAN' ? 'edit' : 'none',
     news: 'view',
     reputation: mkt ? 'edit' : 'view',

@@ -50,6 +50,18 @@ check('back to the default', back.status === 200 && back.data.sections === null)
 mp = (await admin.call('GET', `/api/projects/${p.id}/manpower`)).data;
 check('default again: civil only, the BESS day record is kept', mp.activities.map((a) => a.activityId).join() === 'CUS-002' && mp.daily.some((r) => r.activityId === 'CUS-003'));
 
+// a CONSTRUCTION section (e.g. U-SOLAR) is a manpower section by default
+const q = (await admin.call('POST', '/api/projects', { name: `MP Construction ${RUN}`, capacityMw: 26, plannedStartDate: '2026-11-02', projectPassword: 'pw-1' })).data.project;
+const qseed = (await admin.call('GET', `/api/projects/${q.id}`)).data.activities.map((a) => a.activityId);
+await admin.call('PUT', `/api/projects/${q.id}/activities`, { action: 'import', deleteIds: qseed, activities: [
+  { activityId: 'CUS-001', sNo: 1, activityName: 'Drawings', section: 'ENGINEERING', plannedStartDate: '2026-11-02', plannedEndDate: '2026-11-10' },
+  { activityId: 'CUS-002', sNo: 2, activityName: 'Land development', section: 'CONSTRUCTION', plannedStartDate: '2026-11-02', plannedEndDate: '2026-11-20', actualStartDate: '2026-11-03', progressPercent: 20 },
+  { activityId: 'CUS-003', sNo: 3, activityName: 'Control Room', section: 'CONSTRUCTION', plannedStartDate: '2026-11-05', plannedEndDate: '2026-11-25' },
+] });
+const qm = (await admin.call('GET', `/api/projects/${q.id}/manpower`)).data;
+check('CONSTRUCTION activities are in Manpower Management by default', qm.sections === null && qm.activities.map((a) => a.activityId).join() === 'CUS-002,CUS-003', JSON.stringify(qm.activities?.map((a) => a.activityId)));
+check('a CONSTRUCTION activity takes daily manpower', (await admin.call('PUT', `/api/projects/${q.id}/manpower`, { entries: [{ activityId: 'CUS-002', date: '2026-11-04', actual: 12 }] })).status === 200);
+
 for (const r of results) console.log(r.join('  '));
 const failed = results.filter((r) => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

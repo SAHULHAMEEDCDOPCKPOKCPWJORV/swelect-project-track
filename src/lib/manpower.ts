@@ -1,4 +1,4 @@
-// Manpower Management (Civil & Site Execution): shared rules used by the page, the reports and the server.
+// Manpower Management (Civil, Site Execution & Construction by default): shared rules used by the page, the reports and the server.
 //
 // Activities are never copied: they come live from the Master Schedule. Only manpower numbers are stored,
 // keyed by project + activity + date. Everything below is a pure function of that data.
@@ -55,11 +55,14 @@ export interface SiteIncharge {
 export const MAX_MANPOWER = 10000;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/** Civil & Site Execution sections, by name: "CIVIL AND SITE EXECUTION", "Civil & Infrastructure Works", ... */
+/** Default manpower sections, by name: Civil ("CIVIL AND SITE EXECUTION", "Civil & Infrastructure Works"), Site Execution and Construction ("CONSTRUCTION"). */
 export function isManpowerSection(section: string | null | undefined): boolean {
   const s = String(section ?? '');
-  return /civil/i.test(s) || /site\s*(and\s*|&\s*)?execution/i.test(s);
+  return /civil/i.test(s) || /site\s*(and\s*|&\s*)?execution/i.test(s) || /construction/i.test(s);
 }
+
+/** How the default manpower sections are named on the page and in the exports. */
+export const DEFAULT_MANPOWER_LABEL = 'Civil, Site Execution and Construction';
 
 /** Section names compared without regard to case or extra spaces. */
 export const sectionKey = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();

@@ -1,4 +1,4 @@
-// Per-activity manpower settings of a Civil & Site Execution activity: site incharge and planned daily manpower.
+// Per-activity manpower settings of a manpower activity: site incharge and planned daily manpower.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';

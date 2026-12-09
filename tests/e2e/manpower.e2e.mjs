@@ -1,4 +1,4 @@
-// End-to-end tests for Manpower Management (Civil & Site Execution), against a demo server with throwaway data.
+// End-to-end tests for Manpower Management (Civil, Site Execution & Construction), against a demo server with throwaway data.
 const BASE = process.env.TEST_BASE_URL || 'http://localhost:3111';
 const RUN = Math.floor(Math.random() * 250);
 let ipN = 0;
@@ -48,7 +48,7 @@ check('Site user: project locked until its password (423)', (await site.call('GE
 await site.call('POST', `/api/projects/${P}/unlock`, { password: PW });
 const g1 = await site.call('GET', `/api/projects/${P}/manpower`);
 check('Site Execution user can open manpower (200)', g1.status === 200, String(g1.status));
-check('only Civil & Site Execution activities are returned', g1.data.activities.length === civ.length && g1.data.activities.every((a) => /civil|site\s*execution/i.test(a.section)));
+check('only Civil / Site Execution / Construction activities are returned', g1.data.activities.length === civ.length && g1.data.activities.every((a) => /civil|site\s*execution|construction/i.test(a.section)));
 check('non-civil activity is not included', !g1.data.activities.some((a) => a.activityId === nonCiv.activityId));
 check('site user can edit', g1.data.canEdit === true);
 check('no sample/random manpower values exist', g1.data.daily.length === 0);

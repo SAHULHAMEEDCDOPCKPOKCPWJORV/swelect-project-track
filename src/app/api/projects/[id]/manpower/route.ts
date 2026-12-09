@@ -1,4 +1,4 @@
-// Manpower Management for one project: Civil & Site Execution activities (live from the Master Schedule)
+// Manpower Management for one project: manpower activities (live from the Master Schedule)
 // with their daily planned / actual manpower.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
@@ -24,7 +24,7 @@ export const GET = handler(async (_req: Request, ctx: Ctx) => {
   return ok({
     project: { id: project.id, name: project.name, location: [project.district, project.state].filter(Boolean).join(', '), capacityMw: project.capacityMw },
     activities: manpowerActivities(acts, sections),
-    // the chosen manpower sections (null = Civil & Site Execution) and all sections of the schedule
+    // the chosen manpower sections (null = Civil, Site Execution & Construction) and all sections of the schedule
     sections, allSections: scheduleSections(acts),
     daily, settings, incharges, holidays,
     today: todayIso(),
@@ -63,7 +63,7 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
     const a = civil.get(activityId);
     const key = `${activityId}|${date}`;
     const prev = out.get(key) ?? have.get(key);
-    if (!a && !prev) throw new HttpError(400, `${activityId || 'Activity'} is not a Civil & Site Execution activity of this project`);
+    if (!a && !prev) throw new HttpError(400, `${activityId || 'Activity'} is not a manpower activity of this project`);
     if (!isValidIso(date)) throw new HttpError(400, 'Date must be YYYY-MM-DD');
     if (!prev && a) {
       // New records only inside the activity's actual dates from the Master Schedule.
