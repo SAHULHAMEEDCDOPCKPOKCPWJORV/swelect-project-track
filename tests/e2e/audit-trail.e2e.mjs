@@ -67,13 +67,18 @@ const usr = new Client(); check('user@swelectes.com signs in', (await usr.login(
 const mgmt = new Client(); await mgmt.login('admin@swelectes.com');
 await new Client().call('POST', '/api/auth/login', { email: 'plan@swelectes.com', password: 'wrong-pass' }); // someone trying plan@'s account
 const owner = new Client(); check('plan@swelectes.com signs in', (await owner.login('plan@swelectes.com')).status === 200);
+const OP = (await owner.call('POST', '/api/projects', { name: `Owner ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1' })).data.project;
+const oa = (await owner.call('GET', `/api/projects/${OP.id}`)).data.activities[0];
+check('plan@swelectes.com changes an activity', (await owner.call('PUT', `/api/projects/${OP.id}/activities`, { action: 'edit', activities: [{ activityId: oa.activityId, remarks: `owner ${RUN}` }] })).status === 200);
+check('plan@swelectes.com opens it', (await owner.call('POST', `/api/projects/${OP.id}/opened`)).status === 200);
 check('user@swelectes.com cannot open Activity History', (await usr.call('GET', '/api/audit?view=history')).status === 403);
 check('admin@swelectes.com cannot open Activity History', (await mgmt.call('GET', '/api/audit?view=history')).status === 403);
 check('user@swelectes.com cannot read the all-projects history either', (await usr.call('GET', '/api/audit')).status === 403);
 const h = await owner.call('GET', '/api/audit?view=history&limit=3000');
 const hs = (h.data.logs ?? []).filter((l) => l.timestamp >= t0);
 check('plan@swelectes.com opens Activity History', h.status === 200, JSON.stringify(h.data).slice(0, 120));
-check("plan@swelectes.com's own actions are left out", !hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action !== 'LOGIN_FAILED'), JSON.stringify(hs.map((l) => [l.userEmail, l.action])));
+check("plan@swelectes.com's own sign-ins and opens are left out", !hs.some((l) => l.userEmail === 'plan@swelectes.com' && ['LOGIN', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'].includes(l.action)), JSON.stringify(hs.map((l) => [l.userEmail, l.action])));
+check("plan@swelectes.com's changes are listed", hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action === 'ACTIVITY_UPDATED' && l.activityId === oa.activityId && l.newValue === `owner ${RUN}`) && hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action === 'PROJECT_CREATED'), JSON.stringify(hs.filter((l) => l.userEmail === 'plan@swelectes.com').map((l) => l.action)));
 check('a failed sign-in on plan@swelectes.com is still listed', hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action === 'LOGIN_FAILED'));
 check("other accounts' actions are listed", hs.some((l) => l.userEmail === 'user@swelectes.com' && l.action === 'LOGIN') && hs.some((l) => l.userEmail === 'admin@swelectes.com' && l.action === 'LOGIN'));
 

@@ -138,7 +138,7 @@ export default function AuditView() {
         <Card title="Most-changed Fields"><HBars data={charts.fields} keys={[{ key: 'Changes', name: 'Changes', color: C.cyan }]} unit="" /></Card>
       </div>
 
-      <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle={`Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value${isHistoryOwner(user) ? ` – actions by other accounts only (your own, ${user.email}, are not listed)` : ''}`}>
+      <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle={`Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value${isHistoryOwner(user) ? ` – your own (${user.email}) sign-ins and project opens are not listed; every change you make is` : ''}`}>
         <div className="flex flex-wrap gap-2 border-b border-dark-700 px-4 py-3">
           <div className="relative w-56"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="py-1.5 pl-8 text-xs" /></div>
           <Select value={who} onChange={(e) => setWho(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All emails</option>{opts.users.map((x) => <option key={x}>{x}</option>)}</Select>

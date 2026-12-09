@@ -145,7 +145,7 @@ export const MANAGEMENT_EMAIL = VIEW_ONLY_EMAIL;
 export const ALLOWED_EMAILS = [MANAGEMENT_EMAIL, 'plan@swelectes.com', 'user@swelectes.com'];
 /** The protected main admin (email and password fixed, cannot be changed or switched off). */
 export const OWNER_EMAILS = [MANAGEMENT_EMAIL];
-/** Activity History: of the live accounts only these may open it, and their own actions are left out of it. */
+/** Activity History: of the live accounts only these may open it; their own sign-ins and opens are left out of it, their changes are listed. */
 export const HISTORY_EMAILS = ['plan@swelectes.com'];
 export const isHistoryOwner = (u: { email?: string } | null | undefined) => !!u?.email && HISTORY_EMAILS.includes(u.email.trim().toLowerCase());
 /** While true, only the allowed accounts can open the app. */

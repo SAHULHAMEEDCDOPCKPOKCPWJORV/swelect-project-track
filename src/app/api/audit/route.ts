@@ -10,7 +10,8 @@ export const GET = handler(async (req: Request) => {
   const history = sp.get('view') === 'history';
   const u = await requireUser({ module: projectId && !history ? 'projects' : 'audit' });
   if (projectId) await assertProjectAccess(u, projectId);
-  // The history owner's own actions are left out (a failed sign-in on that email is kept: it may be someone else).
+  // The history owner's own sign-ins and project opens are left out; every change it makes is listed
+  // (and a failed sign-in on that email is kept: it may be someone else).
   const excludeEmail = history && isHistoryOwner(u) ? u.email.trim().toLowerCase() : undefined;
   const logs = await getStore().listAudit({ projectId: projectId || undefined, limit: Number(sp.get('limit') ?? 1000) || 1000, field: sp.get('field') || undefined, excludeEmail });
   // The all-projects history lists locked projects without their old / new values.

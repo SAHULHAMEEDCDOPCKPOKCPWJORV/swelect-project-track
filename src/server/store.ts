@@ -27,7 +27,7 @@ export interface Store {
   upsertHolidays(h: Holiday[]): Promise<void>;
   deleteHoliday(date: string): Promise<void>;
   addAudit(logs: AuditLog[]): Promise<void>;
-  /** excludeEmail: leave out that account's entries (its failed sign-ins are kept). */
+  /** excludeEmail: leave out that account's own sign-ins and project opens (its changes and failed sign-ins are kept). */
   listAudit(opts: { projectId?: string; limit?: number; field?: string; excludeEmail?: string }): Promise<AuditLog[]>;
   /** The newest `limit` changes (not sign-ins) recorded after `since`, returned oldest first. Feeds live updates. */
   listChangesSince(since: string, limit: number): Promise<AuditLog[]>;
@@ -117,6 +117,8 @@ const rowToUser = (r: Row): UserRecord => ({
 });
 /** Sign-ins and project opens: kept in Activity History, but not changes, so not sent as live updates. */
 export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
+/** Activity History owner: its own sign-ins and project opens are not listed (they change nothing); all its changes are. */
+export const OWN_ACCESS_HIDDEN = ['LOGIN', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
 
 const auditToRow = (l: AuditLog) => ({
   id: l.id, project_id: l.projectId, project_name: l.projectName, user_id: l.userId, user_email: l.userEmail, department: l.department,
@@ -220,7 +222,7 @@ class SupabaseStore implements Store {
     let q = this.db.from('swelect_audit_logs').select('*').order('timestamp', { ascending: false }).limit(Math.min(limit, 5000));
     if (projectId) q = q.eq('project_id', projectId);
     if (field) q = q.eq('field_name', field);
-    if (excludeEmail) q = q.or(`user_email.is.null,user_email.neq."${excludeEmail.replace(/["\\,()]/g, '')}",action.eq.LOGIN_FAILED`);
+    if (excludeEmail) q = q.or(`user_email.is.null,user_email.neq."${excludeEmail.replace(/["\\,()]/g, '')}",action.not.in.(${OWN_ACCESS_HIDDEN.join(',')})`);
     return (this.check(await q) ?? []).map(rowToAudit);
   }
   async listChangesSince(since: string, limit: number) {
@@ -297,7 +299,7 @@ class MemoryStore implements Store {
     this.m.audit.unshift(...logs);
   }
   async listAudit({ projectId, limit = 500, field, excludeEmail }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string }) {
-    const own = (l: AuditLog) => !!excludeEmail && (l.userEmail ?? '').toLowerCase() === excludeEmail && l.action !== 'LOGIN_FAILED';
+    const own = (l: AuditLog) => !!excludeEmail && (l.userEmail ?? '').toLowerCase() === excludeEmail && OWN_ACCESS_HIDDEN.includes(l.action);
     return this.m.audit.filter((l) => (!projectId || l.projectId === projectId) && (!field || l.fieldName === field) && !own(l)).slice(0, limit);
   }
   async listChangesSince(since: string, limit: number) {
