@@ -114,14 +114,17 @@ const rowToUser = (r: Row): UserRecord => ({
   canEdit: r.can_edit !== false, canExport: r.can_export !== false, canApprove: !!r.can_approve,
   mustChangePassword: !!r.must_change_password, createdAt: r.created_at, passwordHash: r.password_hash ?? null,
 });
+/** Sign-ins and project opens: kept in Activity History, but not changes, so not sent as live updates. */
+export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
+
 const auditToRow = (l: AuditLog) => ({
   id: l.id, project_id: l.projectId, project_name: l.projectName, user_id: l.userId, user_email: l.userEmail, department: l.department,
-  action: l.action, activity_id: l.activityId, activity_name: l.activityName, field_name: l.fieldName, old_value: l.oldValue,
+  action: l.action, activity_id: l.activityId, activity_name: l.activityName, section: l.section ?? null, field_name: l.fieldName, old_value: l.oldValue,
   new_value: l.newValue, timestamp: l.timestamp,
 });
 const rowToAudit = (r: Row): AuditLog => ({
   id: r.id, projectId: r.project_id, projectName: r.project_name, userId: r.user_id, userEmail: r.user_email, department: r.department,
-  action: r.action, activityId: r.activity_id, activityName: r.activity_name, fieldName: r.field_name, oldValue: r.old_value,
+  action: r.action, activityId: r.activity_id, activityName: r.activity_name, section: r.section ?? null, fieldName: r.field_name, oldValue: r.old_value,
   newValue: r.new_value, timestamp: r.timestamp,
 });
 const publicUser = ({ passwordHash: _ph, ...u }: UserRecord): AppUser => u;
@@ -220,7 +223,7 @@ class SupabaseStore implements Store {
   }
   async listChangesSince(since: string, limit: number) {
     const q = this.db.from('swelect_audit_logs').select('id,project_id,project_name,user_email,department,action,activity_id,timestamp')
-      .gt('timestamp', since).neq('action', 'LOGIN').order('timestamp', { ascending: false }).limit(limit);
+      .gt('timestamp', since).not('action', 'in', `(${ACCESS_ONLY.join(',')})`).order('timestamp', { ascending: false }).limit(limit);
     return (this.check(await q) ?? []).map(rowToAudit).reverse();
   }
 }
@@ -295,7 +298,7 @@ class MemoryStore implements Store {
     return this.m.audit.filter((l) => (!projectId || l.projectId === projectId) && (!field || l.fieldName === field)).slice(0, limit);
   }
   async listChangesSince(since: string, limit: number) {
-    return this.m.audit.filter((l) => l.timestamp > since && l.action !== 'LOGIN').sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-limit);
+    return this.m.audit.filter((l) => l.timestamp > since && !ACCESS_ONLY.includes(l.action)).sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-limit);
   }
 }
 

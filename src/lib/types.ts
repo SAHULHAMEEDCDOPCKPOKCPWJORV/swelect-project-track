@@ -93,7 +93,11 @@ export interface AuditLog {
   action: string;
   activityId: string | null;
   activityName: string | null;
+  /** Master Schedule section of the activity (recorded with every activity change). */
+  section?: string | null;
   fieldName: string | null;
+  /** Activity History only: the project is locked in this browser, so old/new values are withheld. */
+  valuesHidden?: boolean;
   oldValue: string | null;
   newValue: string | null;
   timestamp: string;

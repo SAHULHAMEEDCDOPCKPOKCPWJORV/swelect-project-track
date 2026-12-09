@@ -52,7 +52,9 @@ check('DELETE with wrong password -> 403', (await u.call('DELETE', `/api/project
 check('project still exists after refused deletes', (await admin.call('GET', '/api/projects')).data.projects.some((p) => p.id === A));
 check('audit for project A -> 423', (await u.call('GET', `/api/audit?projectId=${A}`)).status === 423);
 const g = await u.call('GET', '/api/audit?limit=5000');
-check('global audit hides project A rows', g.status === 200 && !g.data.logs.some((l) => l.projectId === A));
+// Activity History lists the locked project's entries (who / what / where) but withholds every old and new value
+const gA = (g.data.logs ?? []).filter((l) => l.projectId === A);
+check('global audit withholds project A values', g.status === 200 && gA.length > 0 && gA.filter((l) => !['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED', 'PROJECT_PASSWORD_SET', 'PROJECT_PASSWORD_CHANGED', 'PROJECT_DELETE_REFUSED'].includes(l.action)).every((l) => l.valuesHidden && l.oldValue === null && l.newValue === null), JSON.stringify(gA.slice(0, 3)));
 const live = await u.call('GET', `/api/live?since=${new Date(Date.now() - 3600_000).toISOString()}`);
 check('live feed hides project A changes', live.status === 200 && !live.data.changes.some((c) => c.projectId === A));
 

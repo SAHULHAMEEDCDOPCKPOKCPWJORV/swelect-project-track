@@ -235,3 +235,15 @@ export async function filterVisibleAudit(u: SessionUser, logs: AuditLog[]): Prom
   const s = await lockState(u);
   return logs.filter((l) => s.open(l.projectId));
 }
+
+/**
+ * Activity History (all projects): every entry of the projects this account may see, so it shows who opened which
+ * project and which section / activity / field changed. For a project that is still locked in this browser the old
+ * and new values are withheld (valuesHidden) until it is unlocked with its project password. Projects hidden from
+ * the account stay out completely.
+ */
+export async function auditForHistory(u: SessionUser, logs: AuditLog[]): Promise<AuditLog[]> {
+  const s = await lockState(u);
+  return logs.filter((l) => s.visible(l.projectId)).map((l) => (s.open(l.projectId) || ACCESS_ACTIONS.has(l.action) ? l : { ...l, oldValue: null, newValue: null, valuesHidden: true }));
+}
+const ACCESS_ACTIONS = new Set(['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED', 'PROJECT_PASSWORD_SET', 'PROJECT_PASSWORD_CHANGED', 'PROJECT_DELETE_REFUSED']);

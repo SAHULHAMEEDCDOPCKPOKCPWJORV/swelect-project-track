@@ -87,6 +87,7 @@ export const api = {
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil & Site Execution) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
+  projectOpened: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/opened`, { method: 'POST' }),
   setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),
   saveManpower: (id: string, entries: ManpowerEntry[]) => req<{ saved: MPDaily[] }>(`/api/projects/${encodeURIComponent(id)}/manpower`, { method: 'PUT', json: { entries } }),
   setActivityIncharge: (id: string, activityId: string, siteIncharge: string | null) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/manpower/settings`, { method: 'PUT', json: { activityId, siteIncharge } }),

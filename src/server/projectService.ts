@@ -276,7 +276,7 @@ export async function updateActivities(
       a.baselineEndDate = a.plannedEndDate;
       byId.set(aid, a);
       touched.add(aid);
-      logs.push(audit(u, { action: 'ACTIVITY_ADDED', projectId, projectName: project.name, activityId: aid, activityName: name, newValue: `${a.plannedStartDate} → ${a.plannedEndDate}` }));
+      logs.push(audit(u, { action: 'ACTIVITY_ADDED', projectId, projectName: project.name, activityId: aid, activityName: name, section: a.section, newValue: `${a.plannedStartDate} → ${a.plannedEndDate}` }));
     }
     for (const k of EDITABLE) {
       if (!(k in p) || k === ('activityId' as string)) continue;
@@ -293,11 +293,11 @@ export async function updateActivities(
       if (k === 'status') {
         const wasHold = a.status === 'On Hold';
         if (nv === 'On Hold' && !wasHold) {
-          logs.push(audit(u, { action: 'HOLD_APPLIED', projectId, projectName: project.name, activityId: aid, activityName: a.activityName, fieldName: 'status', oldValue: String(a.status), newValue: 'On Hold' }));
+          logs.push(audit(u, { action: 'HOLD_APPLIED', projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'status', oldValue: String(a.status), newValue: 'On Hold' }));
           a.status = 'On Hold';
           touched.add(aid);
         } else if (nv !== 'On Hold' && wasHold) {
-          logs.push(audit(u, { action: 'HOLD_RELEASED', projectId, projectName: project.name, activityId: aid, activityName: a.activityName, fieldName: 'status', oldValue: 'On Hold', newValue: 'Released' }));
+          logs.push(audit(u, { action: 'HOLD_RELEASED', projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'status', oldValue: 'On Hold', newValue: 'Released' }));
           a.status = 'Not Started';
           touched.add(aid);
         }
@@ -307,7 +307,7 @@ export async function updateActivities(
       if ((ov ?? null) === (nv ?? null) || String(ov ?? '') === String(nv ?? '')) continue;
       (a as unknown as Record<string, unknown>)[k] = nv;
       touched.add(aid);
-      logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, fieldName: k, oldValue: ov == null ? null : String(ov), newValue: nv == null ? null : String(nv) }));
+      logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: k, oldValue: ov == null ? null : String(ov), newValue: nv == null ? null : String(nv) }));
     }
     if (action === 'import' && (p as Record<string, unknown>).actualDuration != null && Number((p as Record<string, unknown>).actualDuration) !== a.actualDuration) touched.add(aid);
     // Excel import keeps the sheet's row order.
@@ -349,7 +349,7 @@ export async function updateActivities(
   for (const d of deleteIds) if (!canSeeActivity(u, byId.get(d)!)) throw new HttpError(403, `${d} belongs to another department`);
   if (deleteIds.length) {
     list = list.filter((a) => !deleteIds.includes(a.activityId));
-    for (const d of deleteIds) logs.push(audit(u, { action: 'ACTIVITY_DELETED', projectId, projectName: project.name, activityId: d, activityName: byId.get(d)!.activityName }));
+    for (const d of deleteIds) logs.push(audit(u, { action: 'ACTIVITY_DELETED', projectId, projectName: project.name, activityId: d, activityName: byId.get(d)!.activityName, section: byId.get(d)!.section }));
   }
 
   // "Re-plan from logic" was removed: it rewrote every planned date from the logic links.

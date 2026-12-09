@@ -114,7 +114,7 @@ export async function requireUser(opts: { edit?: boolean; admin?: boolean; modul
 export function audit(u: SessionUser | null, entry: Partial<AuditLog> & { action: string; projectId: string }): AuditLog {
   return {
     id: randomUUID(),
-    projectName: null, activityId: null, activityName: null, fieldName: null, oldValue: null, newValue: null,
+    projectName: null, activityId: null, activityName: null, section: null, fieldName: null, oldValue: null, newValue: null,
     ...entry,
     userId: u?.id ?? null,
     userEmail: u?.email ?? null,

@@ -243,6 +243,12 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
       .catch((e) => toast(e.message, 'err'))
       .finally(() => setLoading(false));
   }, [reloadProjects, reloadHolidays, toast, canProjects]);
+  // Activity History: record each time a project is opened (once per switch to it).
+  const openedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (projectId && projectId !== openedRef.current) api.projectOpened(projectId).catch(() => undefined);
+    openedRef.current = projectId;
+  }, [projectId]);
   useEffect(() => {
     // Drop the previous project's data at once so a newly created/selected project never shows old details.
     setProject((p) => (p?.id === projectId ? p : null));

@@ -35,6 +35,6 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   }
   if (!changes.length) throw new HttpError(400, 'Nothing to change');
   await mp.upsertSetting(id, next, u.email);
-  await store.addAudit(changes.map((c) => audit(u, { action: c.fieldName === 'siteIncharge' ? 'MANPOWER_INCHARGE_SET' : 'MANPOWER_PLANNED_SET', projectId: id, projectName: project.name, activityId: a.activityId, activityName: a.activityName, fieldName: c.fieldName, oldValue: c.oldValue == null ? null : String(c.oldValue), newValue: c.newValue == null ? null : String(c.newValue) })));
+  await store.addAudit(changes.map((c) => audit(u, { action: c.fieldName === 'siteIncharge' ? 'MANPOWER_INCHARGE_SET' : 'MANPOWER_PLANNED_SET', projectId: id, projectName: project.name, activityId: a.activityId, activityName: a.activityName, section: a.section, fieldName: c.fieldName, oldValue: c.oldValue == null ? null : String(c.oldValue), newValue: c.newValue == null ? null : String(c.newValue) })));
   return ok({ ok: true, setting: next });
 });

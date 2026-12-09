@@ -38,7 +38,7 @@ export const POST = handler(async (req: Request) => {
   const user = await store.getUserByEmail(email);
   if (!user || !user.isActive) throw new HttpError(403, `${email} has no SWELECT Project Control account. Ask the Planning admin to add this email in User Management.`);
   const su = toSessionUser(user);
-  await store.addAudit([audit(su, { action: 'LOGIN', projectId: 'GLOBAL', newValue: 'Google sign-in' })]);
+  await store.addAudit([audit(su, { action: 'LOGIN', projectId: 'GLOBAL', fieldName: 'signIn', newValue: 'Google sign-in (no password)' })]);
   const res = NextResponse.json({ user: su });
   setSessionCookie(res, user.id);
   return res;

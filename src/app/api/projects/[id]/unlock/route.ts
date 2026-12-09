@@ -29,12 +29,12 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (e instanceof HttpError && e.status === 403) {
       const n = (w?.n ?? 0) + 1;
       wrong.set(key, { n, until: n >= 5 ? Date.now() + 5 * 60_000 : 0 });
-      await store.addAudit([audit(u, { action: 'PROJECT_UNLOCK_FAILED', projectId: id, projectName: project.name })]);
+      await store.addAudit([audit(u, { action: 'PROJECT_UNLOCK_FAILED', projectId: id, projectName: project.name, fieldName: 'projectPassword', newValue: 'Wrong project password' })]);
     }
     throw e;
   }
   wrong.delete(key);
-  await store.addAudit([audit(u, { action: 'PROJECT_UNLOCKED', projectId: id, projectName: project.name })]);
+  await store.addAudit([audit(u, { action: 'PROJECT_UNLOCKED', projectId: id, projectName: project.name, fieldName: 'projectPassword', newValue: 'Project password correct' })]);
   return res;
 });
 
