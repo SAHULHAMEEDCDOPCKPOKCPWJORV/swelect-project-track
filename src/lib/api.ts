@@ -120,6 +120,8 @@ export const api = {
   addHoliday: (h: Holiday) => req('/api/holidays', { method: 'POST', json: h }),
   deleteHoliday: (date: string) => req(`/api/holidays?date=${date}`, { method: 'DELETE' }),
   audit: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
+  /** The Activity History page (leaves out the history owner's own actions). */
+  history: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit?view=history&limit=3000${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`),
   progressHistory: (projectId: string) => req<{ logs: AuditLog[] }>(`/api/audit?projectId=${encodeURIComponent(projectId)}&field=progressPercent&limit=5000`),
   users: () => req<{ users: AppUser[] }>('/api/users'),
   access: () => req<AccessData>('/api/access'),

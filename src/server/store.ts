@@ -27,7 +27,8 @@ export interface Store {
   upsertHolidays(h: Holiday[]): Promise<void>;
   deleteHoliday(date: string): Promise<void>;
   addAudit(logs: AuditLog[]): Promise<void>;
-  listAudit(opts: { projectId?: string; limit?: number; field?: string }): Promise<AuditLog[]>;
+  /** excludeEmail: leave out that account's entries (its failed sign-ins are kept). */
+  listAudit(opts: { projectId?: string; limit?: number; field?: string; excludeEmail?: string }): Promise<AuditLog[]>;
   /** The newest `limit` changes (not sign-ins) recorded after `since`, returned oldest first. Feeds live updates. */
   listChangesSince(since: string, limit: number): Promise<AuditLog[]>;
 }
@@ -215,10 +216,11 @@ class SupabaseStore implements Store {
   async addAudit(logs: AuditLog[]) {
     for (let i = 0; i < logs.length; i += 500) this.check(await this.db.from('swelect_audit_logs').insert(logs.slice(i, i + 500).map(auditToRow)));
   }
-  async listAudit({ projectId, limit = 500, field }: { projectId?: string; limit?: number; field?: string }) {
+  async listAudit({ projectId, limit = 500, field, excludeEmail }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string }) {
     let q = this.db.from('swelect_audit_logs').select('*').order('timestamp', { ascending: false }).limit(Math.min(limit, 5000));
     if (projectId) q = q.eq('project_id', projectId);
     if (field) q = q.eq('field_name', field);
+    if (excludeEmail) q = q.or(`user_email.is.null,user_email.neq."${excludeEmail.replace(/["\\,()]/g, '')}",action.eq.LOGIN_FAILED`);
     return (this.check(await q) ?? []).map(rowToAudit);
   }
   async listChangesSince(since: string, limit: number) {
@@ -294,8 +296,9 @@ class MemoryStore implements Store {
   async addAudit(logs: AuditLog[]) {
     this.m.audit.unshift(...logs);
   }
-  async listAudit({ projectId, limit = 500, field }: { projectId?: string; limit?: number; field?: string }) {
-    return this.m.audit.filter((l) => (!projectId || l.projectId === projectId) && (!field || l.fieldName === field)).slice(0, limit);
+  async listAudit({ projectId, limit = 500, field, excludeEmail }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string }) {
+    const own = (l: AuditLog) => !!excludeEmail && (l.userEmail ?? '').toLowerCase() === excludeEmail && l.action !== 'LOGIN_FAILED';
+    return this.m.audit.filter((l) => (!projectId || l.projectId === projectId) && (!field || l.fieldName === field) && !own(l)).slice(0, limit);
   }
   async listChangesSince(since: string, limit: number) {
     return this.m.audit.filter((l) => l.timestamp > since && !ACCESS_ONLY.includes(l.action)).sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-limit);

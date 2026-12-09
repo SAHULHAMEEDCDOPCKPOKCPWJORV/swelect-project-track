@@ -6,6 +6,7 @@ import { Card, Button, C, DEPT_COLORS, Select, Input, Badge, Spinner, Segmented,
 import { VBars, Donut, Legendish, HBars } from '../charts';
 import { api } from '@/lib/api';
 import type { AuditLog } from '@/lib/types';
+import { isHistoryOwner } from '@/lib/types';
 import { addDays, todayIso, fmt } from '@/lib/calendar';
 import { downloadBlob } from '@/lib/excelImport';
 
@@ -51,7 +52,7 @@ function passwordUsed(l: AuditLog): { text: string; ok: boolean | null } | null 
 const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened']);
 
 export default function AuditView() {
-  const { project, toast } = useApp();
+  const { project, toast, user } = useApp();
   const [scope, setScope] = useState<'project' | 'all'>(project ? 'project' : 'all');
   const [logs, setLogs] = useState<AuditLog[] | null>(null);
   const [q, setQ] = useState('');
@@ -63,7 +64,7 @@ export default function AuditView() {
 
   const load = () => {
     setLogs(null);
-    api.audit(scope === 'project' ? project?.id : undefined).then((r) => setLogs(r.logs)).catch((e) => { toast(e.message, 'err'); setLogs([]); });
+    api.history(scope === 'project' ? project?.id : undefined).then((r) => setLogs(r.logs)).catch((e) => { toast(e.message, 'err'); setLogs([]); });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [scope, project?.id]);
@@ -137,7 +138,7 @@ export default function AuditView() {
         <Card title="Most-changed Fields"><HBars data={charts.fields} keys={[{ key: 'Changes', name: 'Changes', color: C.cyan }]} unit="" /></Card>
       </div>
 
-      <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle="Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value">
+      <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle={`Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value${isHistoryOwner(user) ? ` – actions by other accounts only (your own, ${user.email}, are not listed)` : ''}`}>
         <div className="flex flex-wrap gap-2 border-b border-dark-700 px-4 py-3">
           <div className="relative w-56"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="py-1.5 pl-8 text-xs" /></div>
           <Select value={who} onChange={(e) => setWho(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All emails</option>{opts.users.map((x) => <option key={x}>{x}</option>)}</Select>

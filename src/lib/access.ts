@@ -1,7 +1,7 @@
 // Department-based visibility: PLAN and COMM (and any Admin) see every section;
 // other departments see only the activities their department owns.
 import type { Activity } from './types';
-import { isActualsOnly, isViewOnly } from './types';
+import { ALLOWED_EMAILS, isActualsOnly, isHistoryOwner, isViewOnly } from './types';
 
 export const FULL_ACCESS_DEPTS = ['PLAN', 'COMM'];
 
@@ -56,7 +56,9 @@ export function effectiveAccess(u: U, override?: Partial<Record<string, Level>> 
   for (const m of MODULES) { const v = override?.[m.key]; if (v === 'none' || v === 'view' || v === 'edit') d[m.key] = v; }
   return d;
 }
-export const levelOf = (u: U, m: ModuleKey): Level => (isViewOnly(u) ? 'view' : isActualsOnly(u) ? actualsAccess()[m] : u.role === 'Admin' ? 'edit' : ((u.access?.[m] as Level | undefined) ?? defaultAccess(u)[m]));
+// Activity History: among the live accounts only plan@swelectes.com (HISTORY_EMAILS) may open it, whatever else is set.
+const historyLevel = (u: U): Level | null => (u?.email && ALLOWED_EMAILS.includes(u.email.trim().toLowerCase()) ? (isHistoryOwner(u) ? 'edit' : 'none') : null);
+export const levelOf = (u: U, m: ModuleKey): Level => (m === 'audit' && historyLevel(u) ? historyLevel(u)! : isViewOnly(u) ? 'view' : isActualsOnly(u) ? actualsAccess()[m] : u.role === 'Admin' ? 'edit' : ((u.access?.[m] as Level | undefined) ?? defaultAccess(u)[m]));
 export const canView = (u: U, m: ModuleKey) => levelOf(u, m) !== 'none';
 export const canEditModule = (u: U, m: ModuleKey) => !isViewOnly(u) && levelOf(u, m) === 'edit' && u.canEdit !== false;
 export const canUseLeads = (u: U) => canView(u, 'leads');

@@ -61,6 +61,22 @@ const live = (await admin.call('GET', `/api/live?since=${since}`)).data.changes 
 check('live feed has the activity change', live.some((c) => c.projectId === P.id && c.activityId === act.activityId));
 check('live feed leaves out sign-ins and opens', !live.some((c) => ['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'].includes(c.action)), JSON.stringify(live.map((c) => c.action)));
 
+// Activity History is only for plan@swelectes.com, and leaves out plan@swelectes.com's own actions
+const t0 = new Date(Date.now() - 1000).toISOString();
+const usr = new Client(); check('user@swelectes.com signs in', (await usr.login('user@swelectes.com')).status === 200);
+const mgmt = new Client(); await mgmt.login('admin@swelectes.com');
+await new Client().call('POST', '/api/auth/login', { email: 'plan@swelectes.com', password: 'wrong-pass' }); // someone trying plan@'s account
+const owner = new Client(); check('plan@swelectes.com signs in', (await owner.login('plan@swelectes.com')).status === 200);
+check('user@swelectes.com cannot open Activity History', (await usr.call('GET', '/api/audit?view=history')).status === 403);
+check('admin@swelectes.com cannot open Activity History', (await mgmt.call('GET', '/api/audit?view=history')).status === 403);
+check('user@swelectes.com cannot read the all-projects history either', (await usr.call('GET', '/api/audit')).status === 403);
+const h = await owner.call('GET', '/api/audit?view=history&limit=3000');
+const hs = (h.data.logs ?? []).filter((l) => l.timestamp >= t0);
+check('plan@swelectes.com opens Activity History', h.status === 200, JSON.stringify(h.data).slice(0, 120));
+check("plan@swelectes.com's own actions are left out", !hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action !== 'LOGIN_FAILED'), JSON.stringify(hs.map((l) => [l.userEmail, l.action])));
+check('a failed sign-in on plan@swelectes.com is still listed', hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action === 'LOGIN_FAILED'));
+check("other accounts' actions are listed", hs.some((l) => l.userEmail === 'user@swelectes.com' && l.action === 'LOGIN') && hs.some((l) => l.userEmail === 'admin@swelectes.com' && l.action === 'LOGIN'));
+
 for (const r of results) console.log(r.join('  '));
 const failedN = results.filter((r) => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failedN}/${results.length} passed`);
