@@ -183,7 +183,7 @@ export function DeptRadar({ data, height = 280 }: { data: { dept: string; planne
     <ResponsiveContainer width="100%" height={height}>
       <RadarChart data={data} outerRadius="72%">
         <PolarGrid stroke={C.grid} />
-        <PolarAngleAxis dataKey="dept" tick={{ fill: '#cbd5e1', fontSize: 11 }} />
+        <PolarAngleAxis dataKey="dept" tick={{ fill: 'rgb(var(--sl-300))', fontSize: 11 }} />
         <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
         <Radar name="Planned %" dataKey="planned" stroke={C.cyan} fill={C.cyan} fillOpacity={0.15} isAnimationActive={anim2} animationDuration={900} />
         <Radar name="Actual %" dataKey="actual" stroke={C.amber} fill={C.amber} fillOpacity={0.35} isAnimationActive={anim2} animationDuration={900} />
@@ -217,7 +217,7 @@ function TwoLineTick({ x, y, payload }: { x?: number; y?: number; payload?: { va
   return (
     <g transform={`translate(${x ?? 0},${y ?? 0})`}>
       {lines.map((l, i) => (
-        <text key={i} x={0} y={0} dy={17 + i * 19} textAnchor="middle" fill={i === 0 ? '#ffffff' : i === 1 ? '#e2e8f0' : '#cbd5e1'} fontSize={i === 0 ? 15 : 14} fontWeight={i === 0 ? 800 : 600}
+        <text key={i} x={0} y={0} dy={17 + i * 19} textAnchor="middle" fill={i === 0 ? 'rgb(var(--sl-50))' : i === 1 ? 'rgb(var(--sl-200))' : 'rgb(var(--sl-300))'} fontSize={i === 0 ? 15 : 14} fontWeight={i === 0 ? 800 : 600}
           fontFamily={i === 2 ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined}>{l}</text>
       ))}
     </g>
@@ -252,7 +252,7 @@ export function WorkPayBars({ data, height = 380 }: { data: { name: string; work
             <Tooltip {...tooltipStyle} cursor={{ fill: '#ffffff08' }} labelFormatter={(l) => String(l).replace(/\n/g, ' · ')} formatter={(v) => (v == null ? 'not linked' : `${Number(v).toFixed(1)}%`)} />
             {bars.map((b) => (
               <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={[4, 4, 0, 0]} isAnimationActive={anim} animationDuration={900}>
-                <LabelList dataKey={b.key} position="top" formatter={fmt} style={{ fill: '#e2e8f0', fontSize: 12, fontWeight: 700 }} />
+                <LabelList dataKey={b.key} position="top" formatter={fmt} style={{ fill: 'rgb(var(--sl-50))', fontSize: 13, fontWeight: 800 }} />
               </Bar>
             ))}
           </BarChart>
