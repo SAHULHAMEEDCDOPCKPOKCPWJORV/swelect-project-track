@@ -224,7 +224,7 @@ export default function ManpowerView() {
       )}
 
       <div className="flex flex-wrap gap-1 rounded-xl border border-dark-700 bg-dark-900 p-1">
-        {([['summary', 'Manpower Sheet'], ['reports', 'Reports'], ['holidays', 'Holiday Calendar & Site Incharges']] as const).map(([k, l]) => (
+        {([['summary', 'Activity Summary'], ['reports', 'Reports'], ['holidays', 'Holiday Calendar & Site Incharges']] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={clsx('rounded-lg px-4 py-2 text-sm font-semibold', tab === k ? 'bg-brand-blue text-white' : 'text-slate-400 hover:text-white')}>{l}</button>
         ))}
       </div>
@@ -245,7 +245,7 @@ export default function ManpowerView() {
   );
 }
 
-// ───────────────────────── Manpower Sheet (activity summary + daily grid, type straight in) ─────────────────────────
+// ───────────────────────── Activity Summary (manpower entered by date on Today's Manpower) ─────────────────────────
 // S.No, Activity, Actual Start Date and Actual End Date come from the Master Schedule (the manpower sections) and are
 // never edited here. The day columns run from the earliest actual start to the latest actual end of the activities.
 // Planned manpower, site incharge and each day's actual manpower are typed straight into the grid.
@@ -299,37 +299,6 @@ const cellB = 'border-b border-r border-slate-600/70';
 const editBg = 'bg-black';
 
 /** One day of one activity: the date on top, the actual manpower typed in below. Sundays are ordinary working days. */
-function DayCell({ activityId, activityName, day, canEdit, today, queue, r, c }: { activityId: string; activityName: string; day: DayRow; canEdit: boolean; today: string; queue: (e: ManpowerEntry) => void; r: number; c: number }) {
-  const hol = day.kind === 'holiday';
-  const actual = day.record?.actual ?? null;
-  const isToday = day.date === today;
-  const head = (
-    <div title={`${day.weekday} ${dmy(day.date)}${day.holidayName ? ` · ${day.holidayName}` : ''}`}
-      className={clsx('whitespace-nowrap border-b px-1 py-0.5 text-center text-[11px] font-bold',
-        hol ? 'mp-head-hol border-rose-400/40' : 'mp-head border-[#2d4c84]', isToday && 'outline outline-2 -outline-offset-2 outline-emerald-400')}>
-      {hol ? 'HOL' : day.weekday.slice(0, 3)} <span className="font-mono">{day.date.slice(8, 10)}-{day.date.slice(5, 7)}</span>
-    </div>
-  );
-  if (!day.open) {
-    return (
-      <td data-date={day.date} className={clsx(cellB, 'min-w-[92px] bg-rose-500/20 p-0 align-top')}>
-        {head}
-        <div className="flex h-9 items-center justify-center gap-1 text-[11px] font-semibold text-rose-200" title={`${day.holidayName}: approved holiday – to enter manpower, use Today's Manpower above and tick work on this holiday`}>
-          {actual != null ? <span className="font-mono text-[13px]">{actual}</span> : <span className="max-w-[56px] truncate">{day.holidayName}</span>}
-        </div>
-      </td>
-    );
-  }
-  const future = day.date > today;
-  return (
-    <td data-date={day.date} className={clsx(cellB, 'min-w-[92px] p-0 align-top', hol ? 'bg-black ring-1 ring-inset ring-rose-500/70' : 'mp-off')}>
-      {head}
-      <div aria-label={`Actual manpower ${activityName} ${dmy(day.date)}`} title={future ? 'Future date' : `${day.weekday} ${dmy(day.date)}: people on site – entered on Today's Manpower above`}
-        className={clsx('flex h-9 items-center justify-center font-mono text-[14px] font-bold', actual != null ? 'text-emerald-200' : 'text-slate-600')}>{actual ?? '—'}</div>
-    </td>
-  );
-}
-
 const W_SNO = 56;
 const W_ACT = 250;
 
@@ -338,8 +307,6 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
   queue: (e: ManpowerEntry) => void; onActivity: (id: string, patch: { siteIncharge?: string | null }) => void; onOpen: (id: string) => void;
 }) {
   // Each row shows only its own days: Actual Start Date → Actual End Date (Master Schedule), both included, Sundays included.
-  const rowDays = useMemo(() => views.map((v) => v.days.filter((d) => !d.outOfRange)), [views]);
-  const maxDays = Math.max(1, ...rowDays.map((d) => d.length));
   const th = 'mp-head sticky top-0 z-20 border-b border-r border-[#2d4c84] px-2 py-2 text-[12px] font-bold';
   const stickySno = { left: 0, width: W_SNO, minWidth: W_SNO };
   const stickyAct = { left: W_SNO, width: W_ACT, minWidth: W_ACT };
@@ -347,8 +314,8 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
   const lockedTd = clsx(cellB, 'whitespace-nowrap px-3 text-center font-mono text-[13px] text-white');
 
   return (
-    <Card bodyClass="p-0" title="Manpower Sheet"
-      subtitle="Each activity shows its own days, from its Actual Start Date to its Actual End Date in the Master Schedule, Sundays included. The people on site come from Today's Manpower above (enter the count for a date there); they cannot be typed here.">
+    <Card bodyClass="p-0" title="Activity Summary"
+      subtitle="Each manpower activity with its actual dates from the Master Schedule and the manpower entered on Today's Manpower above (by date). The list icon opens an activity's day-by-day list.">
       <div className="max-h-[72vh] overflow-auto">
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
@@ -361,13 +328,11 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
               <th className={clsx(th, 'min-w-[96px] text-center')} title="Days with manpower on site ÷ working days so far (Sundays included)">Days Worked</th>
               <th className={clsx(th, 'min-w-[104px] text-center')} title="Days with manpower ÷ working days so far × 100">Manpower Percentage</th>
               <th className={clsx(th, 'min-w-[170px] whitespace-nowrap text-left')}>Site Incharge Name</th>
-              <th colSpan={maxDays} className={clsx(th, 'whitespace-nowrap text-left')}>Daily Manpower View <span className="font-normal opacity-80">— Actual Start Date → Actual End Date of each activity</span></th>
             </tr>
           </thead>
           <tbody>
             {views.map((v, r) => {
               const a = v.activity;
-              const days = rowDays[r];
               const pct = v.totals.pct;
               const rowBg = bandOf(pct) === 'red' ? 'mp-cell-warn' : 'mp-cell';
               return (
@@ -389,21 +354,17 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
                     <GridInput kind="text" r={r} c={0} list="mp-incharges" label={`Site incharge ${a.activityName}`} value={v.siteIncharge} disabled={!canEdit} placeholder={canEdit ? 'Type name' : ''}
                       onCommit={(val) => onActivity(a.activityId, { siteIncharge: val as string | null })} />
                   </td>
-                  {days.length ? days.map((d, i) => <DayCell key={d.date} r={r} c={1 + i} activityId={a.activityId} activityName={a.activityName} day={d} canEdit={canEdit} today={today} queue={queue} />)
-                    : <td colSpan={maxDays} className="border-b border-dark-700 px-3 text-xs text-slate-500">{v.range ? 'No days match the filters above.' : 'Not started – enter the Actual Start Date in the Master Schedule to open daily entry.'}</td>}
-                  {days.length > 0 && days.length < maxDays && <td colSpan={maxDays - days.length} className="border-b border-dark-800" />}
                 </tr>
               );
             })}
-            {!views.length && <tr><td colSpan={8 + maxDays} className="px-3 py-6 text-center text-slate-500">No activity matches the filters.</td></tr>}
+            {!views.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">No activity matches the filters.</td></tr>}
           </tbody>
         </table>
       </div>
       <div className="border-t border-dark-700 px-4 py-2 text-[11px] leading-relaxed text-slate-500">
-        <Lock className="mr-1 inline h-3 w-3" />Synced from the Master Schedule. Each row runs from that activity&apos;s Actual Start Date to its Actual End Date (in progress: up to today), Sundays included. Enter or ↓ moves down, Tab moves right.
+        <Lock className="mr-1 inline h-3 w-3" />Activities and actual dates come from the Master Schedule (in progress: up to today), Sundays included. Manpower is entered by date on Today&apos;s Manpower above.
         Manpower % = days with manpower on site ÷ working days so far × 100 (future days are not counted).
         <span className="ml-2" style={{ color: BAND_HEX.green }}>■ 100%</span><span className="ml-2" style={{ color: BAND_HEX.orange }}>■ 75% to below 100%</span><span className="ml-2" style={{ color: BAND_HEX.red }}>■ below 75%</span>
-        <span className="ml-2">Pink = approved holiday (closed; + opens it as a work day).</span>
       </div>
     </Card>
   );
@@ -645,7 +606,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
   const shown = all ? totals : totals.slice(0, 10);
 
   return (
-    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is put automatically on every activity running that day (inside its Actual Start and End Dates in the Master Schedule), so that date's cell in the Manpower Sheet shows the same number. This is the only place manpower is entered.">
+    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is put automatically on every activity running that day (inside its Actual Start and End Dates in the Master Schedule), so each running activity shows it for that date (Activity Summary, Reports, Excel / PDF). This is the only place manpower is entered.">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_1fr]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -705,7 +666,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
             </table>
           </div>
           {totals.length > 10 && <button onClick={() => setAll((x) => !x)} className="mt-1.5 text-sm font-semibold text-sky-300 hover:underline">{all ? 'Show the last 10 days' : `Show all ${totals.length} days`}</button>}
-          <p className="mt-1 text-xs text-slate-400">People on site = the number in that date&apos;s cells of the Manpower Sheet. “varies” marks days entered earlier with a different number per activity (the highest is shown); save the day again here to make it one number.</p>
+          <p className="mt-1 text-xs text-slate-400">People on site = the number entered for that date. “varies” marks days entered earlier with a different number per activity (the highest is shown); save the day again here to make it one number.</p>
         </div>
       </div>
     </Card>
