@@ -65,6 +65,7 @@ export default function ManpowerView() {
   useEffect(() => { setData(null); void load(); }, [load]);
 
   const today = data?.today ?? todayIso();
+  const [entryDate, setEntryDate] = useState(todayIso());
   const canEdit = !!data?.canEdit && user.canEdit;
   const holidays = data?.holidays ?? [];
   // Live from the Master Schedule open in the app (falls back to the server copy): renames and new actual dates show at once.
@@ -213,7 +214,7 @@ export default function ManpowerView() {
         </div>
       )}
 
-      {views.length > 0 && <DayTotalCard civil={civil} daily={daily} data={data} today={today} canEdit={canEdit} pid={pid} reload={load} toast={toast} />}
+      {views.length > 0 && <DayTotalCard civil={civil} daily={daily} data={data} today={today} canEdit={canEdit} pid={pid} reload={load} toast={toast} date={entryDate > today ? today : entryDate} setDate={setEntryDate} />}
 
       {(flagged > 0 || orphans.length > 0) && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
@@ -232,7 +233,7 @@ export default function ManpowerView() {
       {!views.length ? (
         <Empty icon={<HardHat className="h-8 w-8" />} title={mpSections ? 'No activities in the manpower sections' : `No ${DEFAULT_MANPOWER_LABEL} activities`} text={mpSections ? `None of the chosen sections (${secLabel}) has an activity yet. Use Sections to choose others.` : "This project's Master Schedule has no activity in a Civil or Site Execution section yet. Activities appear here automatically when they are added there, or use Sections to choose other sections."} />
       ) : tab === 'summary' ? (
-        <ManpowerSheet views={filtered} canEdit={canEdit} today={today} queue={queue} onActivity={(id, p) => void setActivity(id, p)} onOpen={setDetail} />
+        <ManpowerSheet views={filtered} canEdit={canEdit} today={today} date={entryDate > today ? today : entryDate} queue={queue} onActivity={(id, p) => void setActivity(id, p)} onOpen={setDetail} />
       ) : tab === 'reports' ? (
         <Reports views={filtered} today={today} />
       ) : (
@@ -302,11 +303,12 @@ const editBg = 'bg-black';
 const W_SNO = 56;
 const W_ACT = 250;
 
-function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
-  views: ActivityView[]; canEdit: boolean; today: string;
+function ManpowerSheet({ views, canEdit, today, date, queue, onActivity, onOpen }: {
+  views: ActivityView[]; canEdit: boolean; today: string; date: string;
   queue: (e: ManpowerEntry) => void; onActivity: (id: string, patch: { siteIncharge?: string | null }) => void; onOpen: (id: string) => void;
 }) {
   // Each row shows only its own days: Actual Start Date → Actual End Date (Master Schedule), both included, Sundays included.
+  const sheetMon = addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
   const th = 'mp-head sticky top-0 z-20 border-b border-r border-[#2d4c84] px-2 py-2 text-[12px] font-bold';
   const stickySno = { left: 0, width: W_SNO, minWidth: W_SNO };
   const stickyAct = { left: W_SNO, width: W_ACT, minWidth: W_ACT };
@@ -324,6 +326,9 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
               <th className={clsx(th, 'sticky z-40 text-left')} style={stickyAct}>Activity{lock}</th>
               <th className={clsx(th, 'min-w-[118px] whitespace-nowrap text-center')}>Actual Start Date{lock}</th>
               <th className={clsx(th, 'min-w-[118px] whitespace-nowrap text-center')}>Actual End Date{lock}</th>
+              <th className={clsx(th, 'min-w-[86px] bg-emerald-900/60 text-center')} title="People entered for this activity on the date chosen in Daily Manpower Entry">{weekdayOf(date).slice(0, 3)} {dmy(date).slice(0, 5)}</th>
+              <th className={clsx(th, 'min-w-[86px] text-center')} title={`Man-days this week (${dmy(sheetMon)} – ${dmy(addDays(sheetMon, 6))})`}>This Week</th>
+              <th className={clsx(th, 'min-w-[86px] text-center')} title="All man-days entered for this activity">Total Man-days</th>
               <th className={clsx(th, 'min-w-[86px] text-center')} title="Average people per day, from the daily entries">Actual Manpower / Day</th>
               <th className={clsx(th, 'min-w-[96px] text-center')} title="Days with manpower on site ÷ working days so far (Sundays included)">Days Worked</th>
               <th className={clsx(th, 'min-w-[104px] text-center')} title="Days with manpower ÷ working days so far × 100">Manpower Percentage</th>
@@ -347,6 +352,16 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
                   </td>
                   <td className={clsx(lockedTd, rowBg)}>{v.range ? dmy(v.range.start) : '—'}</td>
                   <td className={clsx(lockedTd, rowBg)}>{v.range ? (v.range.open ? <span title={`No actual end date yet: days shown up to today (${dmy(v.range.end)})`}>In progress</span> : dmy(v.range.end)) : '—'}</td>
+                  {(() => {
+                    const recs = v.days.filter((d) => d.record?.actual != null);
+                    const day = recs.find((d) => d.date === date)?.record?.actual ?? null;
+                    const week = recs.filter((d) => d.date >= sheetMon && d.date <= addDays(sheetMon, 6)).reduce((s2, d) => s2 + (d.record!.actual ?? 0), 0);
+                    return (<>
+                      <td className={clsx(cellB, rowBg, 'text-center font-mono text-[15px] font-bold', day ? 'text-emerald-300' : 'text-slate-500')}>{day ?? '—'}</td>
+                      <td className={clsx(cellB, rowBg, 'text-center font-mono text-[13px] text-white')}>{week || '—'}</td>
+                      <td className={clsx(cellB, rowBg, 'text-center font-mono text-[13px] font-bold text-white')}>{v.totals.actual || '—'}</td>
+                    </>);
+                  })()}
                   <td className={clsx(cellB, rowBg, 'text-center font-mono text-[13px] text-emerald-200')} title="Average of the daily entries">{fmtCount(actualPerDay(v))}</td>
                   <td className={clsx(cellB, rowBg, 'whitespace-nowrap text-center font-mono text-[13px] text-white')} title="Days with manpower ÷ working days so far">{v.totals.daysTotal ? `${v.totals.daysWorked} / ${v.totals.daysTotal}` : '—'}</td>
                   <td className={clsx(cellB, rowBg, 'px-1 text-center')} title={v.totals.daysTotal ? `${v.totals.daysWorked} ÷ ${v.totals.daysTotal} × 100` : undefined}><PctBadge p={pct} /></td>
@@ -357,7 +372,7 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
                 </tr>
               );
             })}
-            {!views.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">No activity matches the filters.</td></tr>}
+            {!views.length && <tr><td colSpan={11} className="px-3 py-6 text-center text-slate-500">No activity matches the filters.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -576,11 +591,10 @@ function HolidaysAndIncharges({ data, reload }: { data: ManpowerData; reload: ()
 }
 
 // ───────────────────────── Daily manpower entry: pick a date, its running activities appear, enter each one's count ─────────────────────────
-function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }: {
+function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, date, setDate }: {
   civil: import('@/lib/types').Activity[]; daily: MPDaily[]; data: ManpowerData; today: string; canEdit: boolean; pid: string;
-  reload: () => Promise<void>; toast: (m: string, k?: 'ok' | 'err') => void;
+  reload: () => Promise<void>; toast: (m: string, k?: 'ok' | 'err') => void; date: string; setDate: (d: string) => void;
 }) {
-  const [date, setDate] = useState(today);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [offDay, setOffDay] = useState(false);
   const [busy, setBusy] = useState(false);
