@@ -26,25 +26,6 @@ function PctBadge({ p }: { p: number | null }) {
   return <span className="inline-block min-w-[58px] mp-badge rounded-md px-2 py-0.5 text-center font-mono text-xs font-bold" style={{ background: BAND_BADGE[b] }}>{fmtPct(p)}</span>;
 }
 
-/** Whole-number input that saves when you leave the field or press Enter. */
-function NumCell({ value, disabled, onCommit, label, className, placeholder }: { value: number | null; disabled?: boolean; onCommit: (v: number | null) => void; label: string; className?: string; placeholder?: string }) {
-  const [v, setV] = useState(value == null ? '' : String(value));
-  const [bad, setBad] = useState(false);
-  useEffect(() => { setV(value == null ? '' : String(value)); setBad(false); }, [value]);
-  const commit = () => {
-    const t = v.trim();
-    if (t === '' ? value == null : Number(t) === value) return;
-    if (t !== '' && (!/^\d+$/.test(t) || Number(t) > 10000)) { setBad(true); return; }
-    setBad(false);
-    onCommit(t === '' ? null : Number(t));
-  };
-  return (
-    <input aria-label={label} inputMode="numeric" disabled={disabled} value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(value == null ? '' : String(value)); }}
-      className={clsx('w-full rounded border bg-dark-950 px-1 py-1 text-center font-mono text-xs text-white placeholder:text-slate-600 focus:border-brand-blue focus:outline-none disabled:cursor-not-allowed disabled:opacity-40', bad ? 'border-rose-500' : 'border-dark-600', className)} />
-  );
-}
-
 function TextCell({ value, disabled, onCommit, placeholder, list, label }: { value: string | null; disabled?: boolean; onCommit: (v: string | null) => void; placeholder?: string; list?: string; label: string }) {
   const [v, setV] = useState(value ?? '');
   useEffect(() => setV(value ?? ''), [value]);
@@ -333,23 +314,18 @@ function DayCell({ activityId, activityName, day, canEdit, today, queue, r, c }:
     return (
       <td data-date={day.date} className={clsx(cellB, 'min-w-[92px] bg-rose-500/20 p-0 align-top')}>
         {head}
-        <div className="flex h-9 items-center justify-center gap-1 text-[11px] font-semibold text-rose-200" title={`${day.holidayName}: approved holiday${canEdit && day.date <= today ? '. Click + to open it as a work day.' : ''}`}>
+        <div className="flex h-9 items-center justify-center gap-1 text-[11px] font-semibold text-rose-200" title={`${day.holidayName}: approved holiday – to enter manpower, use Today's Manpower above and tick work on this holiday`}>
           {actual != null ? <span className="font-mono text-[13px]">{actual}</span> : <span className="max-w-[56px] truncate">{day.holidayName}</span>}
-          {canEdit && day.date <= today && (
-            <button aria-label={`Open ${day.holidayName} ${dmy(day.date)} as a work day for ${activityName}`} onClick={() => queue({ activityId, date: day.date, offDayWork: true })}
-              className="rounded border border-rose-400/60 px-1 leading-4 text-rose-100 hover:bg-rose-500/40"><Plus className="h-3 w-3" /></button>
-          )}
         </div>
       </td>
     );
   }
   const future = day.date > today;
   return (
-    <td data-date={day.date} className={clsx(cellB, 'min-w-[92px] p-0 align-top', hol ? 'bg-black ring-1 ring-inset ring-rose-500/70' : future || !canEdit ? 'mp-off' : editBg)}>
+    <td data-date={day.date} className={clsx(cellB, 'min-w-[92px] p-0 align-top', hol ? 'bg-black ring-1 ring-inset ring-rose-500/70' : 'mp-off')}>
       {head}
-      <GridInput kind="number" r={r} c={c} label={`Actual manpower ${activityName} ${dmy(day.date)}`} value={actual} disabled={!canEdit || future}
-        title={future ? 'Future date: manpower is entered on the day' : `${day.weekday} ${dmy(day.date)}: people on site`}
-        onCommit={(val) => queue({ activityId, date: day.date, actual: val as number | null })} />
+      <div aria-label={`Actual manpower ${activityName} ${dmy(day.date)}`} title={future ? 'Future date' : `${day.weekday} ${dmy(day.date)}: people on site – entered on Today's Manpower above`}
+        className={clsx('flex h-9 items-center justify-center font-mono text-[14px] font-bold', actual != null ? 'text-emerald-200' : 'text-slate-600')}>{actual ?? '—'}</div>
     </td>
   );
 }
@@ -372,7 +348,7 @@ function ManpowerSheet({ views, canEdit, today, queue, onActivity, onOpen }: {
 
   return (
     <Card bodyClass="p-0" title="Manpower Sheet"
-      subtitle="Each activity shows its own days, from its Actual Start Date to its Actual End Date in the Master Schedule, Sundays included. Type the people on site each day into the black boxes; it saves automatically.">
+      subtitle="Each activity shows its own days, from its Actual Start Date to its Actual End Date in the Master Schedule, Sundays included. The people on site come from Today's Manpower above (enter the count for a date there); they cannot be typed here.">
       <div className="max-h-[72vh] overflow-auto">
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
@@ -486,7 +462,7 @@ function DayLine({ a, d, canEdit, today, queue, defaultIncharge }: { a: string; 
             className="ml-2 rounded border border-rose-400/50 px-1.5 py-0.5 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40">{r?.offDayWork ? 'Work day ✓ (undo)' : 'Mark as work day'}</button>
         )}
       </td>
-      <td className="px-2 py-1"><NumCell label={`Actual ${dmy(d.date)}`} disabled={!editable || d.date > today} value={r?.actual ?? null} onCommit={(v) => queue({ activityId: a, date: d.date, actual: v })} /></td>
+      <td className="px-2 py-1 text-center font-mono text-[14px] font-bold text-emerald-200" aria-label={`Actual ${dmy(d.date)}`} title="Entered on Today's Manpower">{r?.actual ?? <span className="text-slate-600">—</span>}</td>
       <td className="px-2 py-1"><TextCell label={`Site incharge ${dmy(d.date)}`} list="mp-incharges" disabled={!editable} value={r?.siteIncharge ?? null} placeholder={defaultIncharge ?? ''} onCommit={(v) => queue({ activityId: a, date: d.date, siteIncharge: v })} /></td>
       <td className="px-2 py-1"><TextCell label={`Remarks ${dmy(d.date)}`} disabled={!canEdit} value={r?.remarks ?? null} placeholder="Optional" onCommit={(v) => queue({ activityId: a, date: d.date, remarks: v })} /></td>
     </tr>
@@ -669,7 +645,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
   const shown = all ? totals : totals.slice(0, 10);
 
   return (
-    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is put automatically on every activity running that day (inside its Actual Start and End Dates in the Master Schedule), so that date's cell in the Manpower Sheet shows the same number. A number typed in the sheet shows here too.">
+    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is put automatically on every activity running that day (inside its Actual Start and End Dates in the Master Schedule), so that date's cell in the Manpower Sheet shows the same number. This is the only place manpower is entered.">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_1fr]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -729,7 +705,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
             </table>
           </div>
           {totals.length > 10 && <button onClick={() => setAll((x) => !x)} className="mt-1.5 text-sm font-semibold text-sky-300 hover:underline">{all ? 'Show the last 10 days' : `Show all ${totals.length} days`}</button>}
-          <p className="mt-1 text-xs text-slate-400">People on site = the number in that date&apos;s cells of the Manpower Sheet (the highest, marked “varies”, when activities differ). Numbers typed in the sheet below show here at once.</p>
+          <p className="mt-1 text-xs text-slate-400">People on site = the number in that date&apos;s cells of the Manpower Sheet. “varies” marks days entered earlier with a different number per activity (the highest is shown); save the day again here to make it one number.</p>
         </div>
       </div>
     </Card>

@@ -101,7 +101,7 @@ export default function PoContractors({ project, activities, lines, links, info,
               <p className="mt-0.5 text-sm text-slate-300">One group per contract (PO), % of that contract&apos;s PO value. Work progress from the Master Schedule. Pending payment = work done − paid. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
             </header>
             <div className="p-4">
-              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.scope || 'PO', 28)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
+              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.scope || 'PO', 25)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
               <div className="mt-5 text-base font-bold uppercase tracking-wide text-slate-100">Each contract — work progress by activity bundle (Master Schedule)</div>
               <div className="mt-2 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                 {vendors.flatMap((v, vi) => v.pos.map((p, pi) => <ContractBox key={`${v.vendor}|${p.poNo}`} vendor={v.vendor} anchor={`po-${vi}`} n={v.pos.length > 1 ? pi + 1 : null} p={p} packageOf={packageOf} />))}

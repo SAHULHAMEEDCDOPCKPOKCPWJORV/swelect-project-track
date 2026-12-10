@@ -217,14 +217,15 @@ function TwoLineTick({ x, y, payload }: { x?: number; y?: number; payload?: { va
   return (
     <g transform={`translate(${x ?? 0},${y ?? 0})`}>
       {lines.map((l, i) => (
-        <text key={i} x={0} y={0} dy={14 + i * 15} textAnchor="middle" fill={i === 0 ? '#e2e8f0' : C.axis} fontSize={i === 0 ? 12 : 11} fontWeight={i === 0 ? 700 : 400}>{l}</text>
+        <text key={i} x={0} y={0} dy={17 + i * 19} textAnchor="middle" fill={i === 0 ? '#ffffff' : i === 1 ? '#e2e8f0' : '#cbd5e1'} fontSize={i === 0 ? 15 : 14} fontWeight={i === 0 ? 800 : 600}
+          fontFamily={i === 2 ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : undefined}>{l}</text>
       ))}
     </g>
   );
 }
 
 /** Contracts side by side: actual work progress vs invoiced vs paid vs pending payment, % of each contract's PO value, value printed on each bar. */
-export function WorkPayBars({ data, height = 340 }: { data: { name: string; work: number | null; invoiced: number; paid: number; pending: number | null }[]; height?: number }) {
+export function WorkPayBars({ data, height = 380 }: { data: { name: string; work: number | null; invoiced: number; paid: number; pending: number | null }[]; height?: number }) {
   const anim = !useReducedMotion();
   const fmt = (v: unknown) => (v == null ? '' : `${Number(v).toFixed(0)}%`);
   const bars = [
@@ -234,18 +235,20 @@ export function WorkPayBars({ data, height = 340 }: { data: { name: string; work
     { key: 'pending', name: 'Pending payment', color: '#fb7185' },
   ];
   const lines = Math.max(1, ...data.map((d) => d.name.split('\n').length));
+  const top = Math.max(100, Math.ceil(Math.max(0, ...data.flatMap((d) => [d.work ?? 0, d.invoiced, d.paid, d.pending ?? 0])) / 25) * 25);
+  const ticks = Array.from({ length: top / 25 + 1 }, (_, i) => i * 25);
   return (
     <div>
       <div className="mb-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-slate-200">
         {bars.map((b) => <span key={b.key} className="inline-flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: b.color }} />{b.name}</span>)}
       </div>
       <div className="overflow-x-auto">
-      <div style={{ minWidth: Math.max(320, data.length * 210) }}>
+      <div style={{ minWidth: Math.max(320, data.length * 250) }}>
         <ResponsiveContainer width="100%" height={height}>
           <BarChart data={data} margin={{ top: 22, right: 12, left: 4, bottom: 4 }} barCategoryGap="20%">
             <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="name" {...axis} interval={0} height={14 + lines * 16} tick={<TwoLineTick />} />
-            <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
+            <XAxis dataKey="name" {...axis} interval={0} height={18 + lines * 20} tick={<TwoLineTick />} />
+            <YAxis {...axis} domain={[0, top]} ticks={ticks} tickFormatter={(v) => `${v}%`} width={54} />
             <Tooltip {...tooltipStyle} cursor={{ fill: '#ffffff08' }} labelFormatter={(l) => String(l).replace(/\n/g, ' · ')} formatter={(v) => (v == null ? 'not linked' : `${Number(v).toFixed(1)}%`)} />
             {bars.map((b) => (
               <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={[4, 4, 0, 0]} isAnimationActive={anim} animationDuration={900}>
