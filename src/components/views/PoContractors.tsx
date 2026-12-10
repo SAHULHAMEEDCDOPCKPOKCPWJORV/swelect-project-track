@@ -12,7 +12,7 @@ import type { Activity, Project } from '@/lib/types';
 import { isPaid, poByVendor, poTotals, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
 import { lakhs, parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
-import { WorkPayCurve } from '../charts';
+import { WorkPayBars, WorkPayCurve } from '../charts';
 import { useApp } from '../AppShell';
 import { contractorCurve } from '@/lib/poCurve';
 import { todayIso } from '@/lib/calendar';
@@ -81,6 +81,17 @@ export default function PoContractors({ project, activities, lines, links, info,
             <Tile label="Paid" value={lakhs(t.paidBasic)} sub={`${pct(t.paidPct)} of PO value (basic)`} tone="emerald" />
             <Tile label="Payable as per work progress" value={t.payable == null ? '—' : lakhs(t.payable)} sub="work done − paid" tone={t.payable != null && t.payable < 0 ? 'rose' : 'amber'} />
           </div>
+
+          {/* graph: actual work progress vs invoiced vs paid, every contractor */}
+          <section className="rounded-2xl border border-dark-700 bg-dark-850">
+            <header className="border-b border-dark-700/70 px-5 py-3.5">
+              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid — by contractor</h3>
+              <p className="mt-0.5 text-sm text-slate-300">% of each contractor&apos;s PO value. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
+            </header>
+            <div className="p-4">
+              <WorkPayBars data={vendors.map((v) => ({ name: v.vendor.split(/\s+/).slice(0, 2).join(' '), work: v.progress, invoiced: v.invoicedPct ?? 0, paid: v.paidPct ?? 0 }))} />
+            </div>
+          </section>
 
           {/* summary of all contractors */}
           <section className="rounded-2xl border border-dark-700 bg-dark-850">

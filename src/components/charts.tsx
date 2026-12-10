@@ -1,7 +1,7 @@
 'use client';
 import {
   Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, PolarAngleAxis, PolarGrid, PolarRadiusAxis,
-  Radar, RadarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Radar, RadarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, LabelList,
 } from 'recharts';
 import type { SPoint } from '@/lib/schedule';
 import type { PoCurvePoint } from '@/lib/poCurve';
@@ -236,6 +236,33 @@ export function WorkPayCurve({ data, today, height = 280, id = 'wp' }: { data: P
         <Line type="stepAfter" dataKey="paid" name="Paid" stroke="#34d399" strokeWidth={3} dot={false} isAnimationActive={anim} />
         {todayLabel && <ReferenceLine x={todayLabel} stroke={C.gold} strokeDasharray="2 3" label={{ value: 'Today', fill: C.gold, fontSize: 11, position: 'insideTopRight' }} />}
       </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** All contractors side by side: actual work progress vs invoiced vs paid, % of PO value, value printed on each bar. */
+export function WorkPayBars({ data, height = 320 }: { data: { name: string; work: number | null; invoiced: number; paid: number }[]; height?: number }) {
+  const anim = !useReducedMotion();
+  const fmt = (v: unknown) => (v == null ? '' : `${Number(v).toFixed(0)}%`);
+  const bars = [
+    { key: 'work', name: 'Actual work progress', color: '#38bdf8' },
+    { key: 'invoiced', name: 'Invoiced', color: '#fbbf24' },
+    { key: 'paid', name: 'Paid', color: '#34d399' },
+  ];
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 22, right: 12, left: 4, bottom: 4 }} barCategoryGap="22%">
+        <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
+        <XAxis dataKey="name" {...axis} interval={0} tick={{ fontSize: 12, fill: C.axis }} />
+        <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
+        <Tooltip {...tooltipStyle} cursor={{ fill: '#ffffff08' }} formatter={(v) => (v == null ? 'not linked' : `${Number(v).toFixed(1)}%`)} />
+        <Legend wrapperStyle={{ fontSize: 13 }} />
+        {bars.map((b) => (
+          <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={[4, 4, 0, 0]} isAnimationActive={anim} animationDuration={900}>
+            <LabelList dataKey={b.key} position="top" formatter={fmt} style={{ fill: '#e2e8f0', fontSize: 12, fontWeight: 700 }} />
+          </Bar>
+        ))}
+      </BarChart>
     </ResponsiveContainer>
   );
 }
