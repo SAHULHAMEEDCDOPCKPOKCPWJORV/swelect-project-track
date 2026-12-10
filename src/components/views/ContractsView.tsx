@@ -290,8 +290,8 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
             <table className={tableCls}>
               <thead>
                 <tr>
-                  {['S.No', 'Activity ID', 'Activity', 'Progress %', 'Weight', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
-                    <th key={h} className={clsx(th, i >= 3 && 'text-right')} title={h === 'Weight' ? 'Share of the package value. Default: planned duration in days. Type a value to set it by hand (e.g. from the BOQ).' : undefined}>{h}</th>
+                  {['S.No', 'Activity', 'Progress %', 'Weight', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
+                    <th key={h} className={clsx(th, i >= 2 && 'text-right')} title={h === 'Weight' ? 'Share of the package value. Default: planned duration in days. Type a value to set it by hand (e.g. from the BOQ).' : undefined}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -299,7 +299,6 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                 {r.lines.map((l) => (
                   <tr key={l.activity.activityId} className="hover:bg-dark-800/60">
                     <td className={clsx(td, 'font-mono text-slate-400')}>{l.activity.sNo}</td>
-                    <td className={clsx(td, 'font-mono text-slate-400')}>{l.activity.activityId}</td>
                     <td className={clsx(td, 'max-w-[420px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
                     <td className={clsx(td, num, l.progress >= 100 ? 'text-emerald-300' : l.progress > 0 ? 'text-sky-300' : 'text-slate-500')}>{pct(l.progress, 0)}</td>
                     <td className={clsx(td, num)}>
@@ -314,7 +313,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                   </tr>
                 ))}
                 <tr className={totalRow}>
-                  <td className={td} colSpan={3}><span className="text-white">Package total</span> <span className="text-[11px] font-normal text-slate-500">· weight = planned days unless set by hand</span></td>
+                  <td className={td} colSpan={2}><span className="text-white">Package total</span> <span className="text-[11px] font-normal text-slate-500">· weight = planned days unless set by hand</span></td>
                   <td className={clsx(td, num, 'text-sky-300')}>{pct(r.workDonePct)}</td>
                   <td className={td} />
                   <td className={clsx(td, num)}>100.0%</td>

@@ -54,15 +54,15 @@ export async function exportContracts(project: Project, acts: Activity[], packag
   rows.forEach((r, i) => {
     const name = `${i + 1} ${r.pkg.name}`.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
     const ws = wb.addWorksheet(name);
-    const cols = ['S.No', 'Activity ID', 'Activity', 'Progress %', 'Weight %', 'Value share', 'Value of work done'];
+    const cols = ['S.No', 'Activity', 'Progress %', 'Weight %', 'Value share', 'Value of work done'];
     head(ws, `${r.pkg.name} — ${r.pkg.contractor || 'contractor not entered'}`, cols.length);
     ws.addRow([]);
     style(ws.addRow(cols), true, 'FFDCE6F1');
     for (const l of r.lines) {
       const a = l.activity;
-      style(ws.addRow([a.sNo, a.activityId, a.activityName, l.progress, l.weightPct, l.valueShare, l.valueDone]));
+      style(ws.addRow([a.sNo, a.activityName, l.progress, l.weightPct, l.valueShare, l.valueDone]));
     }
-    style(ws.addRow(['', '', 'Package total', r.workDonePct, 100, r.contractValue, r.valueDone]), true, 'FFF2F2F2');
+    style(ws.addRow(['', 'Package total', r.workDonePct, 100, r.contractValue, r.valueDone]), true, 'FFF2F2F2');
     ws.addRow([]);
     const st: [string, number | string | null, string?][] = [
       ['Contract value', r.contractValue, INR], ['Work done %', r.workDonePct, PCT], ['Value of work done', r.valueDone, INR],
@@ -70,15 +70,15 @@ export async function exportContracts(project: Project, acts: Activity[], packag
       [r.dueNow != null && r.dueNow < 0 ? 'Paid ahead of work (advance)' : 'Due now', r.dueNow == null ? null : Math.abs(r.dueNow), INR],
       ['Balance contract value to pay', r.balance, INR], ['Paid % of contract', r.paidPct, PCT], ['Balance to pay %', r.balancePct, PCT],
     ];
-    style(ws.addRow(['', '', 'RA bill statement']), true, 'FFDCE6F1');
+    style(ws.addRow(['', 'RA bill statement']), true, 'FFDCE6F1');
     for (const [k, v, f] of st) {
-      const row = ws.addRow(['', '', k, v ?? 'Not entered']);
-      if (f && typeof v === 'number') row.getCell(4).numFmt = f;
+      const row = ws.addRow(['', k, v ?? 'Not entered']);
+      if (f && typeof v === 'number') row.getCell(3).numFmt = f;
       style(row);
     }
-    [4, 5].forEach((c) => (ws.getColumn(c).numFmt = PCT));
-    [6, 7].forEach((c) => (ws.getColumn(c).numFmt = INR));
-    ws.columns.forEach((c, k) => (c.width = [7, 12, 48, 11, 10, 16, 18][k]));
+    [3, 4].forEach((c) => (ws.getColumn(c).numFmt = PCT));
+    [5, 6].forEach((c) => (ws.getColumn(c).numFmt = INR));
+    ws.columns.forEach((c, k) => (c.width = [7, 50, 14, 10, 16, 18][k]));
   });
 
   // ── Payments register ──
