@@ -10,7 +10,7 @@ import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Empty, Field, Input, Modal, Select, Spinner, tooltipStyle } from '../ui';
 import { api, type ManpowerData, type ManpowerEntry } from '@/lib/api';
-import { todayIso } from '@/lib/calendar';
+import { addDays, todayIso } from '@/lib/calendar';
 import {
   activityViews, actualPerDay, approvedHolidayMap, dailyTotals, dayKind, runningOn, isManpowerSection, DEFAULT_MANPOWER_LABEL, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
   type ActivityView, type DayRow, type MPDaily,
@@ -585,6 +585,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
   const [offDay, setOffDay] = useState(false);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
+  const [view, setView] = useState<'day' | 'week' | 'activity'>('day');
   const ids = useMemo(() => new Set(civil.map((a) => a.activityId)), [civil]);
   const totals = useMemo(() => dailyTotals(daily, ids), [daily, ids]);
   const byDate = useMemo(() => new Map(totals.map((t) => [t.date, t])), [totals]);
@@ -676,7 +677,33 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
         </div>
 
         <div className="min-w-0 space-y-3">
-          <div className="text-sm font-bold uppercase tracking-wide text-slate-200">Day summary · {weekdayOf(date)} {dmy(date)}</div>
+          <div className="flex flex-wrap gap-1 rounded-lg border border-dark-600 bg-dark-900 p-1">
+            {([['day', 'Day summary'], ['week', 'Weekly summary'], ['activity', 'Activity-wise summary']] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setView(k)} className={clsx('rounded-md px-3 py-1.5 text-sm font-semibold', view === k ? 'bg-brand-blue text-white' : 'text-slate-300 hover:text-white')}>{l}</button>
+            ))}
+          </div>
+          {view === 'day' ? (
+            <DaySummary date={date} dayTotal={dayTotal} withMp={withMp} rowsCount={rows.length} totals={totals} shown={shown} byDate={byDate} today={today} name={name} all={all} setAll={setAll} setDate={setDate} />
+          ) : view === 'week' ? (
+            <WeekSummary date={date} today={today} byDate={byDate} totals={totals} setDate={setDate} />
+          ) : (
+            <ActivitySummary date={date} civil={civil} daily={daily} today={today} />
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+type Totals = ReturnType<typeof dailyTotals>;
+function DaySummary({ date, dayTotal, withMp, rowsCount, totals, shown, byDate, today, name, all, setAll, setDate }: {
+  date: string; dayTotal: number; withMp: number; rowsCount: number; totals: Totals; shown: Totals; byDate: Map<string, Totals[number]>; today: string;
+  name: Map<string, { sNo: number }>; all: boolean; setAll: (f: (x: boolean) => boolean) => void; setDate: (d: string) => void;
+}) {
+  const rows = { length: rowsCount };
+  return (
+    <>
+<div className="text-sm font-bold uppercase tracking-wide text-slate-200">Day summary · {weekdayOf(date)} {dmy(date)}</div>
           <div className="grid grid-cols-3 gap-2">
             {[
               ['People on site', String(dayTotal), 'text-emerald-300'],
@@ -718,8 +745,112 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
             </div>
             {totals.length > 10 && <button onClick={() => setAll((x) => !x)} className="mt-1.5 text-sm font-semibold text-sky-300 hover:underline">{all ? 'Show the last 10 days' : `Show all ${totals.length} days`}</button>}
           </div>
-        </div>
+        
+    </>
+  );
+}
+
+const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+const sumTh = 'border border-dark-600 px-3 py-2';
+const sumTd = 'border border-dark-700 px-3 py-2';
+
+/** The Monday–Sunday week of the chosen date, day by day, and the recent weeks. */
+function WeekSummary({ date, today, byDate, totals, setDate }: { date: string; today: string; byDate: Map<string, Totals[number]>; totals: Totals; setDate: (d: string) => void }) {
+  const mon = mondayOf(date);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  const vals = days.map((d) => byDate.get(d)?.total ?? null);
+  const manDays = vals.reduce<number>((s, v) => s + (v ?? 0), 0);
+  const worked = vals.filter((v) => (v ?? 0) > 0).length;
+  const weeks = useMemo(() => {
+    const m = new Map<string, { md: number; days: number }>();
+    for (const t of totals) { const w = mondayOf(t.date); const x = m.get(w) ?? { md: 0, days: 0 }; x.md += t.total; if (t.total > 0) x.days++; m.set(w, x); }
+    return [...m].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
+  }, [totals]);
+  return (
+    <>
+      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">Week {dmy(mon)} – {dmy(addDays(mon, 6))}</div>
+      <div className="grid grid-cols-3 gap-2">
+        {[['Man-days this week', String(manDays), 'text-emerald-300'], ['Days with manpower', `${worked} / 7`, 'text-sky-300'], ['Average per day worked', worked ? String(Math.round((manDays / worked) * 10) / 10) : '—', 'text-white']].map(([l, v, c]) => (
+          <div key={l} className="rounded-lg border border-dark-600 bg-dark-900/60 px-3 py-2"><div className="text-xs font-bold uppercase tracking-wide text-slate-300">{l}</div><div className={clsx('font-mono text-2xl font-bold', c)}>{v}</div></div>
+        ))}
       </div>
-    </Card>
+      <div className="overflow-x-auto rounded-lg border border-dark-600">
+        <table className="w-full border-collapse text-sm">
+          <thead><tr className="bg-dark-800 text-left text-xs uppercase tracking-wide text-slate-200">{days.map((d) => <th key={d} className={clsx(sumTh, 'text-center', d === date && 'bg-brand-blue/30')}>{weekdayOf(d).slice(0, 3)}<div className="font-mono font-normal normal-case">{dmy(d).slice(0, 5)}</div></th>)}<th className={clsx(sumTh, 'text-center')}>Week</th></tr></thead>
+          <tbody><tr>
+            {days.map((d, i) => (
+              <td key={d} onClick={() => d <= today && setDate(d)} className={clsx(sumTd, 'cursor-pointer text-center font-mono text-lg font-bold', d > today ? 'text-slate-600' : vals[i] ? 'text-emerald-300' : 'text-slate-500', d === date && 'bg-brand-blue/10')}>{d > today ? '' : vals[i] ?? '—'}</td>
+            ))}
+            <td className={clsx(sumTd, 'text-center font-mono text-lg font-bold text-white')}>{manDays}</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">Recent weeks</div>
+      <div className="overflow-x-auto rounded-lg border border-dark-600">
+        <table className="w-full border-collapse text-sm">
+          <thead><tr className="bg-dark-800 text-left text-xs uppercase tracking-wide text-slate-200"><th className={sumTh}>Week (Mon – Sun)</th><th className={clsx(sumTh, 'text-right')}>Man-days</th><th className={clsx(sumTh, 'text-right')}>Days with manpower</th><th className={clsx(sumTh, 'text-right')}>Average per day</th></tr></thead>
+          <tbody>
+            {weeks.map(([w, x]) => (
+              <tr key={w} onClick={() => setDate(w > today ? today : w)} className={clsx('cursor-pointer hover:bg-dark-800/60', w === mon && 'bg-brand-blue/10')}>
+                <td className={clsx(sumTd, 'font-mono')}>{dmy(w)} – {dmy(addDays(w, 6))}</td>
+                <td className={clsx(sumTd, 'text-right font-mono font-bold text-emerald-300')}>{x.md}</td>
+                <td className={clsx(sumTd, 'text-right font-mono')}>{x.days} / 7</td>
+                <td className={clsx(sumTd, 'text-right font-mono')}>{x.days ? Math.round((x.md / x.days) * 10) / 10 : '—'}</td>
+              </tr>
+            ))}
+            {!weeks.length && <tr><td colSpan={4} className={clsx(sumTd, 'italic text-slate-400')}>No manpower entered yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Per activity: people on the chosen day, man-days in its week, man-days to date. */
+function ActivitySummary({ date, civil, daily, today }: { date: string; civil: import('@/lib/types').Activity[]; daily: MPDaily[]; today: string }) {
+  const mon = mondayOf(date);
+  const sun = addDays(mon, 6);
+  const rows = useMemo(() => civil.map((a) => {
+    const recs = daily.filter((r) => r.activityId === a.activityId && r.actual != null && r.date <= today);
+    const day = recs.find((r) => r.date === date)?.actual ?? null;
+    const week = recs.filter((r) => r.date >= mon && r.date <= sun);
+    const toDate = recs.reduce((s, r) => s + (r.actual ?? 0), 0);
+    const daysWorked = recs.filter((r) => (r.actual ?? 0) > 0).length;
+    return { a, day, week: week.reduce((s, r) => s + (r.actual ?? 0), 0), weekDays: week.filter((r) => (r.actual ?? 0) > 0).length, toDate, daysWorked };
+  }).filter((x) => x.toDate > 0 || runningOn([x.a], date, today).length), [civil, daily, date, mon, sun, today]);
+  const t = rows.reduce((s, x) => ({ day: s.day + (x.day ?? 0), week: s.week + x.week, toDate: s.toDate + x.toDate }), { day: 0, week: 0, toDate: 0 });
+  return (
+    <>
+      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">Activity-wise · {dmy(date)} · week {dmy(mon)} – {dmy(sun)}</div>
+      <div className="max-h-[28rem] overflow-auto rounded-lg border border-dark-600">
+        <table className="w-full border-collapse text-sm">
+          <thead className="sticky top-0"><tr className="bg-dark-800 text-left text-xs uppercase tracking-wide text-slate-200">
+            <th className={sumTh}>S.No</th><th className={sumTh}>Activity</th><th className={clsx(sumTh, 'text-right')}>{dmy(date).slice(0, 5)}</th>
+            <th className={clsx(sumTh, 'text-right')}>This week</th><th className={clsx(sumTh, 'text-right')}>To date</th><th className={clsx(sumTh, 'text-right')}>Days worked</th><th className={clsx(sumTh, 'text-right')}>Avg / day</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.a.activityId} className="hover:bg-dark-800/60">
+                <td className={clsx(sumTd, 'font-mono text-slate-300')}>{x.a.sNo}</td>
+                <td className={clsx(sumTd, 'text-slate-100')}>{x.a.activityName}</td>
+                <td className={clsx(sumTd, 'text-right font-mono font-bold', x.day ? 'text-emerald-300' : 'text-slate-500')}>{x.day ?? '—'}</td>
+                <td className={clsx(sumTd, 'text-right font-mono')}>{x.week || '—'}{x.weekDays ? <span className="ml-1 text-xs text-slate-400">({x.weekDays}d)</span> : null}</td>
+                <td className={clsx(sumTd, 'text-right font-mono font-bold text-white')}>{x.toDate || '—'}</td>
+                <td className={clsx(sumTd, 'text-right font-mono')}>{x.daysWorked || '—'}</td>
+                <td className={clsx(sumTd, 'text-right font-mono')}>{x.daysWorked ? Math.round((x.toDate / x.daysWorked) * 10) / 10 : '—'}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={7} className={clsx(sumTd, 'italic text-slate-400')}>No activity running and no manpower entered yet.</td></tr>}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot><tr className="bg-dark-800/70 font-bold">
+              <td className={sumTd} /><td className={clsx(sumTd, 'text-white')}>Total (man-days)</td>
+              <td className={clsx(sumTd, 'text-right font-mono text-emerald-300')}>{t.day}</td><td className={clsx(sumTd, 'text-right font-mono')}>{t.week}</td>
+              <td className={clsx(sumTd, 'text-right font-mono text-white')}>{t.toDate}</td><td className={sumTd} /><td className={sumTd} />
+            </tr></tfoot>
+          )}
+        </table>
+      </div>
+    </>
   );
 }
