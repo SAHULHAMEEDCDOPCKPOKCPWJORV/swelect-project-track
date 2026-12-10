@@ -6,13 +6,16 @@
 //        { action: 'addPayment', packageId, paidOn, ref, amount, note }
 //        { action: 'updatePayment', id, paidOn?, ref?, amount?, note? }   change a payment (double-click on the page)
 //        { action: 'deletePayment', id }
+//        { action: 'importPo', fileName, lines: [...] }   replace this project's rows of the Project-wise PO report
+//        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null }   progress of a PO: its activities (S.No) or an entered %
 // Physical progress is not stored here: it is read live from the Master Schedule.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { canEditModule } from '@/lib/access';
 import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
-import { addPayment, deletePackage, deletePayment, getPackage, getPayment, listPackages, listPayments, newPackageId, savePackage, updatePayment } from '@/server/contracts';
+import { addPayment, deletePackage, deletePayment, getPackage, getPayment, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
+import { normCode, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -26,8 +29,8 @@ const text = (v: unknown, max: number, field: string) => {
 };
 
 async function load(projectId: string) {
-  const [packages, payments] = await Promise.all([listPackages(projectId), listPayments(projectId)]);
-  return { packages, payments };
+  const [packages, payments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
+  return { packages, payments, poLines, poLinks, poImport };
 }
 
 async function project(u: SessionUser, id: string) {
@@ -165,6 +168,65 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const pkg = await getPackage(pay.packageId);
     await deletePayment(pay.id);
     await log({ action: 'CONTRACT_PAYMENT_DELETED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}`, newValue: null });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'importPo') {
+    if (!Array.isArray(b.lines)) throw new HttpError(400, 'lines must be a list');
+    if (b.lines.length > 3000) throw new HttpError(400, 'Too many rows for one project (max 3000)');
+    const money = (v: unknown, f: string) => {
+      if (v == null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || Math.abs(n) > 1e12) throw new HttpError(400, `${f} must be an amount`);
+      return Math.round(n * 100) / 100;
+    };
+    const lines: PoLineInput[] = (b.lines as Record<string, unknown>[]).map((x, i) => {
+      const r = (k: string, max: number) => text(x?.[k] == null ? '' : String(x[k]), max, `Row ${i + 1} ${k}`);
+      const l: PoLineInput = {
+        vendor: r('vendor', 160).toUpperCase(), poNo: r('poNo', 40), poDate: r('poDate', 40), scope: r('scope', 300), poValue: money(x?.poValue, 'PO value'),
+        invoiceNo: r('invoiceNo', 60), invoiceDate: r('invoiceDate', 40), invoiceValue: money(x?.invoiceValue, 'Invoice value'),
+        paymentValue: money(x?.paymentValue, 'Payment value'), paymentDate: r('paymentDate', 40), status: r('status', 40).toUpperCase(),
+      };
+      if (!l.vendor || !l.poNo) throw new HttpError(400, `Row ${i + 1}: vendor and PO No are needed`);
+      return l;
+    });
+    if (b.projectCode != null && normCode(b.projectCode) !== normCode(p.projectCode)) throw new HttpError(400, `These rows are for Project ID ${String(b.projectCode)}, not ${p.projectCode || 'this project'}`);
+    const before = await listPoLines(id);
+    const info = { fileName: text(b.fileName, 200, 'File name') || 'PO report', importedAt: new Date().toISOString(), importedBy: u.email };
+    await replacePoLines(id, lines, info);
+    const pos = (ls: { vendor: string; poNo: string }[]) => new Set(ls.map((l) => `${l.vendor}|${l.poNo}`)).size;
+    await log({ action: 'CONTRACT_PO_IMPORTED', activityName: info.fileName, fieldName: 'PO report', oldValue: before.length ? `${before.length} invoice rows, ${pos(before)} POs` : null, newValue: `${lines.length} invoice rows, ${pos(lines)} POs, ${new Set(lines.map((l) => l.vendor)).size} contractors` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'linkPo') {
+    const poNo = text(b.poNo, 40, 'PO No');
+    const lines = await listPoLines(id);
+    if (!poNo || !lines.some((l) => l.poNo === poNo)) throw new HttpError(404, 'PO not found in this project');
+    const links = await getPoLinks(id);
+    const cur = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null };
+    const acts: Activity[] = await store.listActivities(id);
+    const bySno = new Map(acts.map((a) => [Number(a.sNo), a]));
+    const show = (l: { activityIds: string[]; manualPct?: number | null }) =>
+      [l.activityIds.length ? `S.No ${snoListText(acts.filter((a) => l.activityIds.includes(a.activityId)).map((a) => Number(a.sNo)))}` : '', l.manualPct != null ? `entered ${l.manualPct}%` : ''].filter(Boolean).join(' · ') || null;
+    const old = show(cur);
+    if (b.sNos !== undefined) {
+      const sNos = b.sNos == null ? [] : Array.isArray(b.sNos) ? (b.sNos as unknown[]).map(Number) : null;
+      if (!sNos) throw new HttpError(400, 'sNos must be a list');
+      const missing = sNos.filter((n) => !bySno.has(n));
+      if (missing.length) throw new HttpError(400, `No activity with S.No ${snoListText(missing)} in this project`);
+      cur.activityIds = [...new Set(sNos.map((n) => bySno.get(n)!.activityId))];
+    }
+    if (b.manualPct !== undefined) {
+      const m = b.manualPct == null || b.manualPct === '' ? null : Number(b.manualPct);
+      if (m != null && (!Number.isFinite(m) || m < 0 || m > 100)) throw new HttpError(400, 'Progress must be 0 to 100 %');
+      cur.manualPct = m == null ? null : Math.round(m * 100) / 100;
+    }
+    if (!cur.activityIds.length && cur.manualPct == null) delete links[poNo];
+    else links[poNo] = cur;
+    await setPoLinks(id, links);
+    const vendor = lines.find((l) => l.poNo === poNo)?.vendor ?? '';
+    await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'progress from', oldValue: old, newValue: show(cur) });
     return ok(await load(id));
   }
 

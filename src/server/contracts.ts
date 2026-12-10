@@ -2,7 +2,8 @@
 // (one row per package, one row per payment, so two people entering payments at once never overwrite each other).
 import { randomUUID } from 'node:crypto';
 import type { ActivityValue, ContractPackage, ContractPayment } from '@/lib/contracts';
-import { remove, select, upsert, type Row } from './db';
+import type { PoImportInfo, PoLine, PoLineInput, PoLinks } from '@/lib/poReport';
+import { getSetting, remove, select, setSetting, upsert, type Row } from './db';
 
 const PKG = 'swelect_contract_packages';
 const PAY = 'swelect_contract_payments';
@@ -62,3 +63,38 @@ export async function deletePayment(id: string) {
   await remove(PAY, { id });
 }
 export const newPackageId = () => `CP-${randomUUID().slice(0, 8).toUpperCase()}`;
+
+// ───────── purchase orders & invoices from the PO report (table swelect_contract_po_lines) ─────────
+
+const PO = 'swelect_contract_po_lines';
+const toPo = (r: Row): PoLine => ({
+  id: String(r.id), projectId: String(r.project_id), lineNo: Number(r.line_no) || 0, vendor: String(r.vendor ?? ''), poNo: String(r.po_no ?? ''),
+  poDate: String(r.po_date ?? ''), scope: String(r.scope ?? ''), poValue: num(r.po_value), invoiceNo: String(r.invoice_no ?? ''),
+  invoiceDate: String(r.invoice_date ?? ''), invoiceValue: num(r.invoice_value), paymentValue: num(r.payment_value),
+  paymentDate: String(r.payment_date ?? ''), status: String(r.status ?? ''),
+});
+export async function listPoLines(projectId: string): Promise<PoLine[]> {
+  return (await select(PO, { eq: { project_id: projectId }, limit: 5000 })).map(toPo).sort((a, b) => a.lineNo - b.lineNo);
+}
+const infoKey = (projectId: string) => `contracts.poImport.${projectId}`;
+export async function getPoImportInfo(projectId: string): Promise<PoImportInfo | null> {
+  return (await getSetting<PoImportInfo | null>(infoKey(projectId), null)) ?? null;
+}
+/** Replaces this project's PO lines with the rows of a newly imported report. */
+export async function replacePoLines(projectId: string, lines: PoLineInput[], info: PoImportInfo) {
+  if (!projectId) return;
+  await remove(PO, { project_id: projectId });
+  await upsert(PO, lines.map((l, i) => ({
+    id: randomUUID(), project_id: projectId, line_no: i + 1, vendor: l.vendor, po_no: l.poNo, po_date: l.poDate, scope: l.scope, po_value: l.poValue,
+    invoice_no: l.invoiceNo, invoice_date: l.invoiceDate, invoice_value: l.invoiceValue, payment_value: l.paymentValue, payment_date: l.paymentDate,
+    status: l.status, imported_at: info.importedAt, imported_by: info.importedBy,
+  })));
+  await setSetting(infoKey(projectId), info);
+}
+const linksKey = (projectId: string) => `contracts.poLinks.${projectId}`;
+export async function getPoLinks(projectId: string): Promise<PoLinks> {
+  return (await getSetting<PoLinks>(linksKey(projectId), {})) ?? {};
+}
+export async function setPoLinks(projectId: string, links: PoLinks) {
+  await setSetting(linksKey(projectId), links);
+}

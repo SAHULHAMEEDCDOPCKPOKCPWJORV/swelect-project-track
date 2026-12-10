@@ -18,7 +18,7 @@ class Client {
 
 const plan = new Client();
 check('Commercial lead (comm@, edit by default) signs in', (await plan.login('comm@swelect.com')).status === 200);
-const p = (await plan.call('POST', '/api/projects', { name: `Contracts ${RUN}`, capacityMw: 1.5, plannedStartDate: '2026-12-01', projectPassword: 'pw-c1' })).data.project;
+const p = (await plan.call('POST', '/api/projects', { name: `Contracts ${RUN}`, projectCode: `T00PO${RUN}`, capacityMw: 1.5, plannedStartDate: '2026-12-01', projectPassword: 'pw-c1' })).data.project;
 check('project created', !!p?.id);
 const P = `/api/projects/${p.id}`;
 await plan.call('POST', `${P}/unlock`, { password: 'pw-c1' });
@@ -93,9 +93,26 @@ check('payment removed', del.status === 200 && del.data.payments.length === 0);
 const delPkg = await plan.call('POST', `${P}/contracts`, { action: 'deletePackage', id: sec.data.packages.find((x) => x.name === 'OHTL').id });
 check('package removed', delPkg.status === 200 && delPkg.data.packages.length === 1);
 
+// purchase orders from the PO report, linked to progress
+const po = (vendor, poNo, poValue, inv, invoiceValue, status, paymentValue = null) => ({ vendor, poNo, poDate: '2026-09-01', scope: 'Civil works', poValue, invoiceNo: inv, invoiceDate: '2026-10-01', invoiceValue, paymentValue, paymentDate: status === 'PAYMENT DONE' ? '2026-10-20' : '', status });
+const imp = await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'po.xlsx', projectCode: `T00PO${RUN}`, lines: [po('abc civil', '4500000001', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000), po('ABC CIVIL', '4500000001', 1000000, 'I-2', 100000, 'WIP'), po('XYZ', '4500000002', 50000, 'X-1', 50000, 'WIP')] });
+check('PO report rows imported', imp.status === 200 && imp.data.poLines.length === 3 && imp.data.poLines[0].vendor === 'ABC CIVIL' && imp.data.poImport?.fileName === 'po.xlsx', JSON.stringify(imp.data).slice(0, 200));
+check('rows of another Project ID refused', (await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', projectCode: 'S001PR0000', lines: [] })).status === 400);
+check('row without PO No refused', (await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', lines: [{ vendor: 'A' }] })).status === 400);
+const ln = await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000001', sNos: s });
+check('PO linked to S.No', ln.status === 200 && JSON.stringify(ln.data.poLinks['4500000001'].activityIds) === JSON.stringify(civil.slice(0, 3).map((a) => a.activityId)), JSON.stringify(ln.data.poLinks));
+check('progress % entered for a PO', (await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000002', manualPct: 100 })).data.poLinks['4500000002'].manualPct === 100);
+check('progress over 100 % refused', (await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000002', manualPct: 120 })).status === 400);
+check('unknown PO refused (404)', (await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '999', manualPct: 1 })).status === 404);
+check('unknown S.No refused for a PO', (await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000001', sNos: [9999] })).status === 400);
+check('admin@ cannot import PO report (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', lines: [] })).status === 403);
+const re = await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'po2.xlsx', lines: [po('ABC CIVIL', '4500000001', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000)] });
+check('re-import replaces rows and keeps links', re.data.poLines.length === 1 && re.data.poLinks['4500000001']?.activityIds.length === 3, JSON.stringify(re.data.poLinks));
+check('admin@ sees PO rows', (await mgmt.call('GET', `${P}/contracts`)).data.poLines?.length === 1);
+
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));
-check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
+check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED', 'CONTRACT_PO_IMPORTED', 'CONTRACT_PO_LINKED'].every((a) => acts2.has(a)), [...acts2].join(','));
 
 await plan.call('DELETE', P, { password: 'pw-c1', declaration: true });
 

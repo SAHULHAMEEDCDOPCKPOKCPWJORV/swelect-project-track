@@ -3,12 +3,14 @@
 import type { Activity, Project } from './types';
 import { downloadBlob } from './excelImport';
 import { summarize, totals, type ContractPackage, type ContractPayment } from './contracts';
+import { isPaid, poByVendor, poTotals, type PoLine, type PoLinks } from './poReport';
+import { snoListText } from './contracts';
 
 const dmy = (iso?: string | null) => (iso ? iso.split('-').reverse().join('-') : '');
 const INR = '"₹" #,##,##0';
 const PCT = '0.0"%"';
 
-export async function exportContracts(project: Project, acts: Activity[], packages: ContractPackage[], payments: ContractPayment[]) {
+export async function exportContracts(project: Project, acts: Activity[], packages: ContractPackage[], payments: ContractPayment[], poLines: PoLine[] = [], poLinks: PoLinks = {}) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SWELECT Project Control';
@@ -32,7 +34,54 @@ export async function exportContracts(project: Project, acts: Activity[], packag
     });
   };
 
+  // ── Purchase orders by contractor (Project-wise PO report) ──
+  if (poLines.length) {
+    const day = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? dmy(x) : x);
+    const vendors = poByVendor(poLines, poLinks, acts);
+    const pt = poTotals(vendors);
+    const ps = wb.addWorksheet('PO summary', { views: [{ state: 'frozen', ySplit: 4 }] });
+    const pCols = ['#', 'Contractor', 'POs', 'PO value', 'Progress %', 'Work done value', 'Invoiced', 'Paid (basic)', 'Paid %', 'Payable as per progress', 'Not yet paid (invoice basic)'];
+    head(ps, `Purchase orders by contractor — Project ID ${project.projectCode ?? ''}`, pCols.length);
+    ps.getCell(2, 1).value = `As on ${dmy(today)} · Work done value = PO value × progress % (Master Schedule) · Payable as per progress = work done value − paid (invoice basic)`;
+    ps.addRow([]);
+    style(ps.addRow(pCols), true, 'FFDCE6F1');
+    vendors.forEach((v, i) => style(ps.addRow([i + 1, v.vendor, v.pos.length, v.poValue, v.progress, v.workDone, v.invoiced, v.paidBasic, v.paidPct, v.payable, v.notPaidValue])));
+    style(ps.addRow(['', 'TOTAL', pt.pos, pt.poValue, pt.progress, pt.workDone, pt.invoiced, pt.paidBasic, pt.paidPct, pt.payable, pt.notPaidValue]), true, 'FFF2F2F2');
+    [5, 9].forEach((c) => (ps.getColumn(c).numFmt = PCT));
+    [4, 6, 7, 8, 10, 11].forEach((c) => (ps.getColumn(c).numFmt = INR));
+    ps.columns.forEach((c, i) => (c.width = [5, 36, 7, 16, 11, 16, 16, 16, 9, 18, 18][i]));
+
+    const pw = wb.addWorksheet('PO by contractor');
+    const cols = ['PO No', 'PO date', 'Scope of work', 'Progress from (S.No)', 'Progress %', 'PO value', 'Work done value', 'Invoice no', 'Invoice date', 'Invoice basic value', 'Payment value', 'Payment date', 'Status'];
+    head(pw, 'Purchase orders, invoices and payments — one table per contractor', cols.length);
+    pw.getCell(2, 1).value = ps.getCell(2, 1).value;
+    vendors.forEach((v, i) => {
+      pw.addRow([]);
+      const h = pw.addRow([`${i + 1}. ${v.vendor}`]);
+      pw.mergeCells(h.number, 1, h.number, cols.length);
+      h.getCell(1).font = { bold: true, size: 12 };
+      style(pw.addRow(cols), true, 'FFDCE6F1');
+      for (const p of v.pos) {
+        const first = pw.rowCount + 1;
+        const from = p.progressFrom === 'entered' ? 'entered' : p.activities.length ? `S.No ${snoListText(p.activities.map((a) => Number(a.sNo)))}` : 'not linked';
+        for (const l of p.lines) {
+          const r = pw.addRow([p.poNo, day(p.poDate), p.scope, from, p.progress, p.poValue, p.workDone, l.invoiceNo, day(l.invoiceDate), l.invoiceValue, l.paymentValue, day(l.paymentDate), isPaid(l.status) ? 'Payment done' : `Not paid${l.status ? ` (${l.status})` : ''}`]);
+          style(r);
+        }
+        if (p.lines.length > 1) for (const c of [1, 2, 3, 4, 5, 6, 7]) pw.mergeCells(first, c, pw.rowCount, c); // PO details shown once
+      }
+      style(pw.addRow(['Total', '', '', '', v.progress, v.poValue, v.workDone, '', '', v.invoiced, v.paid, '', v.notPaidInvoices ? `${v.notPaidInvoices} not yet paid` : 'All paid']), true, 'FFF2F2F2');
+      const s2 = pw.addRow(['', '', '', '', '', '', '', '', 'Paid (basic)', v.paidBasic, 'Payable as per progress', v.payable]);
+      style(s2, true);
+    });
+    pw.getColumn(5).numFmt = PCT;
+    [6, 7, 10, 11].forEach((c) => (pw.getColumn(c).numFmt = INR));
+    pw.getColumn(12).numFmt = INR; // payable figure in the last row of each table (dates are text)
+    pw.columns.forEach((c, k) => (c.width = [13, 11, 34, 18, 10, 15, 15, 18, 11, 15, 15, 13, 18][k]));
+  }
+
   // ── Summary ──
+  if (packages.length) {
   const s = wb.addWorksheet('Summary', { views: [{ state: 'frozen', ySplit: 4 }] });
   const sCols = ['#', 'Package / scope', 'Contractor', 'Progress %', 'Contract value', 'Work done value', 'Work done %', 'Pending payment', 'Paid to date', 'Paid %', 'Last payment'];
   head(s, 'Contractor & Payments summary', sCols.length);
@@ -75,6 +124,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
     style(row);
   }
   pr.columns.forEach((c, k) => (c.width = [12, 30, 24, 20, 16, 36, 24][k]));
+  }
 
   downloadBlob(await wb.xlsx.writeBuffer(), `SWELECT_${project.name.replace(/[^\w-]+/g, '_')}_contractor_payments_${today}.xlsx`);
 }

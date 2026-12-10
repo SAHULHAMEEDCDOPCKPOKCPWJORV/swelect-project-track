@@ -2,84 +2,18 @@
 // CONTRACTOR & PAYMENTS — one table per contractor package. Physical progress (work done %) comes live from the
 // Master Schedule; the money (contract value, value share and work done value per activity, payments) is entered
 // here by double-clicking. Pending payment = value share − work done value (src/lib/contracts.ts).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { Banknote, FileSpreadsheet, HandCoins, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Empty, Field, Input, Modal, Progress, Spinner } from '../ui';
 import { api, type ContractsData, type PackageInput } from '@/lib/api';
+import type { PoLinks } from '@/lib/poReport';
 import { grouped, lakhs, parseSnoList, pct, rupees, snoListText, summarize, totals, type ContractPackage, type PackageSummary } from '@/lib/contracts';
 import { todayIso } from '@/lib/calendar';
-
-const dmy = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '—');
-// Grid tables (every cell ruled, shaded header, alternate rows, bold total row) like a work-order / RA-bill sheet.
-const th = 'border border-dark-500 bg-dark-750 px-3 py-3 text-left text-sm font-bold uppercase tracking-wide text-slate-50';
-const td = 'border border-dark-600 px-3 py-3 text-base text-slate-50';
-const tableCls = 'w-full border-collapse [&_tbody_tr:nth-child(even)]:bg-dark-900/50';
-const totalRow = 'bg-dark-750 font-bold [&>td]:border-t-2 [&>td]:border-t-dark-500 [&>td]:text-slate-50';
-const num = 'whitespace-nowrap text-right font-mono font-semibold tabular-nums';
-
-type Kind = 'text' | 'money' | 'percent' | 'date';
-/**
- * Shows a value as plain text; editors double-click it (or press Enter on it) to edit.
- * Enter or clicking away saves, Esc cancels. Viewers just see the text.
- */
-function Editable({ value, kind = 'text', canEdit, onCommit, label, display, placeholder, className, align, max = 1e12 }: {
-  value: string | number | null; kind?: Kind; canEdit: boolean; onCommit: (v: string | number | null) => void | Promise<unknown>;
-  label: string; display?: ReactNode; placeholder?: string; className?: string; align?: 'right'; max?: number;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [v, setV] = useState('');
-  const [bad, setBad] = useState(false);
-  const start = () => {
-    if (!canEdit) return;
-    window.getSelection()?.removeAllRanges();
-    setV(value == null ? '' : String(value));
-    setBad(false);
-    setEditing(true);
-  };
-  const commit = () => {
-    const t = kind === 'money' || kind === 'percent' ? v.replace(/[,₹%\s]/g, '') : v.trim();
-    if (kind === 'money' || kind === 'percent') {
-      if (t !== '' && (!Number.isFinite(Number(t)) || Number(t) < 0 || Number(t) > max)) { setBad(true); return; }
-      const n = t === '' ? null : Number(t);
-      setEditing(false);
-      if (n !== value) onCommit(n);
-      return;
-    }
-    if (kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(t)) { setBad(true); return; }
-    setEditing(false);
-    if (t !== (value ?? '')) onCommit(t);
-  };
-  if (editing) {
-    return (
-      <input autoFocus aria-label={label} type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'money' || kind === 'percent' ? 'decimal' : undefined}
-        value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} placeholder={placeholder}
-        onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { setEditing(false); setBad(false); } }}
-        className={clsx('w-full min-w-[7rem] rounded border bg-dark-950 px-2 py-1.5 text-base text-white focus:outline-none', align === 'right' && 'text-right font-mono', bad ? 'border-rose-500' : 'border-solar-amber')} />
-    );
-  }
-  const empty = value == null || value === '';
-  return (
-    <span role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} aria-label={canEdit ? `${label} (double-click to edit)` : undefined}
-      title={canEdit ? 'Double-click to edit' : undefined} onDoubleClick={start} onKeyDown={(e) => { if (canEdit && (e.key === 'Enter' || e.key === 'F2')) { e.preventDefault(); start(); } }}
-      className={clsx('block min-h-[1.5rem] rounded px-1 -mx-1', canEdit && 'cursor-text select-none hover:bg-solar-amber/10 hover:outline hover:outline-1 hover:outline-solar-amber/50 focus:outline focus:outline-1 focus:outline-solar-amber', align === 'right' && 'text-right', empty && 'italic text-slate-400', className)}>
-      {display ?? (empty ? (placeholder ?? '—') : String(value))}
-    </span>
-  );
-}
-
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'amber' | 'emerald' | 'sky' | 'rose' | 'slate' }) {
-  const c = { amber: 'text-solar-gold', emerald: 'text-emerald-300', sky: 'text-sky-300', rose: 'text-rose-300', slate: 'text-slate-200' }[tone ?? 'slate'];
-  return (
-    <div className="rounded-xl border border-dark-600 bg-dark-900/60 px-5 py-4">
-      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">{label}</div>
-      <div className={clsx('mt-1 font-mono text-2xl font-bold', c)}>{value}</div>
-      {sub && <div className="mt-0.5 text-sm text-slate-300">{sub}</div>}
-    </div>
-  );
-}
+import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
+import PoContractors from './PoContractors';
 
 export default function ContractsView() {
   const { project, activities, toast } = useApp();
@@ -88,13 +22,14 @@ export default function ContractsView() {
   const [editing, setEditing] = useState<ContractPackage | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ContractPackage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'po' | 'packages' | null>(null);
   const pid = project?.id;
 
   const load = useCallback(async () => {
     if (!pid) return;
     try { setData(await api.contracts(pid)); setErr(null); } catch (e) { setErr((e as Error).message); }
   }, [pid]);
-  useEffect(() => { setData(null); load(); }, [load]);
+  useEffect(() => { setData(null); setTab(null); load(); }, [load]);
 
   const canEdit = !!data?.canEdit;
   const rows = useMemo(() => (data ? data.packages.map((p) => summarize(p, activities, data.payments)) : []), [data, activities]);
@@ -125,6 +60,9 @@ export default function ContractsView() {
       () => api.setContractValue(pid!, pkg.id, activityId, field, v),
     );
 
+  const poVendors = data ? new Set(data.poLines.map((l) => l.vendor)).size : 0;
+  const shown = tab ?? (data && data.poLines.length ? 'po' : 'packages');
+
   if (!project) return <Empty icon={<Wallet className="h-8 w-8" />} title="Open a project first" text="Contractor & Payments shows the contractor packages of the open project." />;
   if (err) return <Empty icon={<Wallet className="h-8 w-8" />} title="Could not load Contractor & Payments" text={err} action={<Button variant="outline" onClick={load}>Try again</Button>} />;
   if (!data) return <Spinner label="Loading contractor packages…" />;
@@ -133,19 +71,32 @@ export default function ContractsView() {
     <div className="space-y-5">
       <PageHeader
         title="Contractor & Payments"
-        badge={`${rows.length} contractor${rows.length === 1 ? '' : 's'}`}
+        badge={`${rows.length} package${rows.length === 1 ? '' : 's'} · ${poVendors} PO contractor${poVendors === 1 ? '' : 's'}`}
         subtitle={`${project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
         right={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => import('@/lib/contractsExport').then((m) => m.exportContracts(project, activities, data.packages, data.payments)).catch((e) => toast(e.message, 'err'))} disabled={!rows.length}>
+            <Button variant="outline" onClick={() => import('@/lib/contractsExport').then((m) => m.exportContracts(project, activities, data.packages, data.payments, data.poLines, data.poLinks)).catch((e) => toast(e.message, 'err'))} disabled={!rows.length && !data.poLines.length}>
               <FileSpreadsheet className="h-4 w-4" />Excel
             </Button>
-            {canEdit && <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button>}
+            {canEdit && shown === 'packages' && <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button>}
           </div>
         }
       />
 
-      {!rows.length ? (
+      <div role="tablist" aria-label="Contractor & Payments views" className="flex flex-wrap gap-2 border-b border-dark-700">
+        {([['po', `Purchase orders by contractor (${poVendors})`], ['packages', `Contractor packages (${rows.length})`]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={shown === k} onClick={() => setTab(k)}
+            className={clsx('-mb-px rounded-t-lg border border-b-0 px-4 py-2.5 text-base font-bold', shown === k ? 'border-dark-600 bg-dark-850 text-solar-gold' : 'border-transparent text-slate-300 hover:text-white')}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {shown === 'po' ? (
+        <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast}
+          onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}
+          onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))} />
+      ) : !rows.length ? (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contractor packages yet" text="A package is a group of Master Schedule activities given to one contractor (by S.No or a whole section). Enter each activity's value share and work done value to see the pending payment." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button> : undefined} />
       ) : (
         <>
@@ -247,6 +198,17 @@ export default function ContractsView() {
       </Modal>
     </div>
   );
+}
+
+// The PO's links after a change, shown at once while it is saved.
+function patchLinks(links: PoLinks, poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }, acts: { sNo: number; activityId: string }[]): PoLinks {
+  const cur = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null };
+  if (patch.sNos !== undefined) cur.activityIds = acts.filter((a) => (patch.sNos ?? []).includes(Number(a.sNo))).map((a) => a.activityId);
+  if (patch.manualPct !== undefined) cur.manualPct = patch.manualPct;
+  const next = { ...links };
+  if (!cur.activityIds.length && cur.manualPct == null) delete next[poNo];
+  else next[poNo] = cur;
+  return next;
 }
 
 function PackageCard({ n, r, canEdit, busy, onPatch, onValue, onEdit, onDelete, onPay, onRepay, onUnpay }: {
