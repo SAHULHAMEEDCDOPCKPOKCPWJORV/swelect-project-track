@@ -241,3 +241,8 @@ body { overscroll-behavior-y: none; }
 
 /* Signed in on a phone / tablet: colour mode and install are in the menu, so the floating buttons do not cover the page. */
 @media (max-width: 1023px) { body.in-app .float-ctl { display: none !important; } }
+
+/* Click-and-drag sideways scrolling (src/lib/dragScroll.ts): grabbing hand and no text selection while dragging */
+body.drag-can { cursor: grab; }
+body.drag-can :where(td, th, div, span, p, svg, rect, line, text) { cursor: grab; }
+body.drag-scrolling, body.drag-scrolling * { cursor: grabbing !important; user-select: none !important; }

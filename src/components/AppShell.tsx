@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { enableDragScroll } from '@/lib/dragScroll';
 import clsx from 'clsx';
 import {
   DatabaseBackup, Download, LayoutGrid, GanttChartSquare, FileSpreadsheet, AlertCircle, FolderOpen, CalendarDays, History, Users, LogOut, KeyRound, Menu, PanelLeftClose, PanelLeftOpen,
@@ -172,6 +173,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const installAvailable = useInstallAvailable();
   // Signed in: on phones the floating colour / install buttons move into the menu (see globals.css .in-app)
   useEffect(() => { document.body.classList.add('in-app'); return () => document.body.classList.remove('in-app'); }, []);
+  useEffect(() => enableDragScroll(), []); // hold the left mouse button and drag to move wide areas sideways
   // Computer screens: the sidebar can be collapsed to a narrow icon strip (remembered on this device).
   const [mini, setMini] = useState(false);
   useEffect(() => { try { setMini(localStorage.getItem('swelect.sidebar') === 'mini'); } catch { /* storage unavailable */ } }, []);
