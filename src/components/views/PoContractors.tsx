@@ -85,11 +85,11 @@ export default function PoContractors({ project, activities, lines, links, info,
           {/* graph: actual work progress vs invoiced vs paid, every contractor */}
           <section className="rounded-2xl border border-dark-700 bg-dark-850">
             <header className="border-b border-dark-700/70 px-5 py-3.5">
-              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid — by contractor</h3>
-              <p className="mt-0.5 text-sm text-slate-300">% of each contractor&apos;s PO value. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
+              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid vs pending — by contractor</h3>
+              <p className="mt-0.5 text-sm text-slate-300">% of each contractor&apos;s PO value. Pending payment = work done − paid (payable as per work progress). A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
             </header>
             <div className="p-4">
-              <WorkPayBars data={vendors.map((v) => ({ name: v.vendor.split(/\s+/).slice(0, 2).join(' '), work: v.progress, invoiced: v.invoicedPct ?? 0, paid: v.paidPct ?? 0 }))} />
+              <WorkPayBars data={vendors.map((v) => ({ name: v.vendor.split(/\s+/).slice(0, 2).join(' '), work: v.progress, invoiced: v.invoicedPct ?? 0, paid: v.paidPct ?? 0, pending: v.payable == null || !(v.poValue > 0) ? null : Math.round((Math.max(0, v.payable) / v.poValue) * 1000) / 10 }))} />
             </div>
           </section>
 
@@ -319,7 +319,7 @@ function WorkPayBlock({ v, n }: { v: VendorSummary; n: number }) {
   );
   return (
     <div className="rounded-xl border border-dark-600 bg-dark-900/30 p-3 sm:p-4">
-      <h4 className="mb-1 text-base font-bold uppercase tracking-wide text-slate-100">S-curve — work progress vs payment</h4>
+      <h4 className="mb-1 text-base font-bold uppercase tracking-wide text-slate-100">S-curve — work progress vs invoiced vs paid vs pending</h4>
       <p className="mb-3 text-sm text-slate-300">All lines are cumulative % of the PO value. Work from the linked Master Schedule activities; invoiced by invoice date; paid by payment date.</p>
       <div className="grid gap-4 lg:grid-cols-[1fr_13rem]">
         <div className="min-w-0">
@@ -331,6 +331,7 @@ function WorkPayBlock({ v, n }: { v: VendorSummary; n: number }) {
           {fig('Work progress', c.workToday, 'text-sky-300', 'as on today')}
           {fig('Invoiced', c.invoicedToday, 'text-amber-300')}
           {fig('Paid', c.paidToday, 'text-emerald-300')}
+          {fig('Pending payment', c.pendingToday, 'text-rose-300', v.payable != null && v.payable > 0 ? rupees(v.payable) : undefined)}
           {c.gap != null && (
             <div className={clsx('col-span-2 rounded-lg border px-3 py-2 text-sm font-semibold lg:col-span-1', c.gap >= 0 ? 'border-solar-amber/40 bg-solar-amber/10 text-solar-gold' : 'border-rose-500/40 bg-rose-500/10 text-rose-300')}>
               {c.gap >= 0 ? `Work is ${c.gap.toFixed(1)} points ahead of payment` : `Payment is ${(-c.gap).toFixed(1)} points ahead of work`}

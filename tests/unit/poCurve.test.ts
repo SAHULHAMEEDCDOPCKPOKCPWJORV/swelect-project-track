@@ -44,3 +44,12 @@ test('entered progress % rises from the PO date to today', () => {
   const mid = c.points.find((p) => p.date > '2026-01-20' && p.date < '2026-02-10')!;
   assert.ok(mid.work! > 0 && mid.work! < 80, JSON.stringify(mid));
 });
+
+test('pending payment = work progress − paid, not below 0', () => {
+  const [v] = poByVendor([line({})], { '1': { activityIds: ['A1', 'A2'] } }, acts as never);
+  const c = contractorCurve(v, cal, '2026-03-10');
+  assert.equal(c.pendingToday, 20);
+  const t = c.points.find((p) => p.date === '2026-03-10')!;
+  assert.equal(t.pending, 20);
+  assert.ok(c.points.every((p) => p.pending == null || p.pending >= 0));
+});

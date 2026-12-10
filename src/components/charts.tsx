@@ -234,20 +234,22 @@ export function WorkPayCurve({ data, today, height = 280, id = 'wp' }: { data: P
         {has('forecast') && <Line type="monotone" dataKey="forecast" name="Work forecast" stroke="#38bdf8" strokeWidth={2} strokeDasharray="6 4" dot={false} isAnimationActive={anim} />}
         <Line type="stepAfter" dataKey="invoiced" name="Invoiced" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 3" dot={false} isAnimationActive={anim} />
         <Line type="stepAfter" dataKey="paid" name="Paid" stroke="#34d399" strokeWidth={3} dot={false} isAnimationActive={anim} />
+        {has('pending') && <Line type="monotone" dataKey="pending" name="Pending payment" stroke="#fb7185" strokeWidth={2} dot={false} isAnimationActive={anim} />}
         {todayLabel && <ReferenceLine x={todayLabel} stroke={C.gold} strokeDasharray="2 3" label={{ value: 'Today', fill: C.gold, fontSize: 11, position: 'insideTopRight' }} />}
       </ComposedChart>
     </ResponsiveContainer>
   );
 }
 
-/** All contractors side by side: actual work progress vs invoiced vs paid, % of PO value, value printed on each bar. */
-export function WorkPayBars({ data, height = 320 }: { data: { name: string; work: number | null; invoiced: number; paid: number }[]; height?: number }) {
+/** All contractors side by side: actual work progress vs invoiced vs paid vs pending payment, % of PO value, value printed on each bar. */
+export function WorkPayBars({ data, height = 320 }: { data: { name: string; work: number | null; invoiced: number; paid: number; pending: number | null }[]; height?: number }) {
   const anim = !useReducedMotion();
   const fmt = (v: unknown) => (v == null ? '' : `${Number(v).toFixed(0)}%`);
   const bars = [
     { key: 'work', name: 'Actual work progress', color: '#38bdf8' },
     { key: 'invoiced', name: 'Invoiced', color: '#fbbf24' },
     { key: 'paid', name: 'Paid', color: '#34d399' },
+    { key: 'pending', name: 'Pending payment', color: '#fb7185' },
   ];
   return (
     <ResponsiveContainer width="100%" height={height}>

@@ -21,6 +21,8 @@ export interface PoCurvePoint {
   forecast: number | null;
   invoiced: number | null;
   paid: number | null;
+  /** work progress − paid (not below 0): payment pending as per work progress */
+  pending: number | null;
 }
 export interface PoCurve {
   points: PoCurvePoint[];
@@ -32,6 +34,8 @@ export interface PoCurve {
   paidToday: number;
   /** work progress − paid, percentage points (positive = work ahead of payment) */
   gap: number | null;
+  /** payment pending as per work progress, % of PO value (not below 0) */
+  pendingToday: number | null;
 }
 
 const isIso = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -125,11 +129,13 @@ export function contractorCurve(v: VendorSummary, cal: Pick<WorkCalendar, 'isWor
     forecast: hasWork && t >= today && hasPlan ? r1(t === today ? workAt(t, 'actual') : Math.max(workAt(today, 'actual'), workAt(t, 'forecast'))) : null,
     invoiced: t <= today ? r1(money('inv', t)) : null,
     paid: t <= today ? r1(money('paid', t)) : null,
+    pending: null,
   }));
   // work progress today = the table's figure (PO-value weighted average of the POs with progress)
   const workToday = v.progress;
   const todayPt = points.find((p) => p.date === today);
   if (todayPt && workToday != null) { todayPt.work = r1(workToday); if (todayPt.forecast != null) todayPt.forecast = r1(workToday); }
+  for (const p of points) if (p.work != null && p.paid != null) p.pending = r1(Math.max(0, p.work - p.paid));
   const paidToday = r1(money('paid', today));
   return {
     points, hasWork, hasPlan,
@@ -138,5 +144,6 @@ export function contractorCurve(v: VendorSummary, cal: Pick<WorkCalendar, 'isWor
     invoicedToday: r1(money('inv', today)),
     paidToday,
     gap: workToday == null ? null : r1(workToday - paidToday),
+    pendingToday: v.payable == null ? null : v.poValue > 0 ? r1(Math.max(0, v.payable) / v.poValue * 100) : null,
   };
 }
