@@ -17,8 +17,9 @@ export interface PoLine {
   paymentValue: number | null;
   paymentDate: string;
   status: string;
-  /** 'report' = from the imported PO report (replaced by the next import); 'manual' = entered in the app (kept) */
-  source?: 'report' | 'manual';
+  /** 'report' = from the imported PO report (replaced by the next import); 'manual' = entered in the app (kept);
+   *  'package' = a Contractor package not covered by any contract yet (shown, not stored; saved on its first edit) */
+  source?: 'report' | 'manual' | 'package';
 }
 export interface PoImportInfo { fileName: string; importedAt: string; importedBy: string }
 export type PoLineInput = Omit<PoLine, 'id' | 'projectId' | 'lineNo' | 'source'>;
@@ -251,4 +252,29 @@ export function bundlesOf(p: PoGroup, headingOf: (a: ActLike) => string): Bundle
     heading, activities: acts,
     progress: r2(acts.reduce((s, a) => s + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / acts.length),
   })).sort((a, b) => Number(a.activities[0].sNo) - Number(b.activities[0].sNo));
+}
+
+/** PO number of a Contractor package shown as a contract (no PO yet). */
+export const PKG_PO_PREFIX = `${NO_PO_PREFIX}PKG-`;
+interface PkgLike { id: string; name: string; contractor: string; contractValue: number | null }
+/**
+ * Contractor packages that no contract covers yet, as contracts with "PO not issued": a package counts as
+ * uncovered when more than half of its activities are not linked to any PO / contract. The contract gets the
+ * package's uncovered activities, contractor, name and contract value.
+ */
+export function packageContracts(projectId: string, pkgs: { pkg: PkgLike; activityIds: string[] }[], lines: PoLine[], links: PoLinks): { lines: PoLine[]; links: PoLinks } {
+  const covered = new Set(Object.entries(links).filter(([po]) => lines.some((l) => l.poNo === po)).flatMap(([, l]) => l.activityIds));
+  const out: PoLine[] = [];
+  const outLinks: PoLinks = {};
+  for (const { pkg, activityIds } of pkgs) {
+    const free = activityIds.filter((a) => !covered.has(a));
+    const poNo = `${PKG_PO_PREFIX}${pkg.id}`;
+    if (!activityIds.length || free.length * 2 <= activityIds.length || lines.some((l) => l.poNo === poNo)) continue;
+    out.push({
+      id: `pkg:${pkg.id}`, projectId, lineNo: 5000 + out.length, vendor: (pkg.contractor || 'Contractor not entered').trim().toUpperCase(), poNo, poDate: '', scope: pkg.name,
+      poValue: pkg.contractValue, invoiceNo: '', invoiceDate: '', invoiceValue: null, paymentValue: null, paymentDate: '', status: 'WIP', source: 'package',
+    });
+    outLinks[poNo] = { activityIds: free, manualPct: null };
+  }
+  return { lines: out, links: outLinks };
 }

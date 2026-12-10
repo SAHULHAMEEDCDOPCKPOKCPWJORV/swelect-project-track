@@ -93,10 +93,11 @@ check('payment removed', del.status === 200 && del.data.payments.length === 0);
 const delPkg = await plan.call('POST', `${P}/contracts`, { action: 'deletePackage', id: sec.data.packages.find((x) => x.name === 'OHTL').id });
 check('package removed', delPkg.status === 200 && delPkg.data.packages.length === 1);
 
+const real = (d) => (d.poLines ?? []).filter((l) => l.source !== 'package');
 // purchase orders from the PO report, linked to progress
 const po = (vendor, poNo, poValue, inv, invoiceValue, status, paymentValue = null) => ({ vendor, poNo, poDate: '2026-09-01', scope: 'Civil works', poValue, invoiceNo: inv, invoiceDate: '2026-10-01', invoiceValue, paymentValue, paymentDate: status === 'PAYMENT DONE' ? '2026-10-20' : '', status });
 const imp = await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'po.xlsx', projectCode: `T00PO${RUN}`, lines: [po('abc civil', '4500000001', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000), po('ABC CIVIL', '4500000001', 1000000, 'I-2', 100000, 'WIP'), po('XYZ', '4500000002', 50000, 'X-1', 50000, 'WIP')] });
-check('PO report rows imported', imp.status === 200 && imp.data.poLines.length === 3 && imp.data.poLines[0].vendor === 'ABC CIVIL' && imp.data.poImport?.fileName === 'po.xlsx', JSON.stringify(imp.data).slice(0, 200));
+check('PO report rows imported', imp.status === 200 && real(imp.data).length === 3 && real(imp.data)[0].vendor === 'ABC CIVIL' && imp.data.poImport?.fileName === 'po.xlsx', JSON.stringify(imp.data).slice(0, 200));
 check('rows of another Project ID refused', (await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', projectCode: 'S001PR0000', lines: [] })).status === 400);
 check('row without PO No refused', (await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', lines: [{ vendor: 'A' }] })).status === 400);
 const ln = await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000001', sNos: s });
@@ -107,22 +108,22 @@ check('unknown PO refused (404)', (await plan.call('POST', `${P}/contracts`, { a
 check('unknown S.No refused for a PO', (await plan.call('POST', `${P}/contracts`, { action: 'linkPo', poNo: '4500000001', sNos: [9999] })).status === 400);
 check('admin@ cannot import PO report (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', lines: [] })).status === 403);
 const re = await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'po2.xlsx', lines: [po('ABC CIVIL', '4500000001', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000)] });
-check('re-import replaces rows and keeps links', re.data.poLines.length === 1 && re.data.poLinks['4500000001']?.activityIds.length === 3, JSON.stringify(re.data.poLinks));
+check('re-import replaces rows and keeps links', real(re.data).length === 1 && re.data.poLinks['4500000001']?.activityIds.length === 3, JSON.stringify(re.data.poLinks));
 // double-click edits of the PO tables
 const E = (j) => plan.call('POST', `${P}/contracts`, j);
-const l0 = re.data.poLines[0];
+const l0 = real(re.data)[0];
 const e1 = await E({ action: 'editPoLine', id: l0.id, field: 'paymentValue', value: 215000 });
-check('payment value changed', e1.status === 200 && e1.data.poLines[0].paymentValue === 215000, JSON.stringify(e1.data.poLines?.[0]));
-check('status changed', (await E({ action: 'editPoLine', id: l0.id, field: 'status', value: 'wip' })).data.poLines[0].status === 'WIP');
+check('payment value changed', e1.status === 200 && real(e1.data)[0].paymentValue === 215000, JSON.stringify(real(e1.data)[0]));
+check('status changed', real((await E({ action: 'editPoLine', id: l0.id, field: 'status', value: 'wip' })).data)[0].status === 'WIP');
 check('bad status refused', (await E({ action: 'editPoLine', id: l0.id, field: 'status', value: 'maybe' })).status === 400);
-check('invoice date cleared and set', (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '' })).data.poLines[0].invoiceDate === '' && (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '2026-10-05' })).data.poLines[0].invoiceDate === '2026-10-05');
+check('invoice date cleared and set', real((await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '' })).data)[0].invoiceDate === '' && real((await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '2026-10-05' })).data)[0].invoiceDate === '2026-10-05');
 check('bad date refused', (await E({ action: 'editPoLine', id: l0.id, field: 'paymentDate', value: '5/10/2026' })).status === 400);
 check('negative amount refused', (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceValue', value: -1 })).status === 400);
-check('PO value changed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'poValue', value: 1200000 })).data.poLines[0].poValue === 1200000);
-check('scope changed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'scope', value: 'Civil & fencing' })).data.poLines[0].scope === 'Civil & fencing');
+check('PO value changed', real((await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'poValue', value: 1200000 })).data)[0].poValue === 1200000);
+check('scope changed', real((await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'scope', value: 'Civil & fencing' })).data)[0].scope === 'Civil & fencing');
 const rn = await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'poNo', value: '4500000009' });
-check('PO No changed, its progress link follows', rn.data.poLines[0].poNo === '4500000009' && rn.data.poLinks['4500000009']?.activityIds.length === 3 && !rn.data.poLinks['4500000001'], JSON.stringify(rn.data.poLinks));
-check('contractor renamed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000009', field: 'vendor', value: 'abc civil pvt ltd' })).data.poLines[0].vendor === 'ABC CIVIL PVT LTD');
+check('PO No changed, its progress link follows', real(rn.data)[0].poNo === '4500000009' && rn.data.poLinks['4500000009']?.activityIds.length === 3 && !rn.data.poLinks['4500000001'], JSON.stringify(rn.data.poLinks));
+check('contractor renamed', real((await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000009', field: 'vendor', value: 'abc civil pvt ltd' })).data)[0].vendor === 'ABC CIVIL PVT LTD');
 check('admin@ cannot edit PO rows (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'editPoLine', id: l0.id, field: 'invoiceNo', value: 'x' })).status === 403);
 check('unknown invoice row refused (404)', (await E({ action: 'editPoLine', id: 'nope', field: 'invoiceNo', value: 'x' })).status === 404);
 // contracts entered in the app (e.g. OHTL, CEIG without a PO in the report)
@@ -135,15 +136,25 @@ const inv = await E({ action: 'addInvoice', vendor: 'GG ENGG CORP', poNo: 'NOPO-
 const invRows = inv.data.poLines.filter((l) => l.poNo === 'NOPO-1');
 check('invoice row added to the contract', invRows.length === 2, String(invRows.length));
 const reimp = await E({ action: 'importPo', fileName: 'po3.xlsx', lines: [po('ABC CIVIL PVT LTD', '4500000009', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000)] });
-check('import keeps contracts added in the app', reimp.data.poLines.filter((l) => l.poNo === 'NOPO-1').length === 2 && reimp.data.poLines.length === 3, String(reimp.data.poLines?.length));
-const repRow = reimp.data.poLines.find((l) => l.source === 'report');
+check('import keeps contracts added in the app', real(reimp.data).filter((l) => l.poNo === 'NOPO-1').length === 2 && real(reimp.data).length === 3, String(real(reimp.data).length));
+const repRow = real(reimp.data).find((l) => l.source === 'report');
 check('report rows cannot be removed here', (await E({ action: 'deletePoLine', id: repRow.id })).status === 400);
 check('admin@ cannot add contracts (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'addContract', vendor: 'X', scope: 'Y' })).status === 403);
 const d1 = await E({ action: 'deletePoLine', id: invRows[1].id });
 check('added invoice row removed', d1.status === 200 && d1.data.poLines.filter((l) => l.poNo === 'NOPO-1').length === 1);
 const d2 = await E({ action: 'deletePoLine', id: invRows[0].id });
 check('added contract removed with its link', d2.data.poLines.every((l) => l.poNo !== 'NOPO-1') && !d2.data.poLinks['NOPO-1']);
-check('admin@ sees PO rows', (await mgmt.call('GET', `${P}/contracts`)).data.poLines?.length === 1);
+// contractor packages without a contract appear as "PO not issued" contracts; saved on their first edit
+{
+  const pk = await E({ action: 'savePackage', package: { name: 'MMS test', contractor: 'martand', sNos: [civil[3].sNo, civil[4].sNo] } });
+  const vl = pk.data.poLines.find((l) => l.source === 'package' && l.scope === 'MMS test');
+  check('uncovered package shown as a contract', pk.status === 200 && !!vl && vl.vendor === 'MARTAND' && vl.poNo.startsWith('NOPO-PKG-') && pk.data.poLinks[vl.poNo]?.activityIds.length === 2, JSON.stringify(pk.data.poLines?.map((l) => [l.poNo, l.source])));
+  const ev = await E({ action: 'editPo', vendor: vl.vendor, poNo: vl.poNo, field: 'poValue', value: 500000 });
+  const saved = ev.data.poLines.find((l) => l.poNo === vl.poNo);
+  check('first edit saves it as a contract', ev.status === 200 && saved?.source === 'manual' && saved?.poValue === 500000 && ev.data.poLines.filter((l) => l.poNo === vl.poNo).length === 1, JSON.stringify(saved));
+  check('a package-contract cannot be removed here', (await E({ action: 'deletePoLine', id: `pkg:x` })).status === 400);
+}
+check('admin@ sees PO rows', (await mgmt.call('GET', `${P}/contracts`)).data.poLines?.some((l) => l.source === 'report'));
 
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));

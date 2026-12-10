@@ -20,7 +20,7 @@ import { getStore, HttpError } from '@/server/store';
 import { canEditModule } from '@/lib/access';
 import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
 import { addPayment, deletePackage, deletePayment, getPackage, getPayment, addManualPoLine, deletePoLine, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
-import { NO_PO_PREFIX, hasInvoice, normCode, type PoLineInput } from '@/lib/poReport';
+import { NO_PO_PREFIX, PKG_PO_PREFIX, hasInvoice, normCode, packageContracts, type PoLine, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,9 +33,29 @@ const text = (v: unknown, max: number, field: string) => {
   return v.trim();
 };
 
+/** Contractor packages not covered by any contract, shown as "PO not issued" contracts (not stored). */
+async function virtualContracts(projectId: string, packages?: Awaited<ReturnType<typeof listPackages>>, poLines?: PoLine[], poLinks?: Awaited<ReturnType<typeof getPoLinks>>) {
+  const [pk, lines, links, acts] = await Promise.all([packages ?? listPackages(projectId), poLines ?? listPoLines(projectId), poLinks ?? getPoLinks(projectId), getStore().listActivities(projectId)]);
+  return packageContracts(projectId, pk.map((pkg) => ({ pkg, activityIds: packageActivities(pkg, acts).map((a) => a.activityId) })), lines, links);
+}
+
 async function load(projectId: string) {
   const [packages, payments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
-  return { packages, payments, poLines, poLinks, poImport };
+  const v = await virtualContracts(projectId, packages, poLines, poLinks);
+  return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport };
+}
+
+/** A package shown as a contract is saved as a contract (with its activities) the first time it is changed. */
+async function materialize(projectId: string, poNo: unknown, by: string) {
+  if (typeof poNo !== 'string' || !poNo.startsWith(PKG_PO_PREFIX)) return;
+  if ((await listPoLines(projectId)).some((l) => l.poNo === poNo)) return;
+  const v = await virtualContracts(projectId);
+  const line = v.lines.find((l) => l.poNo === poNo);
+  if (!line) return;
+  await addManualPoLine(projectId, { vendor: line.vendor, poNo, poDate: '', scope: line.scope, poValue: line.poValue, invoiceNo: '', invoiceDate: '', invoiceValue: null, paymentValue: null, paymentDate: '', status: 'WIP' }, by);
+  const links = await getPoLinks(projectId);
+  links[poNo] = v.links[poNo];
+  await setPoLinks(projectId, links);
 }
 
 async function project(u: SessionUser, id: string) {
@@ -235,6 +255,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   }
 
   if (b.action === 'addInvoice') {
+    await materialize(id, b.poNo, u.email);
     const lines = await listPoLines(id);
     const po = lines.filter((l) => l.poNo === b.poNo && l.vendor === b.vendor);
     if (!po.length) throw new HttpError(404, 'PO not found in this project');
@@ -245,6 +266,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   }
 
   if (b.action === 'deletePoLine') {
+    if (typeof b.id === 'string' && b.id.startsWith('pkg:')) throw new HttpError(400, 'This contract comes from the Contractor packages tab; change or delete the package there');
     const lines = await listPoLines(id);
     const line = lines.find((l) => l.id === b.id);
     if (!line) throw new HttpError(404, 'Row not found in this project');
@@ -258,6 +280,13 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   }
 
   if (b.action === 'editPo' || b.action === 'editPoLine') {
+    if (b.action === 'editPo') await materialize(id, b.poNo, u.email);
+    if (b.action === 'editPoLine' && typeof b.id === 'string' && b.id.startsWith('pkg:')) {
+      const poNo = `${PKG_PO_PREFIX}${b.id.slice(4)}`;
+      await materialize(id, poNo, u.email);
+      const saved = (await listPoLines(id)).find((l) => l.poNo === poNo);
+      if (saved) b.id = saved.id;
+    }
     const lines = await listPoLines(id);
     const money = (v: unknown) => {
       if (v == null || v === '') return null;
@@ -325,7 +354,8 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   }
 
   if (b.action === 'linkPo') {
-    const poNo = text(b.poNo, 40, 'PO No');
+    await materialize(id, b.poNo, u.email);
+    const poNo = text(b.poNo, 60, 'PO No');
     const lines = await listPoLines(id);
     if (!poNo || !lines.some((l) => l.poNo === poNo)) throw new HttpError(404, 'PO not found in this project');
     const links = await getPoLinks(id);

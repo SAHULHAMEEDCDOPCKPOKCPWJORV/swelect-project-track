@@ -230,6 +230,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                     <tr key={p.poNo} className="hover:bg-dark-800/60">
                       <td className={clsx(td, 'whitespace-nowrap font-mono')}>
                         <Editable label={`PO No ${p.poNo}`} value={p.poNo.startsWith(NO_PO_PREFIX) ? '' : p.poNo} display={p.poNo.startsWith(NO_PO_PREFIX) ? <span className="italic text-amber-300">PO not issued</span> : undefined} placeholder="PO not issued" canEdit={canEdit} className="font-semibold" onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, p.poNo, 'poNo', String(val)); }} />
+                        {p.lines[0]?.source === 'package' && <span className="block font-sans text-xs font-semibold text-sky-300" title="Shown from the Contractor packages tab; saved as a contract when you change any value">from Contractor packages</span>}
                         <Editable label={`PO date of ${p.poNo}`} kind="date" allowEmpty value={p.poDate} display={day(p.poDate)} canEdit={canEdit} className="text-sm text-slate-300" onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poDate', String(val ?? ''))} />
                       </td>
                       <td className={clsx(td, 'min-w-[170px] max-w-[260px] whitespace-normal')}>
@@ -336,6 +337,7 @@ function ContractBox({ vendor, anchor, n, p, packageOf }: { vendor: string; anch
   return (
     <div className="rounded-lg border border-dark-600 bg-dark-900/40 p-3">
       <a href={`#${anchor}`} className="text-sm font-bold uppercase tracking-wide text-solar-gold hover:underline">{vendor}</a>
+      {p.lines[0]?.source === 'package' && <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-300">from Contractor packages · PO not issued</span>}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h5 className="text-base font-bold text-white">{n ? `Contract ${n}: ` : ''}{p.scope || '—'}</h5>
         <span className="font-mono text-sm text-slate-300">{poLabel(p.poNo)} · {p.poValue ? rupees(p.poValue) : 'PO value not entered'}</span>

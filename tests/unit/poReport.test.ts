@@ -103,3 +103,17 @@ test('one contractor with several contracts: figures per contract, bundles by pa
   assert.equal(B.progress, 20);
   assert.equal(B.pendingPct, 20);
 });
+
+test('contractor packages not covered by a contract show as "PO not issued" contracts', async () => {
+  const { packageContracts, PKG_PO_PREFIX } = await import('../../src/lib/poReport');
+  const pk = (id: string, contractor: string) => ({ id, name: `Pkg ${id}`, contractor, contractValue: null });
+  const lines = [line({ poNo: 'P1', vendor: 'NIHIL' })];
+  const r = packageContracts('P', [
+    { pkg: pk('civil', 'Nihil'), activityIds: ['a1', 'a2', 'a3'] }, // covered by P1
+    { pkg: pk('ohtl', 'Admire'), activityIds: ['o1', 'o2', 'o3', 'o4'] }, // 3 of 4 covered -> not shown
+    { pkg: pk('mms', 'martand'), activityIds: ['m1', 'm2'] }, // nothing covers it -> shown
+    { pkg: pk('empty', ''), activityIds: [] },
+  ], lines, { P1: { activityIds: ['a1', 'a2', 'a3', 'o1', 'o2', 'o3'] }, GONE: { activityIds: ['m1', 'm2'] } });
+  assert.deepEqual(r.lines.map((l) => [l.poNo, l.vendor, l.scope, l.source]), [[`${PKG_PO_PREFIX}mms`, 'MARTAND', 'Pkg mms', 'package']]);
+  assert.deepEqual(r.links[`${PKG_PO_PREFIX}mms`].activityIds, ['m1', 'm2']);
+});
