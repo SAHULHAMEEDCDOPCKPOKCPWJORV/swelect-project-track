@@ -4,7 +4,7 @@ import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { manpowerStore } from '@/server/manpowerStore';
-import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, scheduleSections, type MPDaily } from '@/lib/manpower';
+import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, runningOn, scheduleSections, splitTotal, type MPDaily } from '@/lib/manpower';
 import { getManpowerSections } from '@/server/manpowerSections';
 import { isValidIso, todayIso } from '@/lib/calendar';
 import { canEditModule } from '@/lib/access';
@@ -95,4 +95,55 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   await mp.upsertDaily(id, rows);
   await store.addAudit([audit(u, { action: 'MANPOWER_UPDATED', projectId: id, projectName: project.name, fieldName: 'manpower', newValue: `${rows.length} daily entr${rows.length === 1 ? 'y' : 'ies'}: ${notes.slice(0, 8).join('; ')}${notes.length > 8 ? ' …' : ''}` })]);
   return ok({ saved: rows });
+});
+
+/**
+ * POST { action: 'dayTotal', date, total, offDayWork? }
+ * One manpower count for the whole site on a day: split over the manpower activities running that day
+ * (by their planned manpower when all have one, else equally). Activities not running that day get no count.
+ */
+export const POST = handler(async (req: Request, ctx: Ctx) => {
+  const u = await requireUser({ edit: true, module: 'manpower' });
+  const { id } = await ctx.params;
+  await assertProjectAccess(u, id);
+  const store = getStore();
+  const project = await store.getProject(id);
+  if (!project) throw new HttpError(404, 'Project not found');
+  const b = await body<{ action?: string; date?: unknown; total?: unknown; offDayWork?: unknown }>(req);
+  if (b.action !== 'dayTotal') throw new HttpError(400, 'Unknown action');
+  const date = String(b.date ?? '');
+  if (!isValidIso(date)) throw new HttpError(400, 'Date must be YYYY-MM-DD');
+  const today = todayIso();
+  if (date > today) throw new HttpError(400, `Manpower cannot be entered for a future date (${dmy(date)})`);
+  const total = cleanCount(b.total);
+  if (total === 'invalid') throw new HttpError(400, 'Manpower must be a whole number from 0 to 10000');
+
+  const mp = manpowerStore();
+  const [acts, existing, holidays, sections, settings] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listHolidays(), getManpowerSections(id), mp.listSettings(id)]);
+  const civil = manpowerActivities(acts, sections);
+  const k = dayKind(date, approvedHolidayMap(holidays));
+  if (k.kind !== 'work' && total != null && !b.offDayWork) throw new HttpError(400, `${dmy(date)} is a holiday (${k.holidayName}). Tick "work on this holiday" to enter manpower.`);
+  const running = runningOn(civil, date, today);
+  if (total != null && !running.length) throw new HttpError(400, `No activity is running on ${dmy(date)}: give the activities their Actual Start Date in the Master Schedule first.`);
+  const plan = new Map(settings.map((x) => [x.activityId, x.plannedManpower ?? null]));
+  const shares = total == null ? new Map<string, number>() : splitTotal(total, running.map((a) => ({ activityId: a.activityId, plannedManpower: plan.get(a.activityId) })));
+
+  const have = new Map(existing.filter((r) => r.date === date).map((r) => [r.activityId, r]));
+  const oldTotal = [...have.values()].reduce((s, r) => s + (r.actual ?? 0), 0);
+  const rows: MPDaily[] = [];
+  for (const a of civil) {
+    const prev = have.get(a.activityId);
+    const share = shares.get(a.activityId);
+    if (share == null && (!prev || prev.actual == null)) continue; // nothing to write
+    const next: MPDaily = prev ? { ...prev } : { activityId: a.activityId, date, planned: null, actual: null, siteIncharge: null, remarks: null, offDayWork: false, activityName: a.activityName, createdBy: u.email };
+    next.actual = share ?? null;
+    if (k.kind !== 'work' && share != null) next.offDayWork = true;
+    next.activityName = a.activityName;
+    next.updatedBy = u.email;
+    rows.push(next);
+  }
+  if (rows.length) await mp.upsertDaily(id, rows);
+  const split = running.filter((a) => shares.has(a.activityId)).map((a) => `S.No ${a.sNo}: ${shares.get(a.activityId)}`).join(', ');
+  await store.addAudit([audit(u, { action: 'MANPOWER_DAY_TOTAL', projectId: id, projectName: project.name, fieldName: `manpower ${dmy(date)}`, oldValue: have.size ? String(oldTotal) : null, newValue: total == null ? null : `${total}${split ? ` (${split})` : ''}` })]);
+  return ok({ saved: rows, date, total, split: Object.fromEntries(shares) });
 });

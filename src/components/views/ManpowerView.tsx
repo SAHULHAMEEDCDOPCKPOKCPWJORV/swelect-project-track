@@ -12,7 +12,7 @@ import { Button, Card, Empty, Field, Input, Modal, Select, Spinner, tooltipStyle
 import { api, type ManpowerData, type ManpowerEntry } from '@/lib/api';
 import { todayIso } from '@/lib/calendar';
 import {
-  activityViews, actualPerDay, isManpowerSection, DEFAULT_MANPOWER_LABEL, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
+  activityViews, actualPerDay, approvedHolidayMap, dailyTotals, dayKind, runningOn, splitTotal, isManpowerSection, DEFAULT_MANPOWER_LABEL, BAND_BADGE, BAND_HEX, bandOf, dashboardOf, deploymentOf, dmy, fmtCount, fmtPct, manpowerActivities, orphanRecords, periodReport, weekdayOf,
   type ActivityView, type DayRow, type MPDaily,
 } from '@/lib/manpower';
 import { TN_YEARS } from '@/lib/tnHolidays';
@@ -234,6 +234,8 @@ export default function ManpowerView() {
           </div>
         </div>
       )}
+
+      {views.length > 0 && <DayTotalCard civil={civil} daily={daily} data={data} today={today} canEdit={canEdit} pid={pid} reload={load} toast={toast} />}
 
       {/* Dashboard summary: always from saved records (and the filters below). */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -675,5 +677,106 @@ function HolidaysAndIncharges({ data, reload }: { data: ManpowerData; reload: ()
         </ul>
       </Card>
     </div>
+  );
+}
+
+// ───────────────────────── Today's manpower: one count for the site, shared over the running activities ─────────────────────────
+function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }: {
+  civil: import('@/lib/types').Activity[]; daily: MPDaily[]; data: ManpowerData; today: string; canEdit: boolean; pid: string;
+  reload: () => Promise<void>; toast: (m: string, k?: 'ok' | 'err') => void;
+}) {
+  const [date, setDate] = useState(today);
+  const [count, setCount] = useState('');
+  const [offDay, setOffDay] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
+  const ids = useMemo(() => new Set(civil.map((a) => a.activityId)), [civil]);
+  const totals = useMemo(() => dailyTotals(daily, ids), [daily, ids]);
+  const byDate = useMemo(() => new Map(totals.map((t) => [t.date, t])), [totals]);
+  const plan = useMemo(() => new Map(data.settings.map((x) => [x.activityId, x.plannedManpower ?? null])), [data.settings]);
+  const name = useMemo(() => new Map(civil.map((a) => [a.activityId, `${a.sNo}. ${a.activityName}`])), [civil]);
+  const running = useMemo(() => runningOn(civil, date, today), [civil, date, today]);
+  const hol = dayKind(date, approvedHolidayMap(data.holidays));
+  const n = count.trim() === '' ? null : Number(count);
+  const valid = n == null || (Number.isInteger(n) && n >= 0 && n <= 10000);
+  const preview = n != null && valid ? splitTotal(n, running.map((a) => ({ activityId: a.activityId, plannedManpower: plan.get(a.activityId) }))) : null;
+  const byPlan = running.length > 0 && running.every((a) => (plan.get(a.activityId) ?? 0) > 0);
+  const cur = byDate.get(date);
+  useEffect(() => { setCount(cur ? String(cur.total) : ''); setOffDay(false); }, [date, cur]);
+
+  const save = async () => {
+    if (!valid) return;
+    setBusy(true);
+    try { await api.saveManpowerDayTotal(pid, date, n, offDay); await reload(); toast(n == null ? `Manpower of ${dmy(date)} cleared` : `${n} people on ${dmy(date)} saved`); }
+    catch (e) { toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
+  };
+  const shown = all ? totals : totals.slice(0, 10);
+
+  return (
+    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is shared automatically over the activities running that day (inside their Actual Start and End Dates in the Master Schedule) – by each activity's planned manpower when all have one, otherwise equally.">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_1fr]">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Date"><Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className="text-base" /></Field>
+            <Field label="People on site">
+              <Input inputMode="numeric" aria-label="People on site" value={count} disabled={!canEdit} placeholder="e.g. 30" onChange={(e) => setCount(e.target.value.replace(/[^\d]/g, ''))}
+                onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} className={clsx('w-32 text-center font-mono text-2xl font-bold', !valid && 'border-rose-500')} />
+            </Field>
+            {canEdit && <Button loading={busy} disabled={!valid || (n != null && !running.length) || (hol.kind !== 'work' && n != null && !offDay)} onClick={() => void save()}><Check className="h-4 w-4" />Save manpower</Button>}
+          </div>
+          {date === today ? <p className="text-sm text-slate-300">Today, {weekdayOf(date)} {dmy(date)}{cur ? ` · saved: ${cur.total} people` : ' · not entered yet'}</p>
+            : <p className="text-sm text-slate-300">{weekdayOf(date)} {dmy(date)}{cur ? ` · saved: ${cur.total} people` : ' · not entered'}</p>}
+          {hol.kind !== 'work' && (
+            <label className="flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+              <input type="checkbox" checked={offDay} onChange={(e) => setOffDay(e.target.checked)} className="h-4 w-4" />Holiday ({hol.holidayName}): work on this holiday was authorised
+            </label>
+          )}
+          <div className="rounded-lg border border-dark-600 bg-dark-950/60 p-3">
+            <div className="mb-1.5 text-sm font-bold text-white">{running.length} activit{running.length === 1 ? 'y' : 'ies'} running on {dmy(date)}{running.length > 0 && <span className="font-normal text-slate-400"> · shared {byPlan ? 'by planned manpower' : 'equally'}</span>}</div>
+            {running.length ? (
+              <ul className="max-h-56 space-y-1 overflow-y-auto pr-1 text-sm">
+                {running.map((a) => (
+                  <li key={a.activityId} className="flex justify-between gap-3">
+                    <span className="min-w-0 truncate text-slate-200">{a.sNo}. {a.activityName}</span>
+                    <span className="shrink-0 font-mono font-bold text-emerald-300">{preview ? preview.get(a.activityId) : '—'}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-amber-200">No activity has actual dates covering this day. Enter Actual Start Dates in the Master Schedule first.</p>}
+          </div>
+        </div>
+        <div className="min-w-0">
+          <div className="mb-1.5 flex items-center justify-between"><span className="text-sm font-bold uppercase tracking-wide text-slate-200">Daily manpower on site</span><span className="text-xs text-slate-400">{totals.length} day{totals.length === 1 ? '' : 's'} entered · click a day to change it</span></div>
+          <div className="overflow-x-auto rounded-lg border border-dark-600">
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="bg-dark-800 text-left text-xs uppercase tracking-wide text-slate-200">
+                <th className="border border-dark-600 px-3 py-2">Date</th><th className="border border-dark-600 px-3 py-2">Day</th>
+                <th className="border border-dark-600 px-3 py-2 text-right">People on site</th><th className="border border-dark-600 px-3 py-2">Shared over activities</th>
+              </tr></thead>
+              <tbody>
+                {!byDate.has(today) && (
+                  <tr className="cursor-pointer bg-amber-500/5 hover:bg-dark-800/60" onClick={() => setDate(today)}>
+                    <td className="border border-dark-700 px-3 py-2 font-mono">{dmy(today)}</td><td className="border border-dark-700 px-3 py-2">{weekdayOf(today)}</td>
+                    <td className="border border-dark-700 px-3 py-2 text-right italic text-amber-300">not entered</td><td className="border border-dark-700 px-3 py-2 text-slate-400">—</td>
+                  </tr>
+                )}
+                {shown.map((t) => (
+                  <tr key={t.date} onClick={() => setDate(t.date)} className={clsx('cursor-pointer hover:bg-dark-800/60', t.date === date && 'bg-brand-blue/10')}>
+                    <td className="border border-dark-700 px-3 py-2 font-mono">{dmy(t.date)}</td>
+                    <td className="border border-dark-700 px-3 py-2">{weekdayOf(t.date)}</td>
+                    <td className="border border-dark-700 px-3 py-2 text-right font-mono text-base font-bold text-emerald-300">{t.total}</td>
+                    <td className="border border-dark-700 px-3 py-2 text-slate-300">{[...t.parts].sort((a, b) => (name.get(a.activityId) ?? '').localeCompare(name.get(b.activityId) ?? '', undefined, { numeric: true })).map((p) => `${(name.get(p.activityId) ?? p.activityId).split('.')[0]}: ${p.actual}`).join(' · ')}</td>
+                  </tr>
+                ))}
+                {!totals.length && <tr><td colSpan={4} className="border border-dark-700 px-3 py-3 italic text-slate-400">No manpower entered yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {totals.length > 10 && <button onClick={() => setAll((x) => !x)} className="mt-1.5 text-sm font-semibold text-sky-300 hover:underline">{all ? 'Show the last 10 days' : `Show all ${totals.length} days`}</button>}
+          <p className="mt-1 text-xs text-slate-400">“Shared over activities” shows S.No: people. Days entered earlier per activity are shown as their total; per-activity numbers can still be changed in the Manpower Sheet below.</p>
+        </div>
+      </div>
+    </Card>
   );
 }

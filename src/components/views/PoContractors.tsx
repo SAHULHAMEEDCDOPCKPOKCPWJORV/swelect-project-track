@@ -95,13 +95,17 @@ export default function PoContractors({ project, activities, lines, links, info,
           </div>
 
           {/* graph: actual work progress vs invoiced vs paid, every contractor */}
-          <section className="rounded-2xl border border-dark-700 bg-dark-850">
+          <section id="po-graphs" className="scroll-mt-24 rounded-2xl border border-dark-700 bg-dark-850">
             <header className="border-b border-dark-700/70 px-5 py-3.5">
               <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid vs pending — every contract</h3>
               <p className="mt-0.5 text-sm text-slate-300">One group per contract (PO), % of that contract&apos;s PO value. Work progress from the Master Schedule. Pending payment = work done − paid. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
             </header>
             <div className="p-4">
               <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.scope || 'PO', 28)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
+              <div className="mt-5 text-base font-bold uppercase tracking-wide text-slate-100">Each contract — work progress by activity bundle (Master Schedule)</div>
+              <div className="mt-2 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                {vendors.flatMap((v, vi) => v.pos.map((p, pi) => <ContractBox key={`${v.vendor}|${p.poNo}`} vendor={v.vendor} anchor={`po-${vi}`} n={v.pos.length > 1 ? pi + 1 : null} p={p} packageOf={packageOf} />))}
+              </div>
             </div>
           </section>
 
@@ -201,16 +205,15 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
           <p className="mt-1 text-base text-slate-200">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'} · {v.invoices} invoice{v.invoices === 1 ? '' : 's'} · PO value <b className="font-mono">{rupees(v.poValue)}</b></p>
           {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Work progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
         </div>
-        <div className="grid min-w-[22rem] flex-1 gap-3 sm:grid-cols-3">
-          <Bar label="Work progress" value={v.progress} color="#38bdf8" text="text-sky-300" />
-          <Bar label="Invoiced" value={v.invoicedPct} color="#fbbf24" text="text-amber-300" />
-          <Bar label="Paid" value={v.paidPct} color="#34d399" text="text-emerald-300" />
+        <div className="flex flex-wrap gap-2 text-sm">
+          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Work progress <b className="font-mono text-sky-300">{pct(v.progress)}</b></span>
+          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Invoiced <b className="font-mono text-amber-300">{pct(v.invoicedPct)}</b></span>
+          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Paid <b className="font-mono text-emerald-300">{pct(v.paidPct)}</b></span>
+          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Graph: <a href="#po-graphs" className="font-semibold text-sky-300 hover:underline">top of page</a></span>
         </div>
       </header>
 
       <div className="space-y-4 p-4 sm:p-5">
-        <ContractGraphs v={v} packageOf={packageOf} />
-
         {/* work progress based payment, one row per PO */}
         <div>
           <h4 className="mb-2 text-base font-bold uppercase tracking-wide text-slate-100">Work progress based payment</h4>
@@ -316,15 +319,6 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
   );
 }
 
-function Bar({ label, value, color, text }: { label: string; value: number | null; color: string; text: string }) {
-  return (
-    <div>
-      <div className="mb-1 flex justify-between gap-2 whitespace-nowrap text-base font-semibold text-slate-100"><span>{label}</span><span className={clsx('font-mono', text)}>{pct(value)}</span></div>
-      <Progress value={Math.min(100, value ?? 0)} color={color} height={10} />
-    </div>
-  );
-}
-
 function Status({ s }: { s: string }) {
   const paid = isPaid(s);
   return (
@@ -335,48 +329,37 @@ function Status({ s }: { s: string }) {
 }
 
 
-/** One graph group per contract (PO) of the contractor, then each contract's work progress by activity bundle. */
-function ContractGraphs({ v, packageOf }: { v: VendorSummary; packageOf: (activityId: string) => string | null }) {
+/** One contract: its four figures and its work progress by activity bundle (contractor package, else Master Schedule section). */
+function ContractBox({ vendor, anchor, n, p, packageOf }: { vendor: string; anchor: string; n: number | null; p: PoGroup; packageOf: (activityId: string) => string | null }) {
   const headingOf = (a: { activityId: string; section?: string }) => packageOf(a.activityId) ?? (a.section ? a.section.charAt(0) + a.section.slice(1).toLowerCase() : 'Other activities');
+  const bundles = bundlesOf(p, headingOf);
   return (
-    <div className="rounded-xl border border-dark-600 bg-dark-900/30 p-3 sm:p-4">
-      <h4 className="text-base font-bold uppercase tracking-wide text-slate-100">Contract-wise — actual work progress vs invoiced vs paid vs pending</h4>
-      <p className="mb-2 text-sm text-slate-300">{v.pos.length} contract{v.pos.length === 1 ? '' : 's'} with this contractor in the project · % of each contract&apos;s PO value · work progress from the Master Schedule.</p>
-      <WorkPayBars height={300} data={v.pos.map((p) => ({ name: `${short(p.scope || 'PO', 30)}\n${poLabel(p.poNo)}`, ...pctBar(p) }))} />
-      <div className="mt-4 grid gap-3 xl:grid-cols-2">
-        {v.pos.map((p, i) => {
-          const bundles = bundlesOf(p, headingOf);
-          return (
-            <div key={p.poNo} className="rounded-lg border border-dark-600 bg-dark-850 p-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <h5 className="text-base font-bold text-white">Contract {i + 1}: {p.scope || '—'}</h5>
-                <span className="font-mono text-sm text-slate-300">{poLabel(p.poNo)} · {p.poValue ? rupees(p.poValue) : 'PO value not entered'}</span>
-              </div>
-              <div className="mt-1 grid grid-cols-4 gap-2 text-center text-sm">
-                {[['Work progress', p.progress, 'text-sky-300'], ['Invoiced', p.invoicedPct, 'text-amber-300'], ['Paid', p.paidPct, 'text-emerald-300'], ['Pending', p.pendingPct, 'text-rose-300']].map(([l, val, c]) => (
-                  <div key={l as string} className="rounded-md bg-dark-900/70 px-1 py-1.5"><div className="text-xs font-bold uppercase text-slate-300">{l as string}</div><div className={clsx('font-mono text-lg font-bold', c as string)}>{pct(val as number | null)}</div></div>
-                ))}
-              </div>
-              <div className="mt-3 text-sm font-bold uppercase tracking-wide text-slate-200">Work progress by activity bundle</div>
-              {bundles.length ? (
-                <div className="mt-1 space-y-2">
-                  {bundles.map((b) => (
-                    <div key={b.heading} title={b.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
-                      <div className="flex justify-between gap-2 text-base text-slate-100">
-                        <span className="min-w-0 truncate font-semibold">{b.heading} <span className="font-mono text-sm font-normal text-slate-300">· S.No {snoListText(b.activities.map((a) => Number(a.sNo)))}</span></span>
-                        <span className="font-mono font-bold text-sky-300">{pct(b.progress)}</span>
-                      </div>
-                      <Progress value={b.progress} color="#38bdf8" height={8} />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1 text-sm italic text-slate-300">{p.progressFrom === 'entered' ? `Work progress entered: ${pct(p.progress)} (no activities linked)` : 'Not linked to Master Schedule activities — double-click “Work progress from” below to link S.No.'}</p>
-              )}
-            </div>
-          );
-        })}
+    <div className="rounded-lg border border-dark-600 bg-dark-900/40 p-3">
+      <a href={`#${anchor}`} className="text-sm font-bold uppercase tracking-wide text-solar-gold hover:underline">{vendor}</a>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h5 className="text-base font-bold text-white">{n ? `Contract ${n}: ` : ''}{p.scope || '—'}</h5>
+        <span className="font-mono text-sm text-slate-300">{poLabel(p.poNo)} · {p.poValue ? rupees(p.poValue) : 'PO value not entered'}</span>
       </div>
+      <div className="mt-1.5 grid grid-cols-4 gap-2 text-center text-sm">
+        {([['Work progress', p.progress, 'text-sky-300'], ['Invoiced', p.invoicedPct, 'text-amber-300'], ['Paid', p.paidPct, 'text-emerald-300'], ['Pending', p.pendingPct, 'text-rose-300']] as const).map(([l, val, c]) => (
+          <div key={l} className="rounded-md bg-dark-900/70 px-1 py-1.5"><div className="text-xs font-bold uppercase text-slate-300">{l}</div><div className={clsx('font-mono text-lg font-bold', c)}>{pct(val)}</div></div>
+        ))}
+      </div>
+      {bundles.length ? (
+        <div className="mt-2.5 space-y-2">
+          {bundles.map((b) => (
+            <div key={b.heading} title={b.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
+              <div className="flex justify-between gap-2 text-sm text-slate-100">
+                <span className="min-w-0 truncate font-semibold">{b.heading} <span className="font-mono font-normal text-slate-300">· S.No {snoListText(b.activities.map((a) => Number(a.sNo)))}</span></span>
+                <span className="font-mono font-bold text-sky-300">{pct(b.progress)}</span>
+              </div>
+              <Progress value={b.progress} color="#38bdf8" height={8} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm italic text-slate-300">{p.progressFrom === 'entered' ? `Work progress entered: ${pct(p.progress)} (no activities linked)` : 'Not linked to Master Schedule activities — double-click “Work progress from” in this contractor’s table.'}</p>
+      )}
     </div>
   );
 }

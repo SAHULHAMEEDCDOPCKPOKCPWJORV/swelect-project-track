@@ -193,6 +193,25 @@ check('manpower changes are in the activity history with the user', au.data.logs
   check('PO switch needs a boolean', (await admin.call('PUT', `/api/projects/${P}/po-section`, { enabled: 'yes' })).status === 400);
 }
 
+// ── one count for the whole site per day, shared over the running activities ──
+{
+  const d = today;
+  const dt = await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: 9, offDayWork: true });
+  const run = (dt.data.saved ?? []).filter((x) => x.date === d && x.actual != null);
+  check('day total saved and shared over running activities', dt.status === 200 && run.length >= 2 && run.reduce((s, x) => s + x.actual, 0) === 9, JSON.stringify(dt.data).slice(0, 300));
+  check('activity A and B both got a share', run.some((x) => x.activityId === A) && run.some((x) => x.activityId === B));
+  const g = await site.call('GET', `/api/projects/${P}/manpower`);
+  check('saved day total reads back as the sum', g.data.daily.filter((x) => x.date === d && x.actual != null).reduce((s, x) => s + x.actual, 0) === 9);
+  check('future date refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: add(today, 3), total: 5 })).status === 400);
+  check('day with no running activity refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: add(today, -30), total: 5 })).status === 400);
+  check('bad number refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: 2.5 })).status === 400);
+  check('Land department cannot enter a day total (403)', (await land.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: 5 })).status === 403);
+  const cl = await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: null });
+  check('day total cleared', cl.status === 200 && (cl.data.saved ?? []).every((x) => x.actual == null));
+  const h = (await admin.call('GET', `/api/audit?projectId=${P}`)).data.logs ?? [];
+  check('history records the day total', h.some((l) => l.action === 'MANPOWER_DAY_TOTAL'));
+}
+
 // clean up the test holiday
 await admin.call('DELETE', `/api/company-holidays?date=${hDate}`);
 

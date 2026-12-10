@@ -109,6 +109,7 @@ export const api = {
   deleteContractPayment: (id: string, paymentId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePayment', id: paymentId } }),
   projectOpened: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/opened`, { method: 'POST' }),
   setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),
+  saveManpowerDayTotal: (id: string, date: string, total: number | null, offDayWork = false) => req<{ saved: MPDaily[]; date: string; total: number | null; split: Record<string, number> }>(`/api/projects/${encodeURIComponent(id)}/manpower`, { method: 'POST', json: { action: 'dayTotal', date, total, offDayWork } }),
   saveManpower: (id: string, entries: ManpowerEntry[]) => req<{ saved: MPDaily[] }>(`/api/projects/${encodeURIComponent(id)}/manpower`, { method: 'PUT', json: { entries } }),
   setActivityIncharge: (id: string, activityId: string, siteIncharge: string | null) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/manpower/settings`, { method: 'PUT', json: { activityId, siteIncharge } }),
   setActivityManpower: (id: string, activityId: string, patch: { siteIncharge?: string | null; plannedManpower?: number | null }) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/manpower/settings`, { method: 'PUT', json: { activityId, ...patch } }),

@@ -290,3 +290,44 @@ export function cleanCount(v: unknown): number | null | 'invalid' {
   if (!Number.isFinite(n) || n < 0 || n > MAX_MANPOWER || Math.floor(n) !== n) return 'invalid';
   return n;
 }
+
+// ───────── one manpower count per day for the whole site ─────────
+
+/** Manpower activities running on a date: inside their actual dates (open ones up to today), in S.No order. */
+export function runningOn<A extends Pick<Activity, 'activityId' | 'sNo' | 'actualStartDate' | 'actualEndDate'>>(acts: A[], date: string, today: string): A[] {
+  return acts.filter((a) => { const r = activityRange(a, today); return !!r && date >= r.start && date <= r.end; }).sort((a, b) => a.sNo - b.sNo);
+}
+
+/**
+ * Splits a day's total over the running activities in whole people: by each activity's planned manpower when
+ * every running activity has one, otherwise equally. Largest remainders get the extra people (S.No order on ties),
+ * so the parts always add up to the total.
+ */
+export function splitTotal(total: number, acts: { activityId: string; plannedManpower?: number | null }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!acts.length) return out;
+  const byPlan = acts.every((a) => (a.plannedManpower ?? 0) > 0);
+  const w = acts.map((a) => (byPlan ? Number(a.plannedManpower) : 1));
+  const sum = w.reduce((s, x) => s + x, 0);
+  const raw = w.map((x) => (total * x) / sum);
+  const base = raw.map(Math.floor);
+  let left = total - base.reduce((s, x) => s + x, 0);
+  const order = raw.map((r, i) => ({ i, f: r - Math.floor(r) })).sort((a, b) => b.f - a.f || a.i - b.i);
+  for (const o of order) { if (left <= 0) break; base[o.i]++; left--; }
+  acts.forEach((a, i) => out.set(a.activityId, base[i]));
+  return out;
+}
+
+export interface DayTotal { date: string; total: number; parts: { activityId: string; actual: number }[] }
+/** Site total per day = the sum of the activities' actual manpower that day (entered per activity or as a day total). */
+export function dailyTotals(daily: MPDaily[], activityIds?: Set<string>): DayTotal[] {
+  const m = new Map<string, DayTotal>();
+  for (const r of daily) {
+    if (r.actual == null || (activityIds && !activityIds.has(r.activityId))) continue;
+    const d = m.get(r.date) ?? { date: r.date, total: 0, parts: [] };
+    d.total += r.actual;
+    d.parts.push({ activityId: r.activityId, actual: r.actual });
+    m.set(r.date, d);
+  }
+  return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
