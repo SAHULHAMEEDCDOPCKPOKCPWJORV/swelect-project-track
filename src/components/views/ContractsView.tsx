@@ -285,7 +285,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
             <table className={tableCls}>
               <thead>
                 <tr>
-                  {['Contractor', 'S.No', 'Activity', 'Progress %', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
+                  {['S.No', 'Activity', 'Contractor', 'Progress %', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
                     <th key={h} className={clsx(th, i >= 3 && 'text-right')} title={h === 'Weight %' ? "The activity's share of the package (by planned days). Splits the contract value and weights the progress." : undefined}>{h}</th>
                   ))}
                 </tr>
@@ -293,6 +293,8 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
               <tbody>
                 {r.lines.map((l, k) => (
                   <tr key={l.activity.activityId} className="hover:bg-dark-800/60">
+                    <td className={clsx(td, 'font-mono')}>{l.activity.sNo}</td>
+                    <td className={clsx(td, 'max-w-[460px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
                     {k === 0 && (
                       <td rowSpan={r.lines.length} className={clsx(td, 'w-56 whitespace-normal bg-dark-850 align-middle')}>
                         {canEdit ? (
@@ -305,8 +307,6 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                         <div className="mt-1.5 text-xs text-slate-400">{r.lines.length} activities</div>
                       </td>
                     )}
-                    <td className={clsx(td, 'font-mono')}>{l.activity.sNo}</td>
-                    <td className={clsx(td, 'max-w-[460px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
                     <td className={clsx(td, num, 'font-semibold', l.progress >= 100 ? 'text-emerald-300' : l.progress > 0 ? 'text-sky-300' : 'text-slate-300')}>{pct(l.progress, 0)}</td>
                     <td className={clsx(td, num)}>{pct(l.weightPct)}</td>
                     <td className={clsx(td, num)}>{rupees(l.valueShare)}</td>

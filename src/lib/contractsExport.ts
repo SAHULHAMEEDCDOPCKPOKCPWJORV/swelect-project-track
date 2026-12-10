@@ -54,17 +54,17 @@ export async function exportContracts(project: Project, acts: Activity[], packag
   rows.forEach((r, i) => {
     const name = `${i + 1} ${r.pkg.name}`.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
     const ws = wb.addWorksheet(name);
-    const cols = ['Contractor', 'S.No', 'Activity', 'Progress %', 'Weight %', 'Value share', 'Value of work done'];
+    const cols = ['S.No', 'Activity', 'Contractor', 'Progress %', 'Weight %', 'Value share', 'Value of work done'];
     head(ws, `${r.pkg.name} — ${r.pkg.contractor || 'contractor not entered'}`, cols.length);
     ws.addRow([]);
     style(ws.addRow(cols), true, 'FFDCE6F1');
     const first = ws.rowCount + 1;
     for (const l of r.lines) {
       const a = l.activity;
-      style(ws.addRow([r.pkg.contractor || 'Not entered', a.sNo, a.activityName, l.progress, l.weightPct, l.valueShare, l.valueDone]));
+      style(ws.addRow([a.sNo, a.activityName, r.pkg.contractor || 'Not entered', l.progress, l.weightPct, l.valueShare, l.valueDone]));
     }
-    if (r.lines.length > 1) ws.mergeCells(first, 1, ws.rowCount, 1); // contractor shown once for the package
-    const cc = ws.getCell(first, 1);
+    if (r.lines.length > 1) ws.mergeCells(first, 3, ws.rowCount, 3); // contractor shown once for the package
+    const cc = ws.getCell(first, 3);
     cc.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cc.font = { bold: true };
     style(ws.addRow(['Package total', '', '', r.workDonePct, 100, r.contractValue, r.valueDone]), true, 'FFF2F2F2');
@@ -75,15 +75,15 @@ export async function exportContracts(project: Project, acts: Activity[], packag
       [r.dueNow != null && r.dueNow < 0 ? 'Paid ahead of work (advance)' : 'Due now', r.dueNow == null ? null : Math.abs(r.dueNow), INR],
       ['Balance contract value to pay', r.balance, INR], ['Paid % of contract', r.paidPct, PCT], ['Balance to pay %', r.balancePct, PCT],
     ];
-    style(ws.addRow(['', '', 'RA bill statement', 'Amount / %']), true, 'FFDCE6F1');
+    style(ws.addRow(['', 'RA bill statement', '', 'Amount / %']), true, 'FFDCE6F1');
     for (const [k, v, f] of st) {
-      const row = ws.addRow(['', '', k, v ?? 'Not entered']);
+      const row = ws.addRow(['', k, '', v ?? 'Not entered']);
       if (f && typeof v === 'number') row.getCell(4).numFmt = f;
       style(row);
     }
     [4, 5].forEach((c) => (ws.getColumn(c).numFmt = PCT));
     [6, 7].forEach((c) => (ws.getColumn(c).numFmt = INR));
-    ws.columns.forEach((c, k) => (c.width = [26, 7, 48, 14, 10, 16, 18][k]));
+    ws.columns.forEach((c, k) => (c.width = [7, 48, 26, 14, 10, 16, 18][k]));
   });
 
   // ── Payments register ──
