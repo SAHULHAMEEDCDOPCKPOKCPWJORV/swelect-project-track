@@ -98,3 +98,9 @@ export async function getPoLinks(projectId: string): Promise<PoLinks> {
 export async function setPoLinks(projectId: string, links: PoLinks) {
   await setSetting(linksKey(projectId), links);
 }
+/** Changes fields of some PO lines of this project (the other fields are kept as they are). */
+export async function patchPoLines(projectId: string, ids: string[], patch: Row) {
+  if (!projectId || !ids.length) return;
+  const rows = (await select(PO, { eq: { project_id: projectId }, limit: 5000 })).filter((r) => ids.includes(String(r.id)));
+  await upsert(PO, rows.map((r) => ({ ...r, ...patch })));
+}

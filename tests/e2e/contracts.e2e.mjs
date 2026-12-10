@@ -108,11 +108,28 @@ check('unknown S.No refused for a PO', (await plan.call('POST', `${P}/contracts`
 check('admin@ cannot import PO report (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'x', lines: [] })).status === 403);
 const re = await plan.call('POST', `${P}/contracts`, { action: 'importPo', fileName: 'po2.xlsx', lines: [po('ABC CIVIL', '4500000001', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000)] });
 check('re-import replaces rows and keeps links', re.data.poLines.length === 1 && re.data.poLinks['4500000001']?.activityIds.length === 3, JSON.stringify(re.data.poLinks));
+// double-click edits of the PO tables
+const E = (j) => plan.call('POST', `${P}/contracts`, j);
+const l0 = re.data.poLines[0];
+const e1 = await E({ action: 'editPoLine', id: l0.id, field: 'paymentValue', value: 215000 });
+check('payment value changed', e1.status === 200 && e1.data.poLines[0].paymentValue === 215000, JSON.stringify(e1.data.poLines?.[0]));
+check('status changed', (await E({ action: 'editPoLine', id: l0.id, field: 'status', value: 'wip' })).data.poLines[0].status === 'WIP');
+check('bad status refused', (await E({ action: 'editPoLine', id: l0.id, field: 'status', value: 'maybe' })).status === 400);
+check('invoice date cleared and set', (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '' })).data.poLines[0].invoiceDate === '' && (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceDate', value: '2026-10-05' })).data.poLines[0].invoiceDate === '2026-10-05');
+check('bad date refused', (await E({ action: 'editPoLine', id: l0.id, field: 'paymentDate', value: '5/10/2026' })).status === 400);
+check('negative amount refused', (await E({ action: 'editPoLine', id: l0.id, field: 'invoiceValue', value: -1 })).status === 400);
+check('PO value changed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'poValue', value: 1200000 })).data.poLines[0].poValue === 1200000);
+check('scope changed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'scope', value: 'Civil & fencing' })).data.poLines[0].scope === 'Civil & fencing');
+const rn = await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000001', field: 'poNo', value: '4500000009' });
+check('PO No changed, its progress link follows', rn.data.poLines[0].poNo === '4500000009' && rn.data.poLinks['4500000009']?.activityIds.length === 3 && !rn.data.poLinks['4500000001'], JSON.stringify(rn.data.poLinks));
+check('contractor renamed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000009', field: 'vendor', value: 'abc civil pvt ltd' })).data.poLines[0].vendor === 'ABC CIVIL PVT LTD');
+check('admin@ cannot edit PO rows (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'editPoLine', id: l0.id, field: 'invoiceNo', value: 'x' })).status === 403);
+check('unknown invoice row refused (404)', (await E({ action: 'editPoLine', id: 'nope', field: 'invoiceNo', value: 'x' })).status === 404);
 check('admin@ sees PO rows', (await mgmt.call('GET', `${P}/contracts`)).data.poLines?.length === 1);
 
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));
-check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED', 'CONTRACT_PO_IMPORTED', 'CONTRACT_PO_LINKED'].every((a) => acts2.has(a)), [...acts2].join(','));
+check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED', 'CONTRACT_PO_IMPORTED', 'CONTRACT_PO_LINKED', 'CONTRACT_PO_EDITED'].every((a) => acts2.has(a)), [...acts2].join(','));
 
 await plan.call('DELETE', P, { password: 'pw-c1', declaration: true });
 

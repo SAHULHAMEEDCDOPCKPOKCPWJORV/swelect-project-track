@@ -95,7 +95,9 @@ export default function ContractsView() {
       {shown === 'po' ? (
         <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast}
           onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}
-          onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))} />
+          onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))}
+          onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}
+          onEditLine={(lineId, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (l.id === lineId ? { ...l, [field]: value } : l)) }), () => api.editPoLine(pid!, lineId, field, value))} />
       ) : !rows.length ? (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contractor packages yet" text="A package is a group of Master Schedule activities given to one contractor (by S.No or a whole section). Enter each activity's value share and work done value to see the pending payment." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button> : undefined} />
       ) : (

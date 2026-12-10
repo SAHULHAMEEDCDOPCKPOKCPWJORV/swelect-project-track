@@ -16,10 +16,16 @@ import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
 const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '—');
 const money = (n: number | null | undefined) => (n == null ? '—' : rupees(n));
 
-export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, onLink, toast }: {
+export type PoField = 'vendor' | 'poNo' | 'poDate' | 'scope' | 'poValue';
+export type LineField = 'invoiceNo' | 'invoiceDate' | 'invoiceValue' | 'paymentValue' | 'paymentDate' | 'status';
+type EditPo = (vendor: string, poNo: string, field: PoField, value: string | number | null) => Promise<boolean>;
+type EditLine = (lineId: string, field: LineField, value: string | number | null) => Promise<boolean>;
+
+export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, onLink, onEditPo, onEditLine, toast }: {
   project: Project; activities: Activity[]; lines: PoLine[]; links: PoLinks; info: PoImportInfo | null; canEdit: boolean;
   onImport: (p: { fileName: string; projectCode: string; lines: PoLineInput[] }) => Promise<boolean>;
   onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
+  onEditPo: EditPo; onEditLine: EditLine;
   toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
   const vendors = useMemo(() => poByVendor(lines, links, activities), [lines, links, activities]);
@@ -113,7 +119,7 @@ export default function PoContractors({ project, activities, lines, links, info,
             </div>
           </section>
 
-          {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} toast={toast} />)}
+          {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} onEditPo={onEditPo} onEditLine={onEditLine} toast={toast} />)}
         </>
       )}
 
@@ -124,7 +130,7 @@ export default function PoContractors({ project, activities, lines, links, info,
               <b className="text-white">{pending.fileName}</b> (sheet “{pending.sheet}”): <b className="text-white">{pending.lines.length}</b> of {pending.totalRows} rows have Project ID <b className="font-mono text-solar-gold">{code}</b> —{' '}
               {new Set(pending.lines.map((l) => l.poNo)).size} POs, {new Set(pending.lines.map((l) => l.vendor)).size} contractors.
             </p>
-            <p className="text-sm text-slate-300">They replace the {lines.length} PO rows now on this page. The S.No linked to each PO and entered progress % are kept. Recorded in Activity History.</p>
+            <p className="text-sm text-slate-300">They replace the {lines.length} PO rows now on this page. The S.No linked to each PO and entered progress % are kept; figures changed here by double-click are replaced by the report&apos;s. Recorded in Activity History.</p>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setPending(null)}>Cancel</Button>
               <Button loading={busy} onClick={async () => { setBusy(true); const ok = await onImport({ fileName: pending.fileName, projectCode: code, lines: pending.lines }); setBusy(false); if (ok) setPending(null); }}>
@@ -144,9 +150,10 @@ function PayableCell({ value }: { value: number | null }) {
   return <td className={clsx(td, num, 'text-solar-gold')}>{rupees(Math.max(0, value))}</td>;
 }
 
-function VendorCard({ n, anchor, v, links, canEdit, onLink, toast }: {
+function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine, toast }: {
   n: number; anchor: string; v: VendorSummary; links: PoLinks; canEdit: boolean;
-  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>; toast: (m: string, kind?: 'ok' | 'err') => void;
+  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
+  onEditPo: EditPo; onEditLine: EditLine; toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
   const lineCount = v.pos.reduce((s, p) => s + p.lines.length, 0);
   return (
@@ -155,10 +162,12 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, toast }: {
         <div className="min-w-[14rem] flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-md bg-solar-amber/15 px-2 py-0.5 font-mono text-sm font-bold text-solar-gold">#{n}</span>
-            <h3 className="text-xl font-bold text-white">{v.vendor}</h3>
+            <h3 className="text-xl font-bold text-white">
+              <Editable label={`Contractor name ${v.vendor}`} value={v.vendor} canEdit={canEdit} onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, v.pos[0].poNo, 'vendor', String(val)); }} />
+            </h3>
           </div>
           <p className="mt-1 text-base text-slate-200">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'} · {v.invoices} invoice{v.invoices === 1 ? '' : 's'} · PO value <b className="font-mono">{rupees(v.poValue)}</b></p>
-          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click “Progress from” to link the PO to Master Schedule S.No, or “Progress %” to enter it.</p>}
+          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
         </div>
         <div className="grid min-w-[18rem] flex-1 gap-2 sm:grid-cols-3">
           <Bar label="Progress" value={v.progress} color="#38bdf8" text="text-sky-300" />
@@ -182,8 +191,13 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, toast }: {
                   const snos = (link?.activityIds?.length ? p.activities.map((a) => Number(a.sNo)) : []);
                   return (
                     <tr key={p.poNo} className="hover:bg-dark-800/60">
-                      <td className={clsx(td, 'whitespace-nowrap font-mono')}><span className="font-semibold">{p.poNo}</span><span className="block text-sm text-slate-300">{day(p.poDate)}</span></td>
-                      <td className={clsx(td, 'min-w-[170px] max-w-[260px] whitespace-normal')}>{p.scope || '—'}</td>
+                      <td className={clsx(td, 'whitespace-nowrap font-mono')}>
+                        <Editable label={`PO No ${p.poNo}`} value={p.poNo} canEdit={canEdit} className="font-semibold" onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, p.poNo, 'poNo', String(val)); }} />
+                        <Editable label={`PO date of ${p.poNo}`} kind="date" allowEmpty value={p.poDate} display={day(p.poDate)} canEdit={canEdit} className="text-sm text-slate-300" onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poDate', String(val ?? ''))} />
+                      </td>
+                      <td className={clsx(td, 'min-w-[170px] max-w-[260px] whitespace-normal')}>
+                        <Editable label={`Scope of work of ${p.poNo}`} value={p.scope} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'scope', String(val ?? ''))} />
+                      </td>
                       <td className={clsx(td, 'min-w-[140px] max-w-[220px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
                         <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: S.No' : 'Not linked'}
                           display={snos.length ? <span><span className="font-mono font-semibold">S.No {snoListText(snos)}</span><span className="block text-sm text-slate-300">{p.activities.length === 1 ? p.activities[0].activityName : `${p.activities.length} activities (average)`}</span></span> : undefined}
@@ -199,7 +213,9 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, toast }: {
                           display={p.progress == null ? undefined : <span>{pct(p.progress)}{p.progressFrom === 'entered' && <span className="block text-xs font-normal text-slate-300">entered</span>}</span>}
                           onCommit={(val) => onLink(p.poNo, { manualPct: val as number | null })} />
                       </td>
-                      <td className={clsx(td, num)}>{rupees(p.poValue)}</td>
+                      <td className={clsx(td, num, 'min-w-[8.5rem]')}>
+                        <Editable label={`PO value of ${p.poNo}`} kind="money" align="right" value={p.poValue} display={rupees(p.poValue)} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poValue', val as number | null)} />
+                      </td>
                       <td className={clsx(td, num)}>{money(p.workDone)}</td>
                       <td className={clsx(td, num, 'text-emerald-300')}>{rupees(p.paidBasic)}</td>
                       <PayableCell value={p.payable} />
@@ -231,12 +247,12 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, toast }: {
                 {v.pos.map((p) => p.lines.map((l, k) => (
                   <tr key={l.id} className="hover:bg-dark-800/60">
                     {k === 0 && <td rowSpan={p.lines.length} className={clsx(td, 'whitespace-nowrap bg-dark-850 align-middle font-mono font-semibold')}>{p.poNo}</td>}
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}>{l.invoiceNo || '—'}</td>
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}>{day(l.invoiceDate)}</td>
-                    <td className={clsx(td, num)}>{money(l.invoiceValue)}</td>
-                    <td className={clsx(td, num, 'text-emerald-300')}>{money(l.paymentValue)}</td>
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}>{day(l.paymentDate)}</td>
-                    <td className={td}><Status s={l.status} /></td>
+                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable label={`Invoice no (${p.poNo})`} value={l.invoiceNo} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceNo', String(val ?? ''))} /></td>
+                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable label={`Invoice date ${l.invoiceNo}`} kind="date" allowEmpty value={l.invoiceDate} display={day(l.invoiceDate)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceDate', String(val ?? ''))} /></td>
+                    <td className={clsx(td, num, 'min-w-[8.5rem]')}><Editable label={`Invoice basic value ${l.invoiceNo}`} kind="money" align="right" value={l.invoiceValue} display={money(l.invoiceValue)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceValue', val as number | null)} /></td>
+                    <td className={clsx(td, num, 'min-w-[8.5rem] text-emerald-300')}><Editable label={`Payment value ${l.invoiceNo}`} kind="money" align="right" value={l.paymentValue} display={money(l.paymentValue)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'paymentValue', val as number | null)} /></td>
+                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable label={`Payment date ${l.invoiceNo}`} kind="date" allowEmpty value={l.paymentDate} display={day(l.paymentDate)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'paymentDate', String(val ?? ''))} /></td>
+                    <td className={td}><Editable label={`Status ${l.invoiceNo}`} value={isPaid(l.status) ? 'PAYMENT DONE' : 'WIP'} display={<Status s={l.status} />} canEdit={canEdit} options={[['PAYMENT DONE', 'Payment done'], ['WIP', 'Not paid (WIP)']]} onCommit={(val) => onEditLine(l.id, 'status', String(val))} /></td>
                   </tr>
                 )))}
                 <tr className={totalRow}>

@@ -16,9 +16,13 @@ export type Kind = 'text' | 'money' | 'percent' | 'date';
  * Shows a value as plain text; editors double-click it (or press Enter on it) to edit.
  * Enter or clicking away saves, Esc cancels. Viewers just see the text.
  */
-export function Editable({ value, kind = 'text', canEdit, onCommit, label, display, placeholder, className, align, max = 1e12 }: {
+export function Editable({ value, kind = 'text', canEdit, onCommit, label, display, placeholder, className, align, max = 1e12, options, allowEmpty }: {
   value: string | number | null; kind?: Kind; canEdit: boolean; onCommit: (v: string | number | null) => void | Promise<unknown>;
   label: string; display?: ReactNode; placeholder?: string; className?: string; align?: 'right'; max?: number;
+  /** a pick list instead of typing: [value, label] */
+  options?: [string, string][];
+  /** a date may be cleared */
+  allowEmpty?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState('');
@@ -26,7 +30,7 @@ export function Editable({ value, kind = 'text', canEdit, onCommit, label, displ
   const start = () => {
     if (!canEdit) return;
     window.getSelection()?.removeAllRanges();
-    setV(value == null ? '' : String(value));
+    setV(value == null ? '' : kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? '' : String(value));
     setBad(false);
     setEditing(true);
   };
@@ -39,10 +43,21 @@ export function Editable({ value, kind = 'text', canEdit, onCommit, label, displ
       if (n !== value) onCommit(n);
       return;
     }
-    if (kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(t)) { setBad(true); return; }
+    if (kind === 'date' && !(allowEmpty && t === '') && !/^\d{4}-\d{2}-\d{2}$/.test(t)) { setBad(true); return; }
     setEditing(false);
     if (t !== (value ?? '')) onCommit(t);
   };
+  if (editing && options) {
+    return (
+      <select autoFocus aria-label={label} value={v} onBlur={() => setEditing(false)}
+        onChange={(e) => { setEditing(false); if (e.target.value !== (value ?? '')) onCommit(e.target.value); }}
+        onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); }}
+        className="w-full min-w-[9rem] rounded border border-solar-amber bg-dark-950 px-2 py-1.5 text-base text-white focus:outline-none">
+        {!options.some(([o]) => o === v) && <option value={v}>{v || '—'}</option>}
+        {options.map(([o, l]) => <option key={o} value={o}>{l}</option>)}
+      </select>
+    );
+  }
   if (editing) {
     return (
       <input autoFocus aria-label={label} type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'money' || kind === 'percent' ? 'decimal' : undefined}

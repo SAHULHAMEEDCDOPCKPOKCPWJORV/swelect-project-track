@@ -7,6 +7,8 @@
 //        { action: 'updatePayment', id, paidOn?, ref?, amount?, note? }   change a payment (double-click on the page)
 //        { action: 'deletePayment', id }
 //        { action: 'importPo', fileName, lines: [...] }   replace this project's rows of the Project-wise PO report
+//        { action: 'editPo', vendor, poNo, field: 'vendor'|'poNo'|'poDate'|'scope'|'poValue', value }   change a PO (all its invoice rows)
+//        { action: 'editPoLine', id, field: 'invoiceNo'|'invoiceDate'|'invoiceValue'|'paymentValue'|'paymentDate'|'status', value }
 //        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null }   progress of a PO: its activities (S.No) or an entered %
 // Physical progress is not stored here: it is read live from the Master Schedule.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
@@ -14,7 +16,7 @@ import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { canEditModule } from '@/lib/access';
 import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
-import { addPayment, deletePackage, deletePayment, getPackage, getPayment, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
+import { addPayment, deletePackage, deletePayment, getPackage, getPayment, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
 import { normCode, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
 
@@ -196,6 +198,73 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     await replacePoLines(id, lines, info);
     const pos = (ls: { vendor: string; poNo: string }[]) => new Set(ls.map((l) => `${l.vendor}|${l.poNo}`)).size;
     await log({ action: 'CONTRACT_PO_IMPORTED', activityName: info.fileName, fieldName: 'PO report', oldValue: before.length ? `${before.length} invoice rows, ${pos(before)} POs` : null, newValue: `${lines.length} invoice rows, ${pos(lines)} POs, ${new Set(lines.map((l) => l.vendor)).size} contractors` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'editPo' || b.action === 'editPoLine') {
+    const lines = await listPoLines(id);
+    const money = (v: unknown) => {
+      if (v == null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1e12) throw new HttpError(400, 'Amount must be 0 or more (₹)');
+      return Math.round(n * 100) / 100;
+    };
+    const dateOrEmpty = (v: unknown, f: string) => {
+      const t = text(v, 40, f);
+      if (t && !isDate(t)) throw new HttpError(400, `${f} must be a date`);
+      return t;
+    };
+    const shown = (v: unknown, kind: string) => (v == null || v === '' ? null : kind === 'money' ? rupees(Number(v)) : String(v));
+    if (b.action === 'editPo') {
+      const vendor = text(b.vendor, 160, 'Contractor');
+      const poNo = text(b.poNo, 40, 'PO No');
+      const mine = lines.filter((l) => l.poNo === poNo && (!vendor || l.vendor === vendor));
+      const all = vendor && b.field === 'vendor' ? lines.filter((l) => l.vendor === vendor) : mine; // a contractor is renamed on all its POs
+      if (!all.length) throw new HttpError(404, 'PO not found in this project');
+      const before = all[0];
+      let col: string; let value: unknown; let kind = 'text'; let old: unknown;
+      switch (b.field) {
+        case 'vendor': col = 'vendor'; value = text(b.value, 160, 'Contractor').toUpperCase(); old = before.vendor; if (!value) throw new HttpError(400, 'Enter the contractor name'); break;
+        case 'poNo': {
+          col = 'po_no'; value = text(b.value, 40, 'PO No'); old = before.poNo;
+          if (!value) throw new HttpError(400, 'Enter the PO No');
+          if (value !== poNo && lines.some((l) => l.poNo === value)) throw new HttpError(409, `PO ${value} is already in this project`);
+          break;
+        }
+        case 'poDate': col = 'po_date'; value = dateOrEmpty(b.value, 'PO date'); old = before.poDate; break;
+        case 'scope': col = 'scope'; value = text(b.value, 300, 'Scope of work'); old = before.scope; break;
+        case 'poValue': col = 'po_value'; value = money(b.value); old = before.poValue; kind = 'money'; break;
+        default: throw new HttpError(400, 'Unknown field');
+      }
+      await patchPoLines(id, all.map((l) => l.id), { [col]: value });
+      if (b.field === 'poNo' && value !== poNo) { // the PO's progress link follows its number
+        const links = await getPoLinks(id);
+        if (links[poNo]) { links[value as string] = links[poNo]; delete links[poNo]; await setPoLinks(id, links); }
+      }
+      const label = { vendor: 'Contractor', poNo: 'PO No', poDate: 'PO date', scope: 'Scope of work', poValue: 'PO value' }[b.field as string];
+      await log({ action: 'CONTRACT_PO_EDITED', activityName: `${before.vendor} – PO ${poNo}`, fieldName: label, oldValue: shown(old, kind), newValue: shown(value, kind) });
+      return ok(await load(id));
+    }
+    const line = lines.find((l) => l.id === b.id);
+    if (!line) throw new HttpError(404, 'Invoice row not found in this project');
+    let col: string; let value: unknown; let kind = 'text'; let old: unknown;
+    switch (b.field) {
+      case 'invoiceNo': col = 'invoice_no'; value = text(b.value, 60, 'Invoice no'); old = line.invoiceNo; break;
+      case 'invoiceDate': col = 'invoice_date'; value = dateOrEmpty(b.value, 'Invoice date'); old = line.invoiceDate; break;
+      case 'invoiceValue': col = 'invoice_value'; value = money(b.value); old = line.invoiceValue; kind = 'money'; break;
+      case 'paymentValue': col = 'payment_value'; value = money(b.value); old = line.paymentValue; kind = 'money'; break;
+      case 'paymentDate': col = 'payment_date'; value = dateOrEmpty(b.value, 'Payment date'); old = line.paymentDate; break;
+      case 'status': {
+        col = 'status'; old = line.status;
+        value = text(b.value, 40, 'Status').toUpperCase();
+        if (!['PAYMENT DONE', 'WIP'].includes(value as string)) throw new HttpError(400, "Status must be 'PAYMENT DONE' or 'WIP'");
+        break;
+      }
+      default: throw new HttpError(400, 'Unknown field');
+    }
+    await patchPoLines(id, [line.id], { [col]: value });
+    const label = { invoiceNo: 'Invoice no', invoiceDate: 'Invoice date', invoiceValue: 'Invoice basic value', paymentValue: 'Payment value', paymentDate: 'Payment date', status: 'Status' }[b.field as string];
+    await log({ action: 'CONTRACT_PO_EDITED', activityName: `${line.vendor} – PO ${line.poNo} – invoice ${line.invoiceNo || line.lineNo}`, fieldName: label, oldValue: shown(old, kind), newValue: shown(value, kind) });
     return ok(await load(id));
   }
 

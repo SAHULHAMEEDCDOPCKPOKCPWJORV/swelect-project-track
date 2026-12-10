@@ -26,7 +26,7 @@ const ACTION_LABEL: Record<string, string> = {
   MANPOWER_SECTIONS_SET: 'Chose manpower sections', PROJECT_VISIBILITY_CHANGED: 'Changed who sees project', USER_UPDATED: 'Changed user', USER_CREATED: 'Created user', ACCESS_CHANGED: 'Changed access',
   CONTRACT_PACKAGE_ADDED: 'Added contractor package', CONTRACT_PACKAGE_CHANGED: 'Changed contractor package', CONTRACT_PACKAGE_DELETED: 'Deleted contractor package',
   CONTRACT_PAYMENT_ADDED: 'Entered contractor payment', CONTRACT_VALUE_SET: 'Entered contractor amount', CONTRACT_PAYMENT_CHANGED: 'Changed contractor payment', CONTRACT_PAYMENT_DELETED: 'Deleted contractor payment',
-  CONTRACT_PO_IMPORTED: 'Imported PO report', CONTRACT_PO_LINKED: 'Linked PO to progress',
+  CONTRACT_PO_IMPORTED: 'Imported PO report', CONTRACT_PO_LINKED: 'Linked PO to progress', CONTRACT_PO_EDITED: 'Changed PO / invoice',
 };
 const actionLabel = (a: string) => ACTION_LABEL[a] ?? a.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
