@@ -1,6 +1,9 @@
 // Click-and-drag sideways scrolling for wide areas (Project Storage columns, Master Schedule, Gantt chart,
 // wide tables): hold the left mouse button on an empty part of the area and move the mouse; the area slides
 // with it. Works the same everywhere, without each page wiring it up.
+//  - Middle (wheel) button: press and hold the wheel anywhere on a wide area, even over cells or buttons, and
+//    move the mouse: the area slides sideways and the page (or a tall area) moves up and down. A plain middle
+//    click still opens links in a new tab.
 //  - Mouse only (touchpads and touch screens already swipe).
 //  - Never starts on something you click or type in: buttons, links, inputs, selects, editable cells, labels.
 //  - A plain click (moving less than 5 px) is untouched, so cells and bars still open as before.
@@ -37,17 +40,21 @@ function findArea(target: EventTarget | null): HTMLElement | null {
 /** Turns drag-to-scroll on for the whole page. Returns a function that turns it off again. */
 export function enableDragScroll(): () => void {
   let area: HTMLElement | null = null;
-  let startX = 0, startY = 0, left = 0, top = 0, vertical = false, dragging = false;
+  let yArea: HTMLElement | null = null; // what moves up/down: the area itself, or (middle button) the page
+  let startX = 0, startY = 0, left = 0, top = 0, dragging = false, button = 0;
 
   const onDown = (e: MouseEvent) => {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if ((e.button !== 0 && e.button !== 1) || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const t = e.target as Element | null;
-    if (!t || t.closest(SKIP)) return;
-    area = findArea(t);
-    if (!area) return;
+    if (!t) return;
+    if (e.button === 0 && t.closest(SKIP)) return; // left button: never on things you click or type in
+    const found = findArea(t);
+    if (!found) return;
+    area = found; button = e.button;
+    if (button === 1) e.preventDefault(); // middle button: no browser auto-scroll icon or paste
+    yArea = scrollableY(found) ? found : button === 1 ? ((document.scrollingElement as HTMLElement | null) ?? document.documentElement) : null;
     startX = e.clientX; startY = e.clientY;
-    left = area.scrollLeft; top = area.scrollTop;
-    vertical = scrollableY(area);
+    left = found.scrollLeft; top = yArea?.scrollTop ?? 0;
     dragging = false;
   };
 
@@ -63,7 +70,7 @@ export function enableDragScroll(): () => void {
 
   const onMove = (e: MouseEvent) => {
     if (!area) { if (!e.buttons) hint(e); return; }
-    if (!(e.buttons & 1)) { stop(); return; } // button released outside the window
+    if (!(e.buttons & (button === 1 ? 4 : 1))) { stop(); return; } // button released outside the window
     const dx = e.clientX - startX, dy = e.clientY - startY;
     if (!dragging) {
       if (Math.abs(dx) < THRESHOLD && Math.abs(dy) < THRESHOLD) return;
@@ -73,18 +80,19 @@ export function enableDragScroll(): () => void {
     }
     e.preventDefault();
     area.scrollLeft = left - dx;
-    if (vertical) area.scrollTop = top - dy;
+    if (yArea) yArea.scrollTop = top - dy;
   };
 
   const swallowClick = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
   const stop = () => {
     if (dragging) {
       document.body.classList.remove('drag-scrolling');
-      // the click that follows this mouse-up must not open or select anything
-      window.addEventListener('click', swallowClick, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener('click', swallowClick, { capture: true }), 0);
+      // the click that follows this mouse-up must not open or select anything (middle: no new tab)
+      const type = button === 1 ? 'auxclick' : 'click';
+      window.addEventListener(type, swallowClick, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener(type, swallowClick, { capture: true }), 0);
     }
-    area = null; dragging = false;
+    area = null; yArea = null; dragging = false;
   };
   const onDragStart = (e: DragEvent) => { if (area) e.preventDefault(); }; // no "ghost image" drag of text or images
 
