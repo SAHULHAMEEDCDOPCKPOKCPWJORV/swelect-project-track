@@ -3,6 +3,7 @@
 //   POST { action: 'savePackage', package: {...} }      add or change a contractor package
 //        { action: 'deletePackage', id }                 remove a package and its payments
 //        { action: 'addPayment', packageId, paidOn, ref, amount, note }
+//        { action: 'updatePayment', id, paidOn?, ref?, amount?, note? }   change a payment (double-click on the page)
 //        { action: 'deletePayment', id }
 // Physical progress is not stored here: it is read live from the Master Schedule.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
@@ -10,7 +11,7 @@ import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { canEditModule } from '@/lib/access';
 import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
-import { addPayment, deletePackage, deletePayment, getPackage, getPayment, listPackages, listPayments, newPackageId, savePackage } from '@/server/contracts';
+import { addPayment, deletePackage, deletePayment, getPackage, getPayment, listPackages, listPayments, newPackageId, savePackage, updatePayment } from '@/server/contracts';
 import type { Activity, SessionUser } from '@/lib/types';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -122,6 +123,25 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
     const pay = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.paidOn as string, ref: text(b.ref, 80, 'Bill / reference'), amount: Math.round(amount * 100) / 100, note: text(b.note, 300, 'Remarks') }, u.email);
     await log({ action: 'CONTRACT_PAYMENT_ADDED', activityName: pkg.name, fieldName: 'payment', oldValue: null, newValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'updatePayment') {
+    const before = typeof b.id === 'string' ? await getPayment(b.id) : null;
+    if (!before || before.projectId !== id) throw new HttpError(404, 'Payment not found');
+    const next = { ...before };
+    if (b.paidOn !== undefined) { if (!isDate(b.paidOn)) throw new HttpError(400, 'Payment date must be a date'); next.paidOn = b.paidOn as string; }
+    if (b.amount !== undefined) {
+      const amount = Number(b.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
+      next.amount = Math.round(amount * 100) / 100;
+    }
+    if (b.ref !== undefined) next.ref = text(b.ref, 80, 'Bill / reference');
+    if (b.note !== undefined) next.note = text(b.note, 300, 'Remarks');
+    await updatePayment(next);
+    const pkg = await getPackage(next.packageId);
+    const show = (x: typeof next) => `${rupees(x.amount)} on ${x.paidOn}${x.ref ? ` (${x.ref})` : ''}${x.note ? ` – ${x.note}` : ''}`;
+    await log({ action: 'CONTRACT_PAYMENT_CHANGED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: show(before), newValue: show(next) });
     return ok(await load(id));
   }
 

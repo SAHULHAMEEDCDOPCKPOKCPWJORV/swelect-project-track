@@ -68,6 +68,10 @@ check('user@ has no access (403)', (await usr.call('GET', `${P}/contracts`)).sta
 check('not signed in (401)', (await new Client().call('GET', `${P}/contracts`)).status === 401);
 
 const payId = pay1.data.payments[0].id;
+const ch = await plan.call('POST', `${P}/contracts`, { action: 'updatePayment', id: payId, amount: 250000, ref: 'RA-1 (revised)' });
+check('payment changed (double-click edit)', ch.status === 200 && ch.data.payments[0].amount === 250000 && ch.data.payments[0].ref === 'RA-1 (revised)' && ch.data.payments[0].paidOn === '2026-12-05', JSON.stringify(ch.data.payments?.[0]));
+check('changed amount must be more than 0', (await plan.call('POST', `${P}/contracts`, { action: 'updatePayment', id: payId, amount: -5 })).status === 400);
+check('admin@ cannot change payments (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'updatePayment', id: payId, amount: 1 })).status === 403);
 const del = await plan.call('POST', `${P}/contracts`, { action: 'deletePayment', id: payId });
 check('payment removed', del.status === 200 && del.data.payments.length === 0);
 const delPkg = await plan.call('POST', `${P}/contracts`, { action: 'deletePackage', id: sec.data.packages.find((x) => x.name === 'OHTL').id });
@@ -75,7 +79,7 @@ check('package removed', delPkg.status === 200 && delPkg.data.packages.length ==
 
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));
-check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
+check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
 
 await plan.call('DELETE', P, { password: 'pw-c1', declaration: true });
 

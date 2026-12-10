@@ -2,7 +2,7 @@
 // CONTRACTOR & PAYMENTS — one table per contractor package. Physical progress (work done %) comes live from the
 // Master Schedule; the money side (contract value, retention, payments) is entered here. Figures follow the
 // running-account (RA) bill method described in src/lib/contracts.ts.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Banknote, FileSpreadsheet, HandCoins, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../AppShell';
@@ -14,33 +14,58 @@ import { todayIso } from '@/lib/calendar';
 
 const dmy = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '—');
 // Grid tables (every cell ruled, shaded header, alternate rows, bold total row) like a work-order / RA-bill sheet.
-const th = 'whitespace-nowrap border border-dark-500 bg-dark-750 px-3 py-2.5 text-left text-[13px] font-bold text-slate-50';
-const td = 'whitespace-nowrap border border-dark-600 px-3 py-2 text-sm text-slate-100';
+const th = 'whitespace-nowrap border border-dark-500 bg-dark-750 px-3 py-3 text-left text-sm font-bold uppercase tracking-wide text-slate-50';
+const td = 'whitespace-nowrap border border-dark-600 px-3 py-3 text-base text-slate-50';
 const tableCls = 'w-full border-collapse [&_tbody_tr:nth-child(even)]:bg-dark-900/50';
 const totalRow = 'bg-dark-750 font-bold [&>td]:border-t-2 [&>td]:border-t-dark-500 [&>td]:text-slate-50';
-const num = 'text-right font-mono';
+const num = 'text-right font-mono font-semibold tabular-nums';
 
-/** Amount / number input that saves when you leave it or press Enter. */
-function MoneyCell({ value, disabled, onCommit, label, placeholder, suffix, max = 1e12, width = 'w-28' }: { value: number | null; disabled?: boolean; onCommit: (v: number | null) => void; label: string; placeholder?: string; suffix?: string; max?: number; width?: string }) {
-  const [v, setV] = useState(value == null ? '' : String(value));
+type Kind = 'text' | 'money' | 'percent' | 'date';
+/**
+ * Shows a value as plain text; editors double-click it (or press Enter on it) to edit.
+ * Enter or clicking away saves, Esc cancels. Viewers just see the text.
+ */
+function Editable({ value, kind = 'text', canEdit, onCommit, label, display, placeholder, className, align, max = 1e12 }: {
+  value: string | number | null; kind?: Kind; canEdit: boolean; onCommit: (v: string | number | null) => void | Promise<unknown>;
+  label: string; display?: ReactNode; placeholder?: string; className?: string; align?: 'right'; max?: number;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState('');
   const [bad, setBad] = useState(false);
-  const [focus, setFocus] = useState(false);
-  useEffect(() => { setV(value == null ? '' : String(value)); setBad(false); }, [value]);
-  const commit = () => {
-    setFocus(false);
-    const t = v.replace(/[,₹\s]/g, '');
-    if (t === '' ? value == null : Number(t) === value) return;
-    if (t !== '' && (!Number.isFinite(Number(t)) || Number(t) < 0 || Number(t) > max)) { setBad(true); return; }
+  const start = () => {
+    if (!canEdit) return;
+    window.getSelection()?.removeAllRanges();
+    setV(value == null ? '' : String(value));
     setBad(false);
-    onCommit(t === '' ? null : Number(t));
+    setEditing(true);
   };
+  const commit = () => {
+    const t = kind === 'money' || kind === 'percent' ? v.replace(/[,₹%\s]/g, '') : v.trim();
+    if (kind === 'money' || kind === 'percent') {
+      if (t !== '' && (!Number.isFinite(Number(t)) || Number(t) < 0 || Number(t) > max)) { setBad(true); return; }
+      const n = t === '' ? null : Number(t);
+      setEditing(false);
+      if (n !== value) onCommit(n);
+      return;
+    }
+    if (kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(t)) { setBad(true); return; }
+    setEditing(false);
+    if (t !== (value ?? '')) onCommit(t);
+  };
+  if (editing) {
+    return (
+      <input autoFocus aria-label={label} type={kind === 'date' ? 'date' : 'text'} inputMode={kind === 'money' || kind === 'percent' ? 'decimal' : undefined}
+        value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} placeholder={placeholder}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { setEditing(false); setBad(false); } }}
+        className={clsx('w-full min-w-[7rem] rounded border bg-dark-950 px-2 py-1.5 text-base text-white focus:outline-none', align === 'right' && 'text-right font-mono', bad ? 'border-rose-500' : 'border-solar-amber')} />
+    );
+  }
+  const empty = value == null || value === '';
   return (
-    <span className="inline-flex items-center gap-1">
-      <input aria-label={label} inputMode="decimal" disabled={disabled} value={!focus && !bad && v !== '' && Number.isFinite(Number(v)) ? grouped(Number(v)) : v} placeholder={placeholder}
-        onFocus={() => setFocus(true)} onChange={(e) => setV(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(value == null ? '' : String(value)); }}
-        className={clsx(width, 'rounded border bg-dark-950 px-2 py-1.5 text-right font-mono text-sm text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-transparent', bad ? 'border-rose-500' : 'border-dark-600')} />
-      {suffix && <span className="text-[11px] text-slate-500">{suffix}</span>}
+    <span role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} aria-label={canEdit ? `${label} (double-click to edit)` : undefined}
+      title={canEdit ? 'Double-click to edit' : undefined} onDoubleClick={start} onKeyDown={(e) => { if (canEdit && (e.key === 'Enter' || e.key === 'F2')) { e.preventDefault(); start(); } }}
+      className={clsx('block min-h-[1.5rem] rounded px-1 -mx-1', canEdit && 'cursor-text select-none hover:bg-solar-amber/10 hover:outline hover:outline-1 hover:outline-solar-amber/50 focus:outline focus:outline-1 focus:outline-solar-amber', align === 'right' && 'text-right', empty && 'italic text-slate-400', className)}>
+      {display ?? (empty ? (placeholder ?? '—') : String(value))}
     </span>
   );
 }
@@ -48,10 +73,10 @@ function MoneyCell({ value, disabled, onCommit, label, placeholder, suffix, max 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'amber' | 'emerald' | 'sky' | 'rose' | 'slate' }) {
   const c = { amber: 'text-solar-gold', emerald: 'text-emerald-300', sky: 'text-sky-300', rose: 'text-rose-300', slate: 'text-slate-200' }[tone ?? 'slate'];
   return (
-    <div className="rounded-xl border border-dark-700 bg-dark-900/60 px-4 py-3">
-      <div className="text-xs font-bold uppercase tracking-wide text-slate-300">{label}</div>
-      <div className={clsx('mt-1 font-mono text-xl font-bold', c)}>{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-slate-400">{sub}</div>}
+    <div className="rounded-xl border border-dark-600 bg-dark-900/60 px-5 py-4">
+      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">{label}</div>
+      <div className={clsx('mt-1 font-mono text-2xl font-bold', c)}>{value}</div>
+      {sub && <div className="mt-0.5 text-sm text-slate-300">{sub}</div>}
     </div>
   );
 }
@@ -172,7 +197,7 @@ export default function ContractsView() {
           </Card>
 
           {unassignedCivil.length > 0 && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-base font-semibold text-amber-200">
               Civil & site execution activities not in any contractor package: S.No {snoListText(unassignedCivil.map((a) => Number(a.sNo)))}.
             </div>
           )}
@@ -183,6 +208,7 @@ export default function ContractsView() {
               onPatch={(patch) => savePkg(r.pkg, patch)}
               onEdit={() => setEditing(r.pkg)} onDelete={() => setDeleting(r.pkg)}
               onPay={(p) => run(() => api.addContractPayment(pid!, { packageId: r.pkg.id, ...p }), 'Payment saved')}
+              onRepay={(id, p) => run(() => api.updateContractPayment(pid!, id, p), 'Payment changed')}
               onUnpay={(id) => run(() => api.deleteContractPayment(pid!, id), 'Payment removed')} />
           ))}
         </>
@@ -217,10 +243,11 @@ export default function ContractsView() {
   );
 }
 
-function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, onUnpay }: {
+function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, onRepay, onUnpay }: {
   n: number; r: PackageSummary; canEdit: boolean; busy: boolean;
   onPatch: (p: Partial<ContractPackage>) => Promise<boolean>; onEdit: () => void; onDelete: () => void;
-  onPay: (p: { paidOn: string; ref: string; amount: number; note: string }) => Promise<boolean>; onUnpay: (id: string) => Promise<boolean>;
+  onPay: (p: { paidOn: string; ref: string; amount: number; note: string }) => Promise<boolean>;
+  onRepay: (id: string, p: { paidOn?: string; ref?: string; amount?: number; note?: string }) => Promise<boolean>; onUnpay: (id: string) => Promise<boolean>;
 }) {
   const [pay, setPay] = useState({ paidOn: todayIso(), ref: '', amount: '', note: '' });
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
@@ -249,21 +276,28 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-dark-700/70 px-4 py-3.5 sm:px-5">
         <div className="min-w-[14rem] flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-solar-amber/15 px-2 py-0.5 font-mono text-xs font-bold text-solar-gold">#{n}</span>
-            <h3 className="text-lg font-bold text-white">{pkg.name}</h3>
+            <span className="rounded-md bg-solar-amber/15 px-2 py-0.5 font-mono text-sm font-bold text-solar-gold">#{n}</span>
+            <h3 className="text-xl font-bold text-white"><Editable label="Package name" value={pkg.name} canEdit={canEdit} onCommit={(v) => { if (String(v).trim()) onPatch({ name: String(v) }); }} /></h3>
           </div>
-          <p className="mt-0.5 text-sm text-slate-300">
+          <p className="mt-1 text-base text-slate-200">
             S.No {snoListText(r.lines.map((l) => Number(l.activity.sNo)))}{pkg.sections.length ? ` · whole section: ${pkg.sections.join(', ')}` : ''} · {r.lines.length} activities
             {pkg.note ? ` · ${pkg.note}` : ''}
           </p>
+          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click a name, amount or payment to edit it.</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-200">
-          <label className="flex items-center gap-1.5">Contract value ₹
-            <MoneyCell label={`Contract value for ${pkg.name}`} value={pkg.contractValue} disabled={!canEdit} placeholder="Enter" onCommit={(v) => onPatch({ contractValue: v })} />
-          </label>
-          <label className="flex items-center gap-1.5">Retention
-            <MoneyCell label={`Retention % for ${pkg.name}`} value={pkg.retentionPct} disabled={!canEdit} suffix="%" max={50} width="w-14" onCommit={(v) => onPatch({ retentionPct: v ?? 0 })} />
-          </label>
+        <div className="flex flex-wrap items-center gap-3 text-base font-semibold text-slate-100">
+          <span className="flex items-center gap-2">Contract value
+            <span className="min-w-[8rem] rounded-lg border border-dark-600 bg-dark-900 px-2 py-1 font-mono text-base font-bold text-white">
+              <Editable label={`Contract value for ${pkg.name}`} kind="money" align="right" value={pkg.contractValue} canEdit={canEdit} placeholder="Double-click to enter"
+                display={pkg.contractValue == null ? undefined : rupees(pkg.contractValue)} onCommit={(v) => onPatch({ contractValue: v as number | null })} />
+            </span>
+          </span>
+          <span className="flex items-center gap-2">Retention
+            <span className="min-w-[4rem] rounded-lg border border-dark-600 bg-dark-900 px-2 py-1 font-mono text-base font-bold text-white">
+              <Editable label={`Retention % for ${pkg.name}`} kind="percent" align="right" max={50} value={pkg.retentionPct} canEdit={canEdit}
+                display={`${pkg.retentionPct}%`} onCommit={(v) => onPatch({ retentionPct: (v as number | null) ?? 0 })} />
+            </span>
+          </span>
           {canEdit && (
             <span className="flex gap-1">
               <Button size="sm" variant="ghost" onClick={onEdit} title="Change name, activities or sections"><Pencil className="h-3.5 w-3.5" />Edit</Button>
@@ -273,11 +307,11 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
         </div>
       </header>
 
-      <div className="grid gap-4 p-4 sm:p-5 2xl:grid-cols-[1fr_300px]">
+      <div className="grid gap-5 p-4 sm:p-5">
         <div className="min-w-0 space-y-4">
           <div className="grid gap-2 sm:grid-cols-2">
-            <div><div className="mb-1 flex justify-between text-sm font-semibold text-slate-200"><span>Work done</span><span className="font-mono text-sky-300">{pct(r.workDonePct)}</span></div><Progress value={r.workDonePct} color="#38bdf8" height={10} /></div>
-            <div><div className="mb-1 flex justify-between text-sm font-semibold text-slate-200"><span>Paid of contract</span><span className="font-mono text-emerald-300">{pct(r.paidPct)}</span></div><Progress value={r.paidPct ?? 0} color="#34d399" height={10} /></div>
+            <div><div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>Work done</span><span className="font-mono text-sky-300">{pct(r.workDonePct)}</span></div><Progress value={r.workDonePct} color="#38bdf8" height={10} /></div>
+            <div><div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>Paid of contract</span><span className="font-mono text-emerald-300">{pct(r.paidPct)}</span></div><Progress value={r.paidPct ?? 0} color="#34d399" height={10} /></div>
           </div>
 
           {/* activities */}
@@ -285,7 +319,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
             <table className={tableCls}>
               <thead>
                 <tr>
-                  {['S.No', 'Activity', 'Contractor', 'Progress %', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
+                  {['S.No', 'Activity', 'Contractor', 'Progress %', 'Weight %', 'Value share', 'Work done value'].map((h, i) => (
                     <th key={h} className={clsx(th, i >= 3 && 'text-right')} title={h === 'Weight %' ? "The activity's share of the package (by planned days). Splits the contract value and weights the progress." : undefined}>{h}</th>
                   ))}
                 </tr>
@@ -294,17 +328,14 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                 {r.lines.map((l, k) => (
                   <tr key={l.activity.activityId} className="hover:bg-dark-800/60">
                     <td className={clsx(td, 'font-mono')}>{l.activity.sNo}</td>
-                    <td className={clsx(td, 'max-w-[460px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
+                    <td className={clsx(td, 'min-w-[200px] max-w-[300px] whitespace-normal')} title={l.activity.activityName}>{l.activity.activityName}</td>
                     {k === 0 && (
-                      <td rowSpan={r.lines.length} className={clsx(td, 'w-56 whitespace-normal bg-dark-850 align-middle')}>
-                        {canEdit ? (
-                          <input aria-label={`Contractor for ${pkg.name}`} defaultValue={pkg.contractor} placeholder="Enter contractor name" key={pkg.contractor}
-                            onBlur={(e) => { const v = e.target.value.trim(); if (v !== pkg.contractor) onPatch({ contractor: v }); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                            className="w-full rounded border border-dark-500 bg-dark-950 px-2 py-2 text-sm font-semibold text-white placeholder:font-normal placeholder:italic placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" />
-                        ) : (
-                          <span className={clsx('text-sm font-semibold', pkg.contractor ? 'text-white' : 'italic text-slate-400')}>{pkg.contractor || 'Not entered'}</span>
-                        )}
-                        <div className="mt-1.5 text-xs text-slate-400">{r.lines.length} activities</div>
+                      <td rowSpan={r.lines.length} className={clsx(td, 'w-48 min-w-[11rem] whitespace-normal bg-dark-850 align-middle')}>
+                        <div className="text-base font-bold text-white">
+                          <Editable label={`Contractor for ${pkg.name}`} value={pkg.contractor} canEdit={canEdit} placeholder={canEdit ? 'Double-click to enter' : 'Not entered'}
+                            onCommit={(v) => onPatch({ contractor: String(v) })} />
+                        </div>
+                        <div className="mt-1.5 text-sm text-slate-300">{r.lines.length} activities</div>
                       </td>
                     )}
                     <td className={clsx(td, num, 'font-semibold', l.progress >= 100 ? 'text-emerald-300' : l.progress > 0 ? 'text-sky-300' : 'text-slate-300')}>{pct(l.progress, 0)}</td>
@@ -314,7 +345,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                   </tr>
                 ))}
                 <tr className={totalRow}>
-                  <td className={td} colSpan={3}>Package total <span className="text-xs font-normal text-slate-400">· weight % by planned days</span></td>
+                  <td className={td} colSpan={3}>Package total <span className="text-sm font-normal text-slate-300">· weight % by planned days</span></td>
                   <td className={clsx(td, num, 'text-sky-300')}>{pct(r.workDonePct)}</td>
                   <td className={clsx(td, num)}>100.0%</td>
                   <td className={clsx(td, num)}>{rupees(r.contractValue)}</td>
@@ -336,11 +367,11 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                   return (
                     <tr key={p.id} className="hover:bg-dark-800/60">
                       <td className={clsx(td, 'text-slate-400')}>{i + 1}</td>
-                      <td className={clsx(td, 'font-mono')}>{dmy(p.paidOn)}</td>
-                      <td className={td}>{p.ref || '—'}</td>
-                      <td className={clsx(td, num, 'text-emerald-300')}>{rupees(p.amount)}</td>
+                      <td className={clsx(td, 'font-mono')}><Editable label="Payment date" kind="date" value={p.paidOn} display={dmy(p.paidOn)} canEdit={canEdit} onCommit={(v) => onRepay(p.id, { paidOn: String(v) })} /></td>
+                      <td className={td}><Editable label="RA bill / reference" value={p.ref} canEdit={canEdit} onCommit={(v) => onRepay(p.id, { ref: String(v) })} /></td>
+                      <td className={clsx(td, num, 'text-emerald-300')}><Editable label="Amount" kind="money" align="right" value={p.amount} display={rupees(p.amount)} canEdit={canEdit} onCommit={(v) => { if (v != null) onRepay(p.id, { amount: v as number }); }} /></td>
                       <td className={clsx(td, num)}>{rupees(cum)}</td>
-                      <td className={clsx(td, 'max-w-[260px] truncate')} title={p.note}>{p.note || '—'}</td>
+                      <td className={clsx(td, 'max-w-[300px] whitespace-normal')}><Editable label="Remarks" value={p.note} canEdit={canEdit} onCommit={(v) => onRepay(p.id, { note: String(v) })} /></td>
                       <td className={clsx(td, 'w-24 text-right')}>
                         {canEdit && (confirmDel === p.id
                           ? <span className="inline-flex gap-1"><Button size="sm" variant="danger" loading={busy} onClick={async () => { await onUnpay(p.id); setConfirmDel(null); }}>Remove</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDel(null)}>No</Button></span>
@@ -353,11 +384,11 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                 {canEdit && (
                   <tr className="bg-dark-900/40">
                     <td className={td}><Banknote className="h-4 w-4 text-slate-500" /></td>
-                    <td className={td}><input type="date" aria-label="Payment date" value={pay.paidOn} max={todayIso()} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="rounded border border-dark-500 bg-dark-950 px-2 py-1.5 font-mono text-sm text-white focus:border-solar-amber focus:outline-none" /></td>
-                    <td className={td}><input aria-label="RA bill or reference" value={pay.ref} placeholder="RA bill 1 / UTR" onChange={(e) => setPay({ ...pay, ref: e.target.value })} className="w-36 rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
-                    <td className={clsx(td, 'text-right')}><input aria-label="Amount paid" inputMode="decimal" value={pay.amount} placeholder="Amount ₹" onChange={(e) => setPay({ ...pay, amount: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-28 rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-right font-mono text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input type="date" aria-label="Payment date" value={pay.paidOn} max={todayIso()} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="rounded border border-dark-500 bg-dark-950 px-2 py-2 font-mono text-base text-white focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input aria-label="RA bill or reference" value={pay.ref} placeholder="RA bill 1 / UTR" onChange={(e) => setPay({ ...pay, ref: e.target.value })} className="w-36 rounded border border-dark-500 bg-dark-950 px-2 py-2 text-base text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={clsx(td, 'text-right')}><input aria-label="Amount paid" inputMode="decimal" value={pay.amount} placeholder="Amount ₹" onChange={(e) => setPay({ ...pay, amount: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-28 rounded border border-dark-500 bg-dark-950 px-2 py-2 text-right font-mono text-base text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
                     <td className={td} />
-                    <td className={td}><input aria-label="Payment remarks" value={pay.note} placeholder="Remarks" onChange={(e) => setPay({ ...pay, note: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-full min-w-[10rem] rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input aria-label="Payment remarks" value={pay.note} placeholder="Remarks" onChange={(e) => setPay({ ...pay, note: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-full min-w-[10rem] rounded border border-dark-500 bg-dark-950 px-2 py-2 text-base text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
                     <td className={clsx(td, 'text-right')}><Button size="sm" onClick={addPay} loading={busy} disabled={!(Number(pay.amount.replace(/[,₹\s]/g, '')) > 0) || !pay.paidOn}><Plus className="h-3.5 w-3.5" />Add</Button></td>
                   </tr>
                 )}
@@ -367,7 +398,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
         </div>
 
         {/* RA bill statement */}
-        <div className="h-fit overflow-hidden rounded-xl border border-dark-600 2xl:sticky 2xl:top-24">
+        <div className="h-fit max-w-2xl overflow-hidden rounded-xl border border-dark-600">
           <table className={tableCls}>
             <thead><tr><th className={th}>RA bill statement</th><th className={clsx(th, 'text-right')}>Amount / %</th></tr></thead>
             <tbody>

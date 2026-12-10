@@ -96,6 +96,7 @@ export const api = {
   saveContractPackage: (id: string, pkg: PackageInput) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'savePackage', package: pkg } }),
   deleteContractPackage: (id: string, packageId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePackage', id: packageId } }),
   addContractPayment: (id: string, p: { packageId: string; paidOn: string; ref: string; amount: number; note: string }) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'addPayment', ...p } }),
+  updateContractPayment: (id: string, paymentId: string, patch: { paidOn?: string; ref?: string; amount?: number; note?: string }) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'updatePayment', id: paymentId, ...patch } }),
   deleteContractPayment: (id: string, paymentId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePayment', id: paymentId } }),
   projectOpened: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/opened`, { method: 'POST' }),
   setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),
