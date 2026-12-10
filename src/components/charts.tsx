@@ -4,6 +4,7 @@ import {
   Radar, RadarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import type { SPoint } from '@/lib/schedule';
+import type { PoCurvePoint } from '@/lib/poCurve';
 import { C, tooltipStyle } from './ui';
 import { useAnimatedNumber, useReducedMotion } from './motion';
 
@@ -206,6 +207,34 @@ export function TrendBars({ data, height = 220 }: { data: { label: string; plann
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar dataKey="planned" name="Planned / week" fill={C.cyan} fillOpacity={0.6} radius={[3, 3, 0, 0]} isAnimationActive={anim2} animationDuration={900} />
         <Bar dataKey="actual" name="Achieved / week" fill={C.amber} radius={[3, 3, 0, 0]} isAnimationActive={anim2} animationDuration={900} />
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Contractor S-curve: planned work, work progress (+ forecast) against invoiced and paid, all % of PO value. */
+export function WorkPayCurve({ data, today, height = 280, id = 'wp' }: { data: PoCurvePoint[]; today: string; height?: number; id?: string }) {
+  const todayLabel = data.find((p) => p.date >= today)?.label;
+  const anim = !useReducedMotion();
+  const has = (k: keyof PoCurvePoint) => data.some((p) => p[k] != null);
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={data} margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
+        <defs>
+          <linearGradient id={`${id}-pl`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={C.cyan} stopOpacity={0.25} /><stop offset="100%" stopColor={C.cyan} stopOpacity={0.02} /></linearGradient>
+          <linearGradient id={`${id}-wk`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#38bdf8" stopOpacity={0.4} /><stop offset="100%" stopColor="#38bdf8" stopOpacity={0.02} /></linearGradient>
+        </defs>
+        <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
+        <XAxis dataKey="label" {...axis} minTickGap={28} />
+        <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
+        <Tooltip {...tooltipStyle} formatter={(v) => (v == null ? '—' : `${Number(v).toFixed(1)}%`)} />
+        <Legend wrapperStyle={{ fontSize: 13, color: C.axis }} />
+        {has('planned') && <Area type="monotone" dataKey="planned" name="Planned work" stroke={C.cyan} strokeWidth={2} fill={`url(#${id}-pl)`} dot={false} isAnimationActive={anim} />}
+        {has('work') && <Area type="monotone" dataKey="work" name="Work progress" stroke="#38bdf8" strokeWidth={3} fill={`url(#${id}-wk)`} dot={false} connectNulls={false} isAnimationActive={anim} />}
+        {has('forecast') && <Line type="monotone" dataKey="forecast" name="Work forecast" stroke="#38bdf8" strokeWidth={2} strokeDasharray="6 4" dot={false} isAnimationActive={anim} />}
+        <Line type="stepAfter" dataKey="invoiced" name="Invoiced" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 3" dot={false} isAnimationActive={anim} />
+        <Line type="stepAfter" dataKey="paid" name="Paid" stroke="#34d399" strokeWidth={3} dot={false} isAnimationActive={anim} />
+        {todayLabel && <ReferenceLine x={todayLabel} stroke={C.gold} strokeDasharray="2 3" label={{ value: 'Today', fill: C.gold, fontSize: 11, position: 'insideTopRight' }} />}
       </ComposedChart>
     </ResponsiveContainer>
   );

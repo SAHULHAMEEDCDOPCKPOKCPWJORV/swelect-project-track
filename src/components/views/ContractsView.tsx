@@ -72,7 +72,7 @@ export default function ContractsView() {
       <PageHeader
         title="Contractor & Payments"
         badge={`${rows.length} package${rows.length === 1 ? '' : 's'} · ${poVendors} PO contractor${poVendors === 1 ? '' : 's'}`}
-        subtitle={`${project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
+        subtitle={`${project.name} · work progress % comes live from the Master Schedule · amounts in ₹`}
         right={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => import('@/lib/contractsExport').then((m) => m.exportContracts(project, activities, data.packages, data.payments, data.poLines, data.poLinks)).catch((e) => toast(e.message, 'err'))} disabled={!rows.length && !data.poLines.length}>
@@ -105,7 +105,7 @@ export default function ContractsView() {
           {/* ── Project totals ── */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Tile label="Contract value" value={t.withValue ? lakhs(t.contractValue) : '—'} sub={`${t.withValue} of ${rows.length} packages entered`} tone="slate" />
-            <Tile label="Progress" value={pct(t.progressPct)} sub="average of the activities" tone="sky" />
+            <Tile label="Work progress" value={pct(t.progressPct)} sub="average of the activities" tone="sky" />
             <Tile label="Work done value" value={lakhs(t.valueDone)} sub={t.workDonePct != null ? `${pct(t.workDonePct)} of contract` : undefined} tone="sky" />
             <Tile label="Pending payment" value={lakhs(t.pending)} sub="value share − work done value" tone="amber" />
             <Tile label="Paid to date" value={lakhs(t.paid)} sub={t.paidPct != null ? `${pct(t.paidPct)} of contract` : undefined} tone="emerald" />
@@ -117,7 +117,7 @@ export default function ContractsView() {
               <table className={tableCls}>
                 <thead>
                   <tr>
-                    {['#', 'Package / scope', 'Contractor', 'Progress %', 'Contract value', 'Work done value', 'Pending payment', 'Paid to date', 'Paid %', 'Last payment'].map((h, i) => (
+                    {['#', 'Package / scope', 'Contractor', 'Work progress %', 'Contract value', 'Work done value', 'Pending payment', 'Paid to date', 'Paid %', 'Last payment'].map((h, i) => (
                       <th key={h} className={clsx(th, i >= 3 && i <= 8 && 'text-right')}>{h}</th>
                     ))}
                   </tr>
@@ -263,7 +263,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onValue, onEdit, onDelete, 
       <div className="grid gap-5 p-4 sm:p-5">
         <div className="min-w-0 space-y-4">
           <div className="grid gap-2 sm:grid-cols-2">
-            <div><div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>Progress (average)</span><span className="font-mono text-sky-300">{pct(r.progressPct)}</span></div><Progress value={r.progressPct} color="#38bdf8" height={10} /></div>
+            <div><div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>Work progress (average)</span><span className="font-mono text-sky-300">{pct(r.progressPct)}</span></div><Progress value={r.progressPct} color="#38bdf8" height={10} /></div>
             <div><div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>Paid of contract</span><span className="font-mono text-emerald-300">{pct(r.paidPct)}</span></div><Progress value={r.paidPct ?? 0} color="#34d399" height={10} /></div>
           </div>
 
@@ -272,7 +272,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onValue, onEdit, onDelete, 
             <table className={tableCls}>
               <thead>
                 <tr>
-                  {['S.No', 'Activity', 'Contractor', 'Progress %', 'Value share', 'Work done value', 'Pending payment'].map((h, i) => (
+                  {['S.No', 'Activity', 'Contractor', 'Work progress %', 'Value share', 'Work done value', 'Pending payment'].map((h, i) => (
                     <th key={h} className={clsx(th, i >= 3 && 'text-right')} title={h === 'Pending payment' ? 'Value share − work done value' : h === 'Value share' || h === 'Work done value' ? (canEdit ? 'Double-click a cell to enter the amount' : undefined) : undefined}>{h}</th>
                   ))}
                 </tr>

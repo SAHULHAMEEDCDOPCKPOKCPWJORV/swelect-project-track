@@ -12,6 +12,10 @@ import type { Activity, Project } from '@/lib/types';
 import { isPaid, poByVendor, poTotals, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
 import { lakhs, parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
+import { WorkPayCurve } from '../charts';
+import { useApp } from '../AppShell';
+import { contractorCurve } from '@/lib/poCurve';
+import { todayIso } from '@/lib/calendar';
 
 const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '—');
 const money = (n: number | null | undefined) => (n == null ? '—' : rupees(n));
@@ -59,7 +63,7 @@ export default function PoContractors({ project, activities, lines, links, info,
         <div className="min-w-[16rem] flex-1">
           From the <b>Project-wise PO report</b>, rows with Project ID <b className="font-mono text-solar-gold">{code || 'not set'}</b>.
           {info && <span className="text-slate-300"> Imported from “{info.fileName}” on {day(info.importedAt.slice(0, 10))} by {info.importedBy}.</span>}
-          <div className="mt-0.5 text-sm text-slate-300">Work done value = PO value × progress %. Payable as per progress = work done value − paid (invoice basic value). Progress comes live from the Master Schedule activities linked to each PO.</div>
+          <div className="mt-0.5 text-sm text-slate-300">Work done value = PO value × work progress %. Payable as per work progress = work done value − paid (invoice basic value). Work progress comes live from the Master Schedule activities linked to each PO.</div>
         </div>
         {importBtn}
       </div>
@@ -71,23 +75,23 @@ export default function PoContractors({ project, activities, lines, links, info,
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Tile label="PO value" value={lakhs(t.poValue)} sub={`${t.pos} POs · ${t.contractors} contractors`} />
-            <Tile label="Progress" value={pct(t.progress)} sub={t.unlinkedPos ? `${t.unlinkedPos} PO(s) without progress` : 'work done ÷ PO value'} tone="sky" />
-            <Tile label="Work done value" value={t.workDone == null ? '—' : lakhs(t.workDone)} sub="PO value × progress %" tone="sky" />
+            <Tile label="Work progress" value={pct(t.progress)} sub={t.unlinkedPos ? `${t.unlinkedPos} PO(s) without work progress` : 'work done ÷ PO value'} tone="sky" />
+            <Tile label="Work done value" value={t.workDone == null ? '—' : lakhs(t.workDone)} sub="PO value × work progress %" tone="sky" />
             <Tile label="Invoiced" value={lakhs(t.invoiced)} sub={`${pct(t.invoicedPct)} of PO value`} />
             <Tile label="Paid" value={lakhs(t.paidBasic)} sub={`${pct(t.paidPct)} of PO value (basic)`} tone="emerald" />
-            <Tile label="Payable as per progress" value={t.payable == null ? '—' : lakhs(t.payable)} sub="work done − paid" tone={t.payable != null && t.payable < 0 ? 'rose' : 'amber'} />
+            <Tile label="Payable as per work progress" value={t.payable == null ? '—' : lakhs(t.payable)} sub="work done − paid" tone={t.payable != null && t.payable < 0 ? 'rose' : 'amber'} />
           </div>
 
           {/* summary of all contractors */}
           <section className="rounded-2xl border border-dark-700 bg-dark-850">
             <header className="border-b border-dark-700/70 px-5 py-3.5">
-              <h3 className="text-xl font-bold text-white">Summary — progress-based payment, all contractors</h3>
+              <h3 className="text-xl font-bold text-white">Summary — work progress based payment, all contractors</h3>
               <p className="mt-0.5 text-sm text-slate-300">Paid and payable are on invoice basic value. Payment value (with tax, after deductions) is shown in each contractor&apos;s invoice table.</p>
             </header>
             <div className="overflow-x-auto">
               <table className={tableCls}>
                 <thead>
-                  <tr>{['#', 'Contractor', 'PO value', 'Progress %', 'Work done value', 'Invoiced', 'Paid', 'Payable as per progress', 'Invoices not yet paid'].map((h, i) => <th key={h} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>)}</tr>
+                  <tr>{['#', 'Contractor', 'PO value', 'Work progress %', 'Work done value', 'Invoiced', 'Paid', 'Payable as per work progress', 'Invoices not yet paid'].map((h, i) => <th key={h} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {vendors.map((v, i) => (
@@ -146,7 +150,7 @@ export default function PoContractors({ project, activities, lines, links, info,
 
 function PayableCell({ value }: { value: number | null }) {
   if (value == null) return <td className={clsx(td, num, 'italic text-slate-400')}>—</td>;
-  if (value < -0.5) return <td className={clsx(td, num, 'text-rose-300')} title="Paid more than the work done as per progress">{rupees(-value)}<span className="block text-sm font-normal">paid ahead of progress</span></td>;
+  if (value < -0.5) return <td className={clsx(td, num, 'text-rose-300')} title="Paid more than the work done as per work progress">{rupees(-value)}<span className="block text-sm font-normal">paid ahead of work progress</span></td>;
   return <td className={clsx(td, num, 'text-solar-gold')}>{rupees(Math.max(0, value))}</td>;
 }
 
@@ -167,23 +171,25 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
             </h3>
           </div>
           <p className="mt-1 text-base text-slate-200">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'} · {v.invoices} invoice{v.invoices === 1 ? '' : 's'} · PO value <b className="font-mono">{rupees(v.poValue)}</b></p>
-          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
+          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Work progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
         </div>
-        <div className="grid min-w-[18rem] flex-1 gap-2 sm:grid-cols-3">
-          <Bar label="Progress" value={v.progress} color="#38bdf8" text="text-sky-300" />
+        <div className="grid min-w-[22rem] flex-1 gap-3 sm:grid-cols-3">
+          <Bar label="Work progress" value={v.progress} color="#38bdf8" text="text-sky-300" />
           <Bar label="Invoiced" value={v.invoicedPct} color="#fbbf24" text="text-amber-300" />
           <Bar label="Paid" value={v.paidPct} color="#34d399" text="text-emerald-300" />
         </div>
       </header>
 
       <div className="space-y-4 p-4 sm:p-5">
-        {/* progress-based payment, one row per PO */}
+        <WorkPayBlock v={v} n={n} />
+
+        {/* work progress based payment, one row per PO */}
         <div>
-          <h4 className="mb-2 text-base font-bold uppercase tracking-wide text-slate-100">Progress-based payment</h4>
+          <h4 className="mb-2 text-base font-bold uppercase tracking-wide text-slate-100">Work progress based payment</h4>
           <div className="overflow-x-auto rounded-xl border border-dark-600">
             <table className={tableCls}>
               <thead>
-                <tr>{['PO No / date', 'Scope of work', 'Progress from', 'Progress %', 'PO value', 'Work done value', 'Paid', 'Payable as per progress'].map((h, i) => <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>)}</tr>
+                <tr>{['PO No / date', 'Scope of work', 'Work progress from', 'Work progress %', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {v.pos.map((p) => {
@@ -209,7 +215,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                           }} />
                       </td>
                       <td className={clsx(td, num, 'min-w-[6.5rem] text-sky-300')}>
-                        <Editable label={`Progress % for PO ${p.poNo}`} kind="percent" align="right" max={100} canEdit={canEdit} value={link?.manualPct ?? null} placeholder={canEdit ? 'Enter' : '—'}
+                        <Editable label={`Work progress % for PO ${p.poNo}`} kind="percent" align="right" max={100} canEdit={canEdit} value={link?.manualPct ?? null} placeholder={canEdit ? 'Enter' : '—'}
                           display={p.progress == null ? undefined : <span>{pct(p.progress)}{p.progressFrom === 'entered' && <span className="block text-xs font-normal text-slate-300">entered</span>}</span>}
                           onCommit={(val) => onLink(p.poNo, { manualPct: val as number | null })} />
                       </td>
@@ -273,7 +279,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
 function Bar({ label, value, color, text }: { label: string; value: number | null; color: string; text: string }) {
   return (
     <div>
-      <div className="mb-1 flex justify-between text-base font-semibold text-slate-100"><span>{label}</span><span className={clsx('font-mono', text)}>{pct(value)}</span></div>
+      <div className="mb-1 flex justify-between gap-2 whitespace-nowrap text-base font-semibold text-slate-100"><span>{label}</span><span className={clsx('font-mono', text)}>{pct(value)}</span></div>
       <Progress value={Math.min(100, value ?? 0)} color={color} height={10} />
     </div>
   );
@@ -285,5 +291,42 @@ function Status({ s }: { s: string }) {
     <span className={clsx('inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-bold', paid ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300')}>
       {paid ? 'Payment done' : s ? `Not paid (${s})` : 'Not paid'}
     </span>
+  );
+}
+
+/** Work vs payment S-curve of one contractor, with today's figures beside it. */
+function WorkPayBlock({ v, n }: { v: VendorSummary; n: number }) {
+  const { cal } = useApp();
+  const today = todayIso();
+  const c = useMemo(() => contractorCurve(v, cal, today), [v, cal, today]);
+  const fig = (label: string, value: number | null, tone: string, sub?: string) => (
+    <div className="rounded-lg border border-dark-600 bg-dark-900/60 px-3 py-2">
+      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">{label}</div>
+      <div className={clsx('font-mono text-xl font-bold', tone)}>{pct(value)}</div>
+      {sub && <div className="text-xs text-slate-300">{sub}</div>}
+    </div>
+  );
+  return (
+    <div className="rounded-xl border border-dark-600 bg-dark-900/30 p-3 sm:p-4">
+      <h4 className="mb-1 text-base font-bold uppercase tracking-wide text-slate-100">S-curve — work progress vs payment</h4>
+      <p className="mb-3 text-sm text-slate-300">All lines are cumulative % of the PO value. Work from the linked Master Schedule activities; invoiced by invoice date; paid by payment date.</p>
+      <div className="grid gap-4 lg:grid-cols-[1fr_13rem]">
+        <div className="min-w-0">
+          <WorkPayCurve data={c.points} today={today} id={`wp${n}`} />
+          {!c.hasWork && <p className="mt-1 text-sm text-amber-300">No work progress yet: link the PO to Master Schedule S.No (double-click “Work progress from”) to draw the work curve.</p>}
+        </div>
+        <div className="grid grid-cols-2 content-start gap-2 lg:grid-cols-1">
+          {fig('Planned work', c.plannedToday, 'text-cyan-300', 'as on today')}
+          {fig('Work progress', c.workToday, 'text-sky-300', 'as on today')}
+          {fig('Invoiced', c.invoicedToday, 'text-amber-300')}
+          {fig('Paid', c.paidToday, 'text-emerald-300')}
+          {c.gap != null && (
+            <div className={clsx('col-span-2 rounded-lg border px-3 py-2 text-sm font-semibold lg:col-span-1', c.gap >= 0 ? 'border-solar-amber/40 bg-solar-amber/10 text-solar-gold' : 'border-rose-500/40 bg-rose-500/10 text-rose-300')}>
+              {c.gap >= 0 ? `Work is ${c.gap.toFixed(1)} points ahead of payment` : `Payment is ${(-c.gap).toFixed(1)} points ahead of work`}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

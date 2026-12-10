@@ -22,7 +22,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
     ws.getCell(1, 1).value = `${project.name} — ${title}`;
     ws.getCell(1, 1).font = { bold: true, size: 13 };
     ws.mergeCells(2, 1, 2, cols);
-    ws.getCell(2, 1).value = `As on ${dmy(today)} · Progress % from the Master Schedule · Amounts in ₹ · Pending payment = value share − work done value`;
+    ws.getCell(2, 1).value = `As on ${dmy(today)} · Work progress % from the Master Schedule · Amounts in ₹ · Pending payment = value share − work done value`;
     ws.getCell(2, 1).font = { italic: true, size: 9, color: { argb: 'FF555555' } };
   };
   const style = (row: import('exceljs').Row, bold = false, fill?: string) => {
@@ -40,9 +40,9 @@ export async function exportContracts(project: Project, acts: Activity[], packag
     const vendors = poByVendor(poLines, poLinks, acts);
     const pt = poTotals(vendors);
     const ps = wb.addWorksheet('PO summary', { views: [{ state: 'frozen', ySplit: 4 }] });
-    const pCols = ['#', 'Contractor', 'POs', 'PO value', 'Progress %', 'Work done value', 'Invoiced', 'Paid (basic)', 'Paid %', 'Payable as per progress', 'Not yet paid (invoice basic)'];
+    const pCols = ['#', 'Contractor', 'POs', 'PO value', 'Work progress %', 'Work done value', 'Invoiced', 'Paid (basic)', 'Paid %', 'Payable as per work progress', 'Not yet paid (invoice basic)'];
     head(ps, `Purchase orders by contractor — Project ID ${project.projectCode ?? ''}`, pCols.length);
-    ps.getCell(2, 1).value = `As on ${dmy(today)} · Work done value = PO value × progress % (Master Schedule) · Payable as per progress = work done value − paid (invoice basic)`;
+    ps.getCell(2, 1).value = `As on ${dmy(today)} · Work done value = PO value × work progress % (Master Schedule) · Payable as per work progress = work done value − paid (invoice basic)`;
     ps.addRow([]);
     style(ps.addRow(pCols), true, 'FFDCE6F1');
     vendors.forEach((v, i) => style(ps.addRow([i + 1, v.vendor, v.pos.length, v.poValue, v.progress, v.workDone, v.invoiced, v.paidBasic, v.paidPct, v.payable, v.notPaidValue])));
@@ -52,7 +52,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
     ps.columns.forEach((c, i) => (c.width = [5, 36, 7, 16, 11, 16, 16, 16, 9, 18, 18][i]));
 
     const pw = wb.addWorksheet('PO by contractor');
-    const cols = ['PO No', 'PO date', 'Scope of work', 'Progress from (S.No)', 'Progress %', 'PO value', 'Work done value', 'Invoice no', 'Invoice date', 'Invoice basic value', 'Payment value', 'Payment date', 'Status'];
+    const cols = ['PO No', 'PO date', 'Scope of work', 'Work progress from (S.No)', 'Work progress %', 'PO value', 'Work done value', 'Invoice no', 'Invoice date', 'Invoice basic value', 'Payment value', 'Payment date', 'Status'];
     head(pw, 'Purchase orders, invoices and payments — one table per contractor', cols.length);
     pw.getCell(2, 1).value = ps.getCell(2, 1).value;
     vendors.forEach((v, i) => {
@@ -71,7 +71,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
         if (p.lines.length > 1) for (const c of [1, 2, 3, 4, 5, 6, 7]) pw.mergeCells(first, c, pw.rowCount, c); // PO details shown once
       }
       style(pw.addRow(['Total', '', '', '', v.progress, v.poValue, v.workDone, '', '', v.invoiced, v.paid, '', v.notPaidInvoices ? `${v.notPaidInvoices} not yet paid` : 'All paid']), true, 'FFF2F2F2');
-      const s2 = pw.addRow(['', '', '', '', '', '', '', '', 'Paid (basic)', v.paidBasic, 'Payable as per progress', v.payable]);
+      const s2 = pw.addRow(['', '', '', '', '', '', '', '', 'Paid (basic)', v.paidBasic, 'Payable as per work progress', v.payable]);
       style(s2, true);
     });
     pw.getColumn(5).numFmt = PCT;
@@ -83,7 +83,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
   // ── Summary ──
   if (packages.length) {
   const s = wb.addWorksheet('Summary', { views: [{ state: 'frozen', ySplit: 4 }] });
-  const sCols = ['#', 'Package / scope', 'Contractor', 'Progress %', 'Contract value', 'Work done value', 'Work done %', 'Pending payment', 'Paid to date', 'Paid %', 'Last payment'];
+  const sCols = ['#', 'Package / scope', 'Contractor', 'Work progress %', 'Contract value', 'Work done value', 'Work done %', 'Pending payment', 'Paid to date', 'Paid %', 'Last payment'];
   head(s, 'Contractor & Payments summary', sCols.length);
   s.addRow([]);
   style(s.addRow(sCols), true, 'FFDCE6F1');
@@ -96,7 +96,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
   // ── One sheet per package ──
   rows.forEach((r, i) => {
     const ws = wb.addWorksheet(`${i + 1} ${r.pkg.name}`.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
-    const cols = ['S.No', 'Activity', 'Contractor', 'Progress %', 'Value share', 'Work done value', 'Pending payment'];
+    const cols = ['S.No', 'Activity', 'Contractor', 'Work progress %', 'Value share', 'Work done value', 'Pending payment'];
     head(ws, r.pkg.name, cols.length);
     ws.addRow([]);
     style(ws.addRow(cols), true, 'FFDCE6F1');
