@@ -13,7 +13,7 @@ export const POST = handler(async (_req: Request, ctx: Ctx) => {
   const store = getStore();
   const project = await store.getProject(id);
   if (!project) throw new HttpError(404, 'Project not found');
-  const how = bypassesProjectLock(u) ? 'Management access (no project password needed)' : (await getLocks())[id] ? 'Project password' : 'No project password set';
+  const how = bypassesProjectLock(u) ? 'Direct access (no project password needed)' : (await getLocks())[id] ? 'Project password' : 'No project password set';
   await store.addAudit([audit(u, { action: 'PROJECT_OPENED', projectId: id, projectName: project.name, fieldName: 'opened', newValue: how })]);
   return ok({ ok: true });
 });

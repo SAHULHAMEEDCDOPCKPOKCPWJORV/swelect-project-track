@@ -146,7 +146,7 @@ check('API responses carry request id + rate-limit headers + no-store', !!h.head
 const ready = await fetch(BASE + '/api/health?ready=1');
 check('readiness check (database reachable) -> 200', ready.status === 200);
 
-// ── The three accounts: admin@ (view-only) opens locked projects directly; plan@ / user@ need the password ──
+// ── The three accounts: admin@ (view-only) and plan@ (full edit) open locked projects directly; user@ needs the password ──
 {
   const code = `T${RUN}`.toUpperCase().slice(0, 12);
   const created = await admin.call('POST', '/api/projects', { name: `Locked ${RUN}`, projectCode: code.toLowerCase(), capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'lock-pw' });
@@ -167,10 +167,21 @@ check('readiness check (database reachable) -> 200', ready.status === 200);
   check('project unchanged after admin@ (view-only) tries', (await admin.call('GET', '/api/projects')).data.projects.some((p) => p.id === L && p.name === `Locked ${RUN}`));
   const list = await mg.call('GET', '/api/projects');
   check('admin@ (view-only) sees every project as open', (list.data.projects ?? []).filter((p) => p.locked).every((p) => p.unlocked === true));
-  for (const email of ['plan@swelectes.com', 'user@swelectes.com']) {
+  // plan@: opens every password-protected project directly (no password) and keeps full editing
+  {
+    const pl = new Client();
+    check('plan@swelectes.com signs in', (await pl.login('plan@swelectes.com')).status === 200);
+    const pg = await pl.call('GET', `/api/projects/${L}`);
+    check('plan@ opens a password-protected project without its password', pg.status === 200 && pg.data.project?.unlocked === true && Array.isArray(pg.data.activities));
+    check('plan@ sees every project as open', ((await pl.call('GET', '/api/projects')).data.projects ?? []).filter((p) => p.locked).every((p) => p.unlocked === true));
+    check('plan@ can still edit activities without the password', (await pl.call('PUT', `/api/projects/${L}/activities`, { action: 'edit', activities: [{ activityId: pg.data.activities[0].activityId, remarks: `plan ${RUN}` }] })).status === 200);
+    check('plan@ can still edit project details', (await pl.call('PATCH', `/api/projects/${L}`, { description: `plan ${RUN}` })).status === 200);
+    check('plan@ is not view-only', (await pl.call('GET', '/api/auth/me')).data.user?.canEdit === true);
+  }
+  {
     const c = new Client();
-    check(`${email} signs in`, (await c.login(email)).status === 200);
-    check(`${email} must enter the project password (423)`, (await c.call('GET', `/api/projects/${L}`)).status === 423);
+    check('user@swelectes.com signs in', (await c.login('user@swelectes.com')).status === 200);
+    check('user@swelectes.com must enter the project password (423)', (await c.call('GET', `/api/projects/${L}`)).status === 423);
   }
   // user@: actual dates, actual duration and progress only; no admin pages, no project set-up
   const us = new Client();

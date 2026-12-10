@@ -137,8 +137,9 @@ export const isAdmin = (u: { role: string } | null | undefined) => u?.role === '
  * The only three accounts that can sign in:
  *  - admin@swelectes.com: view-only; its email and password are fixed, it opens every project
  *    directly (no project password).
- *  - plan@swelectes.com and user@swelectes.com: can change everything (and their own password), but must
- *    enter a project's password to open it.
+ *  - plan@swelectes.com: can change everything (and its own password) and also opens every project
+ *    directly (no project password).
+ *  - user@swelectes.com: actuals only, and must enter a project's password to open it.
  */
 export const VIEW_ONLY_EMAIL = 'admin@swelectes.com';
 export const MANAGEMENT_EMAIL = VIEW_ONLY_EMAIL;
@@ -164,8 +165,9 @@ export const ACTUALS_ONLY_EMAILS = ['user@swelectes.com'];
 export const isActualsOnly = (u: { email?: string } | null | undefined) => !!u?.email && ACTUALS_ONLY_EMAILS.includes(u.email.trim().toLowerCase());
 /** The only activity fields an actual-only account may change. */
 export const ACTUAL_FIELDS = ['actualStartDate', 'actualEndDate', 'actualDuration', 'progressPercent', 'status', 'incharge', 'delayReason'] as const;
-/** Opens password-protected projects without the project password. */
-export const bypassesProjectLock = (u: { email: string } | null | undefined) => !!u && u.email.trim().toLowerCase() === MANAGEMENT_EMAIL;
+/** Open password-protected projects directly, without the project password (what they may change is unchanged). */
+export const LOCK_BYPASS_EMAILS = [MANAGEMENT_EMAIL, 'plan@swelectes.com'];
+export const bypassesProjectLock = (u: { email: string } | null | undefined) => !!u && LOCK_BYPASS_EMAILS.includes(u.email.trim().toLowerCase());
 export const CREDIT = 'This website is completely developed by Mr. SAHUL HAMEED M';
 export const isCredit = (msg: string | null | undefined) => !!msg && msg.includes('SAHUL HAMEED M');
 export const isOwner = (u: { email: string } | null | undefined) => !!u && OWNER_EMAILS.includes(u.email.toLowerCase());

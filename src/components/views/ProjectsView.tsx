@@ -26,7 +26,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   const [pwFor, setPwFor] = useState<Project | null>(null);
   const [unlockFor, setUnlockFor] = useState<Project | null>(null);
   // The password is asked every time a project is opened (unless it is the one already open right now).
-  const direct = bypassesProjectLock(user); // admin@ (view only) opens every project without its password
+  const direct = bypassesProjectLock(user); // admin@ (view only) and plan@ (full edit) open every project without its password
   const viewOnly = isViewOnly(user); // admin@: Dashboard and Master Schedule buttons on every project
   const canSetup = user.canEdit && !isActualsOnly(user); // user@ never edits a project or its password
   const canCreate = canSetup;
