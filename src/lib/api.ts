@@ -1,5 +1,6 @@
 'use client';
 import type { Activity, AppUser, AuditLog, Holiday, Project, SessionUser } from './types';
+import type { BackupDashboard, BackupJob, BackupSchedule, BackupScope, FullBackupMeta, RestoreMode, RestorePreview } from './fullBackupTypes';
 import type { Level, ModuleKey } from './access';
 import type { Digest, NewsItem, FetchReport } from '@/server/news';
 import type { ReputationReport, Review } from '@/server/reputation';
@@ -137,6 +138,15 @@ export const api = {
   backupNow: () => req<{ backup: BackupMeta }>('/api/backups', { method: 'POST' }),
   importBackup: (data: unknown) => req<{ backup: BackupMeta }>('/api/backups/import', { method: 'POST', json: data }),
   restoreProject: (backupId: string, projectId: string) => req<{ restored: { projectId: string; name: string; activities: number }; safety: BackupMeta }>(`/api/backups/${encodeURIComponent(backupId)}/restore`, { method: 'POST', json: { projectId, confirm: true } }),
+  // Complete application backup & restore
+  fullBackups: () => req<BackupDashboard>('/api/backups/full'),
+  fullBackupJob: () => req<{ job: BackupJob | null }>('/api/backups/full?job=1'),
+  createFullBackup: (o: { scope: BackupScope; projectId?: string; from?: string; to?: string }) => req<{ backup: FullBackupMeta }>('/api/backups/full', { method: 'POST', json: { action: 'create', ...o } }),
+  saveBackupSchedule: (s: Partial<BackupSchedule>) => req<{ schedule: BackupSchedule }>('/api/backups/full', { method: 'POST', json: { action: 'schedule', ...s } }),
+  uploadFullBackup: (f: Blob) => req<{ backup: FullBackupMeta }>('/api/backups/full/upload', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } }),
+  restorePreview: (o: { id: string; mode: RestoreMode; projectId?: string; tables?: string[] }) => req<{ preview: RestorePreview }>('/api/backups/full/restore', { method: 'POST', json: { action: 'preview', ...o } }),
+  restoreApply: (o: { id: string; mode: RestoreMode; projectId?: string; tables?: string[]; confirm: string }) =>
+    req<{ result: { safety: FullBackupMeta; tables: { table: string; mode: string; deleted: number; written: number }[]; documents: { uploaded: number; skipped: number } } }>('/api/backups/full/restore', { method: 'POST', json: { action: 'apply', ...o } }),
   holidays: () => req<{ holidays: Holiday[] }>('/api/holidays'),
   addHoliday: (h: Holiday) => req('/api/holidays', { method: 'POST', json: h }),
   deleteHoliday: (date: string) => req(`/api/holidays?date=${date}`, { method: 'DELETE' }),

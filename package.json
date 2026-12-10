@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "test:e2e": "node tests/e2e/run.mjs",
+    "test:staging": "tsx tests/staging/fullBackup.staging.mts",
     "test": "npm run test:unit && npm run test:e2e"
   },
   "dependencies": {

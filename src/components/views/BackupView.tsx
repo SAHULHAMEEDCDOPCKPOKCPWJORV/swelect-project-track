@@ -1,5 +1,6 @@
 'use client';
-// Backup & Restore: automatic nightly backups (newest 30 kept), Backup now, download, upload and restore a project.
+// Backup & Restore Management: complete application backups (BackupManagement) plus the quick project backups
+// (automatic nightly, newest 30 kept; Backup now, download, upload and restore a project), unchanged.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { ArchiveRestore, CloudDownload, DatabaseBackup, Download, FileUp, History, Loader2, RotateCcw, ShieldCheck } from 'lucide-react';
@@ -7,6 +8,7 @@ import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Modal } from '../ui';
 import { api, type BackupMeta } from '@/lib/api';
+import BackupManagement from './BackupManagement';
 
 const KIND: Record<BackupMeta['kind'], { label: string; cls: string }> = {
   auto: { label: 'Automatic', cls: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
@@ -57,12 +59,20 @@ export default function BackupView() {
   const lastAuto = rows?.find((r) => r.kind === 'auto');
   return (
     <div className="space-y-5">
-      <PageHeader title="Backup & Restore" subtitle="Copies of all project data, kept inside the app" right={
+      <PageHeader title="Backup & Restore Management" subtitle="Complete application backups with verification, encrypted downloads and restore" />
+      <BackupManagement />
+
+      <div className="flex flex-wrap items-end justify-between gap-3 border-t border-dark-700 pt-5">
+        <div>
+          <h2 className="text-base font-bold text-white">Quick project backups</h2>
+          <p className="text-xs text-slate-400">Small daily copies of every project (details, activities, manpower) to put one project back quickly.</p>
+        </div>
         <div className="flex flex-wrap gap-2">
           <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f); }} />
-          <Button variant="outline" disabled={!!busy} onClick={() => file.current?.click()}>{busy === 'upload' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Upload backup file</Button>
-          <Button disabled={!!busy} onClick={backupNow}>{busy === 'now' ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseBackup className="h-4 w-4" />}Backup now</Button>
-        </div>} />
+          <Button variant="outline" disabled={!!busy} onClick={() => file.current?.click()}>{busy === 'upload' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}Upload project backup (.json)</Button>
+          <Button disabled={!!busy} onClick={backupNow}>{busy === 'now' ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseBackup className="h-4 w-4" />}Backup projects now</Button>
+        </div>
+      </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         {[
@@ -77,7 +87,7 @@ export default function BackupView() {
         ))}
       </div>
 
-      <Card title="Backups" subtitle="Each backup has every project (details, activities, manpower) and the holiday calendars. Passwords are never included." bodyClass="p-0">
+      <Card title="Project backups" subtitle="Each backup has every project (details, activities, manpower) and the holiday calendars. Passwords are never included." bodyClass="p-0">
         {!rows ? <div className="flex items-center justify-center gap-2 p-10 text-slate-400"><Loader2 className="h-5 w-5 animate-spin" />Loading backups…</div>
           : !rows.length ? <div className="p-10 text-center text-slate-400">No backups yet. Press <b className="text-white">Backup now</b> to make the first one.</div> : (
           <div className="overflow-x-auto">

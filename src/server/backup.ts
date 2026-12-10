@@ -72,7 +72,8 @@ async function save(data: BackupData, kind: BackupKind, by: string): Promise<Bac
 
 /** Keep the newest KEEP backups. */
 async function prune() {
-  const all = await select(TABLE, { columns: 'id,created_at', order: ['created_at', 'desc'], limit: 500 });
+  // only the project backups; complete backups ("full-…") have their own retention (fullBackup.ts)
+  const all = (await select(TABLE, { columns: 'id,created_at,kind', order: ['created_at', 'desc'], limit: 1000 })).filter((r) => !String(r.kind).startsWith('full-'));
   for (const r of all.slice(KEEP)) await remove(TABLE, { id: r.id });
 }
 
@@ -81,13 +82,13 @@ export async function makeBackup(kind: BackupKind, by: string): Promise<BackupMe
 }
 
 export async function listBackups(): Promise<BackupMeta[]> {
-  const rows = await select(TABLE, { columns: 'id,created_at,kind,created_by,size_bytes,summary', order: ['created_at', 'desc'], limit: 100 });
-  return rows.map(metaOf);
+  const rows = await select(TABLE, { columns: 'id,created_at,kind,created_by,size_bytes,summary', order: ['created_at', 'desc'], limit: 300 });
+  return rows.filter((r) => !String(r.kind).startsWith('full-')).slice(0, 100).map(metaOf);
 }
 
 export async function getBackup(id: string): Promise<{ meta: BackupMeta; data: BackupData }> {
   const [r] = await select(TABLE, { eq: { id }, limit: 1 });
-  if (!r) throw new HttpError(404, 'Backup not found');
+  if (!r || String(r.kind).startsWith('full-')) throw new HttpError(404, 'Backup not found');
   return { meta: metaOf(r), data: r.data as BackupData };
 }
 

@@ -2,6 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { runDaily } from '@/server/automation';
 import { makeBackup } from '@/server/backup';
+import { runScheduledBackups } from '@/server/fullBackup';
+import { backupDb } from '@/server/backupDb';
+import { getStore } from '@/server/store';
+import { audit } from '@/server/auth';
 import { getSetting } from '@/server/db';
 
 export const maxDuration = 300;
@@ -27,6 +31,12 @@ export async function GET(req: Request) {
   // Nightly backup of all project data first, so it is made even if the rest of the job fails.
   let backup: string;
   try { backup = (await makeBackup('auto', 'Automatic (daily)')).id; } catch (e) { backup = `failed: ${(e as Error).message}`; }
+  // Complete application backup on the configured schedule (daily / weekly / monthly), verified and encrypted.
+  let complete = 'not available';
+  if (backupDb()) {
+    try { complete = await runScheduledBackups(); } catch (e) { complete = `failed: ${(e as Error).message}`; }
+    await getStore().addAudit([{ ...audit(null, { action: /failed|skipped/i.test(complete) ? 'BACKUP_FULL_FAILED' : 'BACKUP_FULL_CREATED', projectId: 'GLOBAL', newValue: `Scheduled: ${complete}`.slice(0, 500) }), userEmail: 'Automatic (schedule)' }]).catch(() => undefined);
+  }
   const summary = await runDaily({ sendEmails: true });
-  return NextResponse.json({ ok: true, at: summary.at, seconds: summary.seconds, backup }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ ok: true, at: summary.at, seconds: summary.seconds, backup, complete }, { headers: { 'Cache-Control': 'no-store' } });
 }
