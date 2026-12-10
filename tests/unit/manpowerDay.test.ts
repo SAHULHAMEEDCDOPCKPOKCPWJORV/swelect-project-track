@@ -24,8 +24,10 @@ test('split by planned manpower when every running activity has one', () => {
   assert.deepEqual([...splitTotal(30, [{ activityId: 'A', plannedManpower: 10 }, { activityId: 'B', plannedManpower: null }]).values()], [15, 15]);
 });
 
-test('daily totals from entries made per activity', () => {
+test('day count = the number in that date cells (highest when they differ)', () => {
   const r = (activityId: string, date: string, actual: number | null): MPDaily => ({ activityId, date, planned: null, actual, siteIncharge: null, remarks: null, offDayWork: false });
   const t = dailyTotals([r('A', '2026-12-01', 5), r('B', '2026-12-01', 7), r('A', '2026-12-02', null), r('X', '2026-12-02', 3)], new Set(['A', 'B']));
-  assert.deepEqual(t.map((d) => [d.date, d.total]), [['2026-12-01', 12]]);
+  assert.deepEqual(t.map((d) => [d.date, d.count, d.same]), [['2026-12-01', 7, false]]);
+  const same = dailyTotals([r('A', '2026-12-03', 10), r('B', '2026-12-03', 10)]);
+  assert.deepEqual(same.map((d) => [d.count, d.same]), [[10, true]]);
 });

@@ -198,10 +198,10 @@ check('manpower changes are in the activity history with the user', au.data.logs
   const d = today;
   const dt = await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: 9, offDayWork: true });
   const run = (dt.data.saved ?? []).filter((x) => x.date === d && x.actual != null);
-  check('day total saved and shared over running activities', dt.status === 200 && run.length >= 2 && run.reduce((s, x) => s + x.actual, 0) === 9, JSON.stringify(dt.data).slice(0, 300));
-  check('activity A and B both got a share', run.some((x) => x.activityId === A) && run.some((x) => x.activityId === B));
+  check('day count saved on every running activity', dt.status === 200 && run.length >= 2 && run.every((x) => x.actual === 9), JSON.stringify(dt.data).slice(0, 300));
+  check('activity A and B both show the count', run.some((x) => x.activityId === A) && run.some((x) => x.activityId === B));
   const g = await site.call('GET', `/api/projects/${P}/manpower`);
-  check('saved day total reads back as the sum', g.data.daily.filter((x) => x.date === d && x.actual != null).reduce((s, x) => s + x.actual, 0) === 9);
+  check('saved day count reads back on each activity', g.data.daily.filter((x) => x.date === d && x.actual != null).every((x) => x.actual === 9));
   check('future date refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: add(today, 3), total: 5 })).status === 400);
   check('day with no running activity refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: add(today, -30), total: 5 })).status === 400);
   check('bad number refused', (await site.call('POST', `/api/projects/${P}/manpower`, { action: 'dayTotal', date: d, total: 2.5 })).status === 400);

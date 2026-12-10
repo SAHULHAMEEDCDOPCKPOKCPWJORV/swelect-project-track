@@ -4,7 +4,7 @@ import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { manpowerStore } from '@/server/manpowerStore';
-import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, runningOn, scheduleSections, splitTotal, type MPDaily } from '@/lib/manpower';
+import { activityRange, approvedHolidayMap, cleanCount, dayKind, dmy, manpowerActivities, runningOn, scheduleSections, type MPDaily } from '@/lib/manpower';
 import { getManpowerSections } from '@/server/manpowerSections';
 import { isValidIso, todayIso } from '@/lib/calendar';
 import { canEditModule } from '@/lib/access';
@@ -99,8 +99,8 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
 
 /**
  * POST { action: 'dayTotal', date, total, offDayWork? }
- * One manpower count for the whole site on a day: split over the manpower activities running that day
- * (by their planned manpower when all have one, else equally). Activities not running that day get no count.
+ * One manpower count for a day: put on every manpower activity running that day (inside its actual dates),
+ * so each of their cells for that date shows the same number. Activities not running that day get no count.
  */
 export const POST = handler(async (req: Request, ctx: Ctx) => {
   const u = await requireUser({ edit: true, module: 'manpower' });
@@ -119,17 +119,16 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   if (total === 'invalid') throw new HttpError(400, 'Manpower must be a whole number from 0 to 10000');
 
   const mp = manpowerStore();
-  const [acts, existing, holidays, sections, settings] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listHolidays(), getManpowerSections(id), mp.listSettings(id)]);
+  const [acts, existing, holidays, sections] = await Promise.all([store.listActivities(id), mp.listDaily(id), mp.listHolidays(), getManpowerSections(id)]);
   const civil = manpowerActivities(acts, sections);
   const k = dayKind(date, approvedHolidayMap(holidays));
   if (k.kind !== 'work' && total != null && !b.offDayWork) throw new HttpError(400, `${dmy(date)} is a holiday (${k.holidayName}). Tick "work on this holiday" to enter manpower.`);
   const running = runningOn(civil, date, today);
   if (total != null && !running.length) throw new HttpError(400, `No activity is running on ${dmy(date)}: give the activities their Actual Start Date in the Master Schedule first.`);
-  const plan = new Map(settings.map((x) => [x.activityId, x.plannedManpower ?? null]));
-  const shares = total == null ? new Map<string, number>() : splitTotal(total, running.map((a) => ({ activityId: a.activityId, plannedManpower: plan.get(a.activityId) })));
+  const shares = new Map<string, number>(total == null ? [] : running.map((a) => [a.activityId, total]));
 
   const have = new Map(existing.filter((r) => r.date === date).map((r) => [r.activityId, r]));
-  const oldTotal = [...have.values()].reduce((s, r) => s + (r.actual ?? 0), 0);
+  const oldCount = Math.max(0, ...[...have.values()].map((r) => r.actual ?? 0));
   const rows: MPDaily[] = [];
   for (const a of civil) {
     const prev = have.get(a.activityId);
@@ -144,6 +143,6 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   }
   if (rows.length) await mp.upsertDaily(id, rows);
   const split = running.filter((a) => shares.has(a.activityId)).map((a) => `S.No ${a.sNo}: ${shares.get(a.activityId)}`).join(', ');
-  await store.addAudit([audit(u, { action: 'MANPOWER_DAY_TOTAL', projectId: id, projectName: project.name, fieldName: `manpower ${dmy(date)}`, oldValue: have.size ? String(oldTotal) : null, newValue: total == null ? null : `${total}${split ? ` (${split})` : ''}` })]);
+  await store.addAudit([audit(u, { action: 'MANPOWER_DAY_TOTAL', projectId: id, projectName: project.name, fieldName: `manpower ${dmy(date)}`, oldValue: have.size ? String(oldCount) : null, newValue: total == null ? null : `${total} on each running activity${split ? ` (${split})` : ''}` })]);
   return ok({ saved: rows, date, total, split: Object.fromEntries(shares) });
 });
