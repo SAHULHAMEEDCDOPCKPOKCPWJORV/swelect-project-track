@@ -14,7 +14,7 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 500));
 }
 // Run every end-to-end test file in turn; stop at the first failure.
-const files = ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs'];
+const files = ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs', 'tests/e2e/contracts.e2e.mjs'];
 let failed = 0;
 for (const f of files) {
   console.log(`\n▶ ${f}`);

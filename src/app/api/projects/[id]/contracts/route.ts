@@ -1,0 +1,138 @@
+// Contractor & Payments for one project.
+//   GET  -> { packages, payments, canEdit }
+//   POST { action: 'savePackage', package: {...} }      add or change a contractor package
+//        { action: 'deletePackage', id }                 remove a package and its payments
+//        { action: 'addPayment', packageId, paidOn, ref, amount, note }
+//        { action: 'deletePayment', id }
+// Physical progress is not stored here: it is read live from the Master Schedule.
+import { audit, body, handler, ok, requireUser } from '@/server/auth';
+import { assertProjectAccess } from '@/server/projectLock';
+import { getStore, HttpError } from '@/server/store';
+import { canEditModule } from '@/lib/access';
+import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
+import { addPayment, deletePackage, deletePayment, getPackage, getPayment, listPackages, listPayments, newPackageId, savePackage } from '@/server/contracts';
+import type { Activity, SessionUser } from '@/lib/types';
+
+type Ctx = { params: Promise<{ id: string }> };
+const norm = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
+const isDate = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+const text = (v: unknown, max: number, field: string) => {
+  if (v == null) return '';
+  if (typeof v !== 'string') throw new HttpError(400, `${field} must be text`);
+  if (v.length > max) throw new HttpError(400, `${field} is too long (max ${max} characters)`);
+  return v.trim();
+};
+
+async function load(projectId: string) {
+  const [packages, payments] = await Promise.all([listPackages(projectId), listPayments(projectId)]);
+  return { packages, payments };
+}
+
+async function project(u: SessionUser, id: string) {
+  await assertProjectAccess(u, id);
+  const p = await getStore().getProject(id);
+  if (!p) throw new HttpError(404, 'Project not found');
+  return p;
+}
+
+export const GET = handler(async (_req: Request, ctx: Ctx) => {
+  const u = await requireUser({ module: 'contracts' });
+  const { id } = await ctx.params;
+  await project(u, id);
+  return ok({ ...(await load(id)), canEdit: canEditModule(u, 'contracts') });
+});
+
+export const POST = handler(async (req: Request, ctx: Ctx) => {
+  const u = await requireUser({ edit: true, module: 'contracts' });
+  const { id } = await ctx.params;
+  const p = await project(u, id);
+  const store = getStore();
+  const b = await body<Record<string, unknown>>(req);
+  const log = (e: { action: string; fieldName?: string; oldValue?: string | null; newValue?: string | null; activityName?: string | null }) =>
+    store.addAudit([audit(u, { projectId: id, projectName: p.name, section: 'Contractor & Payments', ...e })]);
+
+  if (b.action === 'savePackage') {
+    const x = (b.package ?? {}) as Record<string, unknown>;
+    const acts: Activity[] = await store.listActivities(id);
+    const before = typeof x.id === 'string' && x.id ? await getPackage(x.id) : null;
+    if (x.id && (!before || before.projectId !== id)) throw new HttpError(404, 'Package not found');
+    const name = text(x.name, 120, 'Package name');
+    if (!name) throw new HttpError(400, 'Give the package a name');
+    // activities: by S.No (as shown in the Master Schedule) or by activity ID
+    let activityIds: string[] = [];
+    if (Array.isArray(x.sNos)) {
+      const bySno = new Map(acts.map((a) => [Number(a.sNo), a.activityId]));
+      const missing = (x.sNos as unknown[]).map(Number).filter((n) => !bySno.has(n));
+      if (missing.length) throw new HttpError(400, `No activity with S.No ${snoListText(missing)} in this project`);
+      activityIds = (x.sNos as unknown[]).map((n) => bySno.get(Number(n))!);
+    } else if (Array.isArray(x.activityIds)) {
+      const known = new Set(acts.map((a) => a.activityId));
+      activityIds = (x.activityIds as unknown[]).map(String);
+      const missing = activityIds.filter((a) => !known.has(a));
+      if (missing.length) throw new HttpError(400, `Not an activity of this project: ${missing.join(', ')}`);
+    }
+    activityIds = [...new Set(activityIds)];
+    const ownSections = [...new Set(acts.map((a) => a.section))];
+    const sections = Array.isArray(x.sections) ? (x.sections as unknown[]).map(String).map((s) => ownSections.find((o) => norm(o) === norm(s)) ?? s) : [];
+    const badSec = sections.filter((s) => !ownSections.includes(s));
+    if (badSec.length) throw new HttpError(400, `Not a section of this project: ${badSec.join(', ')}`);
+    if (!activityIds.length && !sections.length) throw new HttpError(400, 'Choose the activities (S.No) or a whole section for this package');
+    const cv = x.contractValue == null || x.contractValue === '' ? null : Number(x.contractValue);
+    if (cv != null && (!Number.isFinite(cv) || cv < 0 || cv > 1e12)) throw new HttpError(400, 'Contract value must be a positive amount in ₹');
+    const ret = x.retentionPct == null || x.retentionPct === '' ? 0 : Number(x.retentionPct);
+    if (!Number.isFinite(ret) || ret < 0 || ret > 50) throw new HttpError(400, 'Retention must be between 0 and 50 %');
+    const weights: Record<string, number> = {};
+    for (const [k, v] of Object.entries((x.weights ?? {}) as Record<string, unknown>)) {
+      const n = Number(v);
+      if (v == null || v === '') continue;
+      if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new HttpError(400, `Weight for ${k} must be a positive number`);
+      weights[k] = n;
+    }
+    const pkg: ContractPackage = {
+      id: before?.id ?? newPackageId(), projectId: id, sort: Number.isFinite(Number(x.sort)) ? Number(x.sort) : before?.sort ?? 999,
+      name, contractor: text(x.contractor, 120, 'Contractor'), activityIds, sections, contractValue: cv, retentionPct: ret, weights, note: text(x.note, 500, 'Note'),
+    };
+    // one activity is paid through one contractor only
+    const mine = new Set(packageActivities(pkg, acts).map((a) => a.activityId));
+    for (const other of (await listPackages(id)).filter((o) => o.id !== pkg.id)) {
+      const clash = packageActivities(other, acts).filter((a) => mine.has(a.activityId));
+      if (clash.length) throw new HttpError(409, `S.No ${snoListText(clash.map((a) => Number(a.sNo)))} already belong to "${other.name}"`);
+    }
+    await savePackage(pkg, u.email);
+    const desc = (q: ContractPackage | null) =>
+      q ? `${q.name} | ${q.contractor || 'contractor not entered'} | S.No ${snoListText(packageActivities(q, acts).map((a) => Number(a.sNo)))} | value ${rupees(q.contractValue)} | retention ${q.retentionPct}%` : null;
+    await log({ action: before ? 'CONTRACT_PACKAGE_CHANGED' : 'CONTRACT_PACKAGE_ADDED', activityName: pkg.name, fieldName: 'package', oldValue: desc(before), newValue: desc(pkg) });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'deletePackage') {
+    const before = typeof b.id === 'string' ? await getPackage(b.id) : null;
+    if (!before || before.projectId !== id) throw new HttpError(404, 'Package not found');
+    const paid = (await listPayments(id)).filter((x) => x.packageId === before.id);
+    await deletePackage(before.id);
+    await log({ action: 'CONTRACT_PACKAGE_DELETED', activityName: before.name, fieldName: 'package', oldValue: `${before.name} | ${before.contractor} | ${paid.length} payment(s), ${rupees(paid.reduce((s, x) => s + x.amount, 0))}`, newValue: null });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'addPayment') {
+    const pkg = typeof b.packageId === 'string' ? await getPackage(b.packageId) : null;
+    if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Package not found');
+    if (!isDate(b.paidOn)) throw new HttpError(400, 'Payment date must be a date');
+    const amount = Number(b.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
+    const pay = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.paidOn as string, ref: text(b.ref, 80, 'Bill / reference'), amount: Math.round(amount * 100) / 100, note: text(b.note, 300, 'Remarks') }, u.email);
+    await log({ action: 'CONTRACT_PAYMENT_ADDED', activityName: pkg.name, fieldName: 'payment', oldValue: null, newValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'deletePayment') {
+    const pay = typeof b.id === 'string' ? await getPayment(b.id) : null;
+    if (!pay || pay.projectId !== id) throw new HttpError(404, 'Payment not found');
+    const pkg = await getPackage(pay.packageId);
+    await deletePayment(pay.id);
+    await log({ action: 'CONTRACT_PAYMENT_DELETED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}`, newValue: null });
+    return ok(await load(id));
+  }
+
+  throw new HttpError(400, 'Unknown action');
+});

@@ -14,6 +14,7 @@ export const canSeeActivity = (u: { department: string; role: string }, a: Pick<
 export const MODULES = [
   { key: 'projects', label: 'Projects', hint: 'Project list, Master Schedule, Gantt, dashboard, delays, reports, holidays' },
   { key: 'manpower', label: 'Manpower Management', hint: 'Civil, Site Execution & Construction daily manpower: Site Execution and Planning teams only' },
+  { key: 'contracts', label: 'Contractor & Payments', hint: 'Contractor packages, contract values and payments (financial): Planning and Commercial teams only' },
   { key: 'news', label: 'Solar News', hint: 'Daily industry news digest' },
   { key: 'reputation', label: 'Reputation', hint: 'Mentions, reviews, reputation report' },
   { key: 'social', label: 'Social Media', hint: 'Own channels and competitor benchmark' },
@@ -39,6 +40,8 @@ export function defaultAccess(u: U): AccessMap {
     projects: project ? 'edit' : 'none',
     // Civil, Site Execution & Construction manpower: Site Execution and Planning only (admins always have it).
     manpower: u.department === 'SITE' || u.department === 'PLAN' ? 'edit' : 'none',
+    // Contract values and payments are financial: Planning and Commercial only (admins always have it).
+    contracts: u.department === 'PLAN' || u.department === 'COMM' ? 'edit' : 'none',
     news: 'view',
     reputation: mkt ? 'edit' : 'view',
     social: mkt ? 'edit' : 'view',

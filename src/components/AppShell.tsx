@@ -4,7 +4,7 @@ import { enableDragScroll } from '@/lib/dragScroll';
 import clsx from 'clsx';
 import {
   DatabaseBackup, Download, LayoutGrid, GanttChartSquare, FileSpreadsheet, AlertCircle, FolderOpen, CalendarDays, History, Users, LogOut, KeyRound, Menu, PanelLeftClose, PanelLeftOpen,
-  CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Loader2, Home, HardHat, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
+  CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Loader2, Home, HardHat, HandCoins, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
 } from 'lucide-react';
 import { api, ApiError, type LiveChange, type ProjectSummary } from '@/lib/api';
 import { useLiveUpdates } from '@/lib/live';
@@ -22,6 +22,7 @@ import GanttView from './views/GanttView';
 import ScheduleSheet from './views/ScheduleSheet';
 import DelaysView from './views/DelaysView';
 import ManpowerView from './views/ManpowerView';
+import ContractsView from './views/ContractsView';
 import ProjectsView, { ProjectSetupPage } from './views/ProjectsView';
 import CalendarView from './views/CalendarView';
 import AuditView from './views/AuditView';
@@ -37,7 +38,7 @@ import BackupView from './views/BackupView';
 import ThemeToggle from './ThemeToggle';
 import { INSTALL_OPEN_EVENT, useInstallAvailable } from './InstallApp';
 
-export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'manpower' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'access' | 'backup' | 'settings';
+export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'manpower' | 'contracts' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'access' | 'backup' | 'settings';
 
 export interface Model {
   cal: WorkCalendar;
@@ -96,6 +97,7 @@ const NAV: NavItem[] = [
   { view: 'gantt', label: 'Gantt Chart', icon: <GanttChartSquare className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'dashboard', label: 'Project Dashboard', icon: <LayoutGrid className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'manpower', label: 'Manpower Management', icon: <HardHat className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
+  { view: 'contracts', label: 'Contractor & Payments', icon: <HandCoins className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'delays', label: 'Delays & Hold Impact', icon: <AlertCircle className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'calendar', label: 'Holiday Calendar', icon: <CalendarDays className="h-[18px] w-[18px]" />, group: 'Planning & Scheduling' },
   { view: 'home', label: 'MarCom Home', icon: <Home className="h-[18px] w-[18px]" />, group: 'MarCom' },
@@ -117,10 +119,10 @@ const SECTION_STYLE: Record<string, { box: string; dot: string; text: string }> 
   'Planning & Scheduling': { box: 'border-emerald-500/30 bg-emerald-500/10', dot: 'bg-emerald-400', text: 'text-emerald-300' },
   MarCom: { box: 'border-sky-500/30 bg-sky-500/10', dot: 'bg-sky-400', text: 'text-sky-300' },
 };
-const PROJECT_VIEWS: View[] = ['projects', 'setup', 'schedule', 'gantt', 'dashboard', 'manpower', 'delays', 'calendar'];
+const PROJECT_VIEWS: View[] = ['projects', 'setup', 'schedule', 'gantt', 'dashboard', 'manpower', 'contracts', 'delays', 'calendar'];
 /** Which access-control area each page belongs to (null = Home / admin-only pages). */
 const moduleOf = (v: View): ModuleKey | null =>
-  v === 'manpower' ? 'manpower' : PROJECT_VIEWS.includes(v) ? 'projects' : v === 'news' || v === 'reputation' || v === 'social' || v === 'leads' || v === 'users' || v === 'audit' ? v : null;
+  v === 'manpower' ? 'manpower' : v === 'contracts' ? 'contracts' : PROJECT_VIEWS.includes(v) ? 'projects' : v === 'news' || v === 'reputation' || v === 'social' || v === 'leads' || v === 'users' || v === 'audit' ? v : null;
 const allowed = (u: SessionUser, v: View) => (v === 'backup' ? u.role === 'Admin' && u.canEdit : v === 'settings' || v === 'access' ? u.role === 'Admin' : v === 'home' || canView(u, moduleOf(v)!));
 
 const STATUS_PILL: Record<string, string> = { Planning: 'text-violet-300 border-violet-400/40 bg-violet-500/10', 'In Progress': 'text-blue-300 border-blue-400/40 bg-blue-500/10', 'On Hold': 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10', Completed: 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10' };
@@ -382,7 +384,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     body = {
       home: <HomeView />, news: <NewsView />, reputation: <ReputationView />, social: <SocialView />, leads: <LeadsView />, settings: <SettingsView />, access: <AccessView />, backup: <BackupView />,
       projects: <ProjectsView />, setup: <ProjectSetupPage />, schedule: <ScheduleSheet />, gantt: <GanttView />, dashboard: <Dashboard />,
-      manpower: <ManpowerView />, delays: <DelaysView />, calendar: <CalendarView />, users: <UsersView />, audit: <AuditView />,
+      manpower: <ManpowerView />, contracts: <ContractsView />, delays: <DelaysView />, calendar: <CalendarView />, users: <UsersView />, audit: <AuditView />,
     }[current.view];
 
   const badges: Partial<Record<View, string>> = { projects: 'Home', schedule: `${visible.length || 170} Act`, delays: 'Live Risk' };

@@ -7,6 +7,7 @@ import type { AccountView, PostView, SyncResult } from '@/server/social';
 import type { Lead, LeadInput, LeadPatch } from '@/server/leads';
 import type { Company, NewsSource, Recipients, SalesPerson, SecretName } from '@/server/config';
 import type { CompanyHoliday, MPActivitySetting, MPDaily, SiteIncharge } from './manpower';
+import type { ContractPackage, ContractPayment } from './contracts';
 
 export type { Digest, NewsItem, ReputationReport, Review, AccountView, PostView, Lead, LeadPatch, Company, NewsSource, Recipients, SalesPerson, SecretName };
 export interface LastFetch { at: string; added: number; sources: FetchReport[] }
@@ -37,6 +38,10 @@ export interface ProjectSummary {
 export interface LiveChange { id: string; projectId: string; projectName: string | null; activityId: string | null; action: string; by: string | null; email: string | null; at: string }
 
 export interface ManpowerEntry { activityId: string; date: string; planned?: number | null; actual?: number | null; siteIncharge?: string | null; remarks?: string | null; offDayWork?: boolean }
+export interface ContractsData { packages: ContractPackage[]; payments: ContractPayment[]; canEdit?: boolean }
+/** A package as sent for saving: activities by S.No (as in the Master Schedule) and/or whole sections. */
+export type PackageInput = Partial<Omit<ContractPackage, 'activityIds'>> & { sNos?: number[]; activityIds?: string[] };
+
 export interface ManpowerData {
   project: { id: string; name: string; location: string; capacityMw: number };
   activities: Activity[]; daily: MPDaily[]; settings: MPActivitySetting[]; incharges: SiteIncharge[]; holidays: CompanyHoliday[];
@@ -87,6 +92,11 @@ export const api = {
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil, Site Execution & Construction) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
+  contracts: (id: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`),
+  saveContractPackage: (id: string, pkg: PackageInput) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'savePackage', package: pkg } }),
+  deleteContractPackage: (id: string, packageId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePackage', id: packageId } }),
+  addContractPayment: (id: string, p: { packageId: string; paidOn: string; ref: string; amount: number; note: string }) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'addPayment', ...p } }),
+  deleteContractPayment: (id: string, paymentId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePayment', id: paymentId } }),
   projectOpened: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/opened`, { method: 'POST' }),
   setManpowerSections: (id: string, sections: string[]) => req<{ sections: string[] | null }>(`/api/projects/${encodeURIComponent(id)}/manpower/sections`, { method: 'PUT', json: { sections } }),
   saveManpower: (id: string, entries: ManpowerEntry[]) => req<{ saved: MPDaily[] }>(`/api/projects/${encodeURIComponent(id)}/manpower`, { method: 'PUT', json: { entries } }),

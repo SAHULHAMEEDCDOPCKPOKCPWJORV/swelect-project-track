@@ -14,12 +14,12 @@ const LEVELS: { v: Level; label: string; short: string; cls: string }[] = [
 ];
 
 const PRESETS: { name: string; access: AccessMap }[] = [
-  { name: 'Site Execution (manpower)', access: { manpower: 'edit', projects: 'edit', news: 'view', reputation: 'view', social: 'view', leads: 'none', users: 'view', audit: 'view' } },
-  { name: 'Project team', access: { manpower: 'none', projects: 'edit', news: 'view', reputation: 'view', social: 'view', leads: 'none', users: 'view', audit: 'view' } },
-  { name: 'Marketing', access: { manpower: 'none', projects: 'none', news: 'edit', reputation: 'edit', social: 'edit', leads: 'edit', users: 'view', audit: 'none' } },
-  { name: 'Sales', access: { manpower: 'none', projects: 'none', news: 'view', reputation: 'view', social: 'view', leads: 'edit', users: 'view', audit: 'none' } },
-  { name: 'Management (view everything)', access: { manpower: 'view', projects: 'view', news: 'view', reputation: 'view', social: 'view', leads: 'view', users: 'view', audit: 'view' } },
-  { name: 'No access', access: { manpower: 'none', projects: 'none', news: 'none', reputation: 'none', social: 'none', leads: 'none', users: 'none', audit: 'none' } },
+  { name: 'Site Execution (manpower)', access: { contracts: 'none', manpower: 'edit', projects: 'edit', news: 'view', reputation: 'view', social: 'view', leads: 'none', users: 'view', audit: 'view' } },
+  { name: 'Project team', access: { contracts: 'none', manpower: 'none', projects: 'edit', news: 'view', reputation: 'view', social: 'view', leads: 'none', users: 'view', audit: 'view' } },
+  { name: 'Marketing', access: { contracts: 'none', manpower: 'none', projects: 'none', news: 'edit', reputation: 'edit', social: 'edit', leads: 'edit', users: 'view', audit: 'none' } },
+  { name: 'Sales', access: { contracts: 'none', manpower: 'none', projects: 'none', news: 'view', reputation: 'view', social: 'view', leads: 'edit', users: 'view', audit: 'none' } },
+  { name: 'Management (view everything)', access: { contracts: 'view', manpower: 'view', projects: 'view', news: 'view', reputation: 'view', social: 'view', leads: 'view', users: 'view', audit: 'view' } },
+  { name: 'No access', access: { contracts: 'none', manpower: 'none', projects: 'none', news: 'none', reputation: 'none', social: 'none', leads: 'none', users: 'none', audit: 'none' } },
 ];
 
 const current = (u: AccessUser): AccessMap => ({ ...u.defaults, ...(u.override ?? {}) }) as AccessMap;
