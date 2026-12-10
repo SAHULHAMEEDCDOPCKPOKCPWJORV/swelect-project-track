@@ -712,7 +712,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, 
 type Totals = ReturnType<typeof dailyTotals>;
 function DaySummary({ date, dayTotal, withMp, rowsCount, totals, shown, byDate, today, name, all, setAll, setDate }: {
   date: string; dayTotal: number; withMp: number; rowsCount: number; totals: Totals; shown: Totals; byDate: Map<string, Totals[number]>; today: string;
-  name: Map<string, { sNo: number }>; all: boolean; setAll: (f: (x: boolean) => boolean) => void; setDate: (d: string) => void;
+  name: Map<string, { sNo: number; activityName: string }>; all: boolean; setAll: (f: (x: boolean) => boolean) => void; setDate: (d: string) => void;
 }) {
   const rows = { length: rowsCount };
   return (
@@ -736,21 +736,29 @@ function DaySummary({ date, dayTotal, withMp, rowsCount, totals, shown, byDate, 
               <table className="w-full border-collapse text-sm">
                 <thead><tr className="bg-dark-800 text-left text-xs uppercase tracking-wide text-slate-200">
                   <th className="border border-dark-600 px-3 py-2">Date</th><th className="border border-dark-600 px-3 py-2">Day</th>
-                  <th className="border border-dark-600 px-3 py-2 text-right">People on site</th><th className="border border-dark-600 px-3 py-2">Activities (S.No: people)</th>
+                  <th className="border border-dark-600 px-3 py-2 text-right">People on site</th><th className="border border-dark-600 px-3 py-2">Activities (people)</th>
                 </tr></thead>
                 <tbody>
                   {!byDate.has(today) && (
                     <tr className="cursor-pointer bg-amber-500/5 hover:bg-dark-800/60" onClick={() => setDate(today)}>
-                      <td className="border border-dark-700 px-3 py-2 font-mono">{dmy(today)}</td><td className="border border-dark-700 px-3 py-2">{weekdayOf(today)}</td>
+                      <td className="whitespace-nowrap border border-dark-700 px-3 py-2 font-mono">{dmy(today)}</td><td className="whitespace-nowrap border border-dark-700 px-3 py-2">{weekdayOf(today).slice(0, 3)}</td>
                       <td className="border border-dark-700 px-3 py-2 text-right italic text-amber-300">not entered</td><td className="border border-dark-700 px-3 py-2 text-slate-400">—</td>
                     </tr>
                   )}
                   {shown.map((t) => (
                     <tr key={t.date} onClick={() => setDate(t.date)} className={clsx('cursor-pointer hover:bg-dark-800/60', t.date === date && 'bg-brand-blue/10')}>
-                      <td className="border border-dark-700 px-3 py-2 font-mono">{dmy(t.date)}</td>
-                      <td className="border border-dark-700 px-3 py-2">{weekdayOf(t.date)}</td>
+                      <td className="whitespace-nowrap border border-dark-700 px-3 py-2 font-mono">{dmy(t.date)}</td>
+                      <td className="whitespace-nowrap border border-dark-700 px-3 py-2">{weekdayOf(t.date).slice(0, 3)}</td>
                       <td className="border border-dark-700 px-3 py-2 text-right font-mono text-base font-bold text-emerald-300">{t.total}</td>
-                      <td className="border border-dark-700 px-3 py-2 text-slate-300">{[...t.parts].sort((x, y) => (name.get(x.activityId)?.sNo ?? 0) - (name.get(y.activityId)?.sNo ?? 0)).map((p) => `${name.get(p.activityId)?.sNo ?? p.activityId}: ${p.actual}`).join(' · ')}</td>
+                      <td className="border border-dark-700 px-3 py-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          {[...t.parts].sort((x, y) => (name.get(x.activityId)?.sNo ?? 0) - (name.get(y.activityId)?.sNo ?? 0)).map((p) => (
+                            <span key={p.activityId} className="inline-flex items-center gap-1.5 rounded-md bg-dark-800 px-2 py-0.5 text-[13px] text-slate-200" title={`S.No ${name.get(p.activityId)?.sNo ?? ''}`}>
+                              {name.get(p.activityId)?.activityName ?? p.activityId}<b className="font-mono text-emerald-300">{p.actual}</b>
+                            </span>
+                          ))}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                   {!totals.length && <tr><td colSpan={4} className="border border-dark-700 px-3 py-3 italic text-slate-400">No manpower entered yet.</td></tr>}
