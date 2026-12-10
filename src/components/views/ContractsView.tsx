@@ -14,10 +14,10 @@ import { todayIso } from '@/lib/calendar';
 
 const dmy = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '—');
 // Grid tables (every cell ruled, shaded header, alternate rows, bold total row) like a work-order / RA-bill sheet.
-const th = 'whitespace-nowrap border border-dark-600 bg-dark-800 px-2.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-300';
-const td = 'whitespace-nowrap border border-dark-700 px-2.5 py-1.5 text-xs text-slate-200';
-const tableCls = 'w-full border-collapse [&_tbody_tr:nth-child(even)]:bg-dark-900/40';
-const totalRow = 'bg-dark-800 font-semibold [&>td]:border-t-2 [&>td]:border-t-dark-500';
+const th = 'whitespace-nowrap border border-dark-500 bg-dark-750 px-3 py-2.5 text-left text-[13px] font-bold text-slate-50';
+const td = 'whitespace-nowrap border border-dark-600 px-3 py-2 text-sm text-slate-100';
+const tableCls = 'w-full border-collapse [&_tbody_tr:nth-child(even)]:bg-dark-900/50';
+const totalRow = 'bg-dark-750 font-bold [&>td]:border-t-2 [&>td]:border-t-dark-500 [&>td]:text-slate-50';
 const num = 'text-right font-mono';
 
 /** Amount / number input that saves when you leave it or press Enter. */
@@ -39,7 +39,7 @@ function MoneyCell({ value, disabled, onCommit, label, placeholder, suffix, max 
       <input aria-label={label} inputMode="decimal" disabled={disabled} value={!focus && !bad && v !== '' && Number.isFinite(Number(v)) ? grouped(Number(v)) : v} placeholder={placeholder}
         onFocus={() => setFocus(true)} onChange={(e) => setV(e.target.value)} onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(value == null ? '' : String(value)); }}
-        className={clsx(width, 'rounded border bg-dark-950 px-2 py-1 text-right font-mono text-xs text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-transparent', bad ? 'border-rose-500' : 'border-dark-600')} />
+        className={clsx(width, 'rounded border bg-dark-950 px-2 py-1.5 text-right font-mono text-sm text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-transparent', bad ? 'border-rose-500' : 'border-dark-600')} />
       {suffix && <span className="text-[11px] text-slate-500">{suffix}</span>}
     </span>
   );
@@ -49,9 +49,9 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
   const c = { amber: 'text-solar-gold', emerald: 'text-emerald-300', sky: 'text-sky-300', rose: 'text-rose-300', slate: 'text-slate-200' }[tone ?? 'slate'];
   return (
     <div className="rounded-xl border border-dark-700 bg-dark-900/60 px-4 py-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</div>
-      <div className={clsx('mt-1 font-mono text-lg font-bold', c)}>{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-slate-500">{sub}</div>}
+      <div className="text-xs font-bold uppercase tracking-wide text-slate-300">{label}</div>
+      <div className={clsx('mt-1 font-mono text-xl font-bold', c)}>{value}</div>
+      {sub && <div className="mt-0.5 text-xs text-slate-400">{sub}</div>}
     </div>
   );
 }
@@ -136,19 +136,19 @@ export default function ContractsView() {
                   {rows.map((r, i) => (
                     <tr key={r.pkg.id} className="hover:bg-dark-800/60">
                       <td className={td}>{i + 1}</td>
-                      <td className={clsx(td, 'font-semibold text-white')}><a href={`#pkg-${r.pkg.id}`} className="hover:text-solar-gold">{r.pkg.name}</a></td>
-                      <td className={clsx(td, !r.pkg.contractor && 'italic text-slate-500')}>{r.pkg.contractor || 'Not entered'}</td>
-                      <td className={clsx(td, 'font-mono text-slate-400')}>{snoListText(r.lines.map((l) => Number(l.activity.sNo)))}</td>
+                      <td className={clsx(td, 'min-w-[200px] whitespace-normal font-semibold text-white')}><a href={`#pkg-${r.pkg.id}`} className="hover:text-solar-gold">{r.pkg.name}</a></td>
+                      <td className={clsx(td, 'min-w-[150px] whitespace-normal', !r.pkg.contractor && 'italic text-slate-400')}>{r.pkg.contractor || 'Not entered'}</td>
+                      <td className={clsx(td, 'font-mono')}>{snoListText(r.lines.map((l) => Number(l.activity.sNo)))}</td>
                       <td className={clsx(td, num, 'text-sky-300')}>{pct(r.workDonePct)}</td>
                       <td className={clsx(td, num)}>{rupees(r.contractValue)}</td>
                       <td className={clsx(td, num)}>{rupees(r.valueDone)}</td>
-                      <td className={clsx(td, num, 'text-slate-400')}>{rupees(r.retention)}</td>
+                      <td className={clsx(td, num)}>{rupees(r.retention)}</td>
                       <td className={clsx(td, num, 'text-emerald-300')}>{rupees(r.paid)}</td>
                       <td className={clsx(td, num, r.dueNow != null && r.dueNow < 0 ? 'text-rose-300' : 'text-solar-gold')}>{rupees(r.dueNow)}</td>
                       <td className={clsx(td, num)}>{rupees(r.balance)}</td>
                       <td className={clsx(td, num)}>{pct(r.paidPct)}</td>
                       <td className={clsx(td, num)}>{pct(r.balancePct)}</td>
-                      <td className={clsx(td, 'font-mono text-slate-400')}>{dmy(r.lastPaidOn)}</td>
+                      <td className={clsx(td, 'font-mono')}>{dmy(r.lastPaidOn)}</td>
                     </tr>
                   ))}
                   <tr className={totalRow}>
@@ -172,7 +172,7 @@ export default function ContractsView() {
           </Card>
 
           {unassignedCivil.length > 0 && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
               Civil & site execution activities not in any contractor package: S.No {snoListText(unassignedCivil.map((a) => Number(a.sNo)))}.
             </div>
           )}
@@ -250,19 +250,14 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
         <div className="min-w-[14rem] flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-md bg-solar-amber/15 px-2 py-0.5 font-mono text-xs font-bold text-solar-gold">#{n}</span>
-            <h3 className="text-base font-semibold text-white">{pkg.name}</h3>
+            <h3 className="text-lg font-bold text-white">{pkg.name}</h3>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-sm text-slate-300">
             S.No {snoListText(r.lines.map((l) => Number(l.activity.sNo)))}{pkg.sections.length ? ` · whole section: ${pkg.sections.join(', ')}` : ''} · {r.lines.length} activities
             {pkg.note ? ` · ${pkg.note}` : ''}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-          <label className="flex items-center gap-1.5">Contractor
-            <input aria-label={`Contractor for ${pkg.name}`} disabled={!canEdit} defaultValue={pkg.contractor} placeholder="Enter name" key={pkg.contractor}
-              onBlur={(e) => { const v = e.target.value.trim(); if (v !== pkg.contractor) onPatch({ contractor: v }); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              className="w-44 rounded border border-dark-600 bg-dark-950 px-2 py-1 text-xs text-white placeholder:italic placeholder:text-slate-500 focus:border-solar-amber focus:outline-none disabled:border-transparent disabled:bg-transparent" />
-          </label>
+        <div className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-200">
           <label className="flex items-center gap-1.5">Contract value ₹
             <MoneyCell label={`Contract value for ${pkg.name}`} value={pkg.contractValue} disabled={!canEdit} placeholder="Enter" onCommit={(v) => onPatch({ contractValue: v })} />
           </label>
@@ -281,8 +276,8 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
       <div className="grid gap-4 p-4 sm:p-5 2xl:grid-cols-[1fr_300px]">
         <div className="min-w-0 space-y-4">
           <div className="grid gap-2 sm:grid-cols-2">
-            <div><div className="mb-1 flex justify-between text-[11px] text-slate-400"><span>Work done</span><span className="font-mono text-sky-300">{pct(r.workDonePct)}</span></div><Progress value={r.workDonePct} color="#38bdf8" /></div>
-            <div><div className="mb-1 flex justify-between text-[11px] text-slate-400"><span>Paid of contract</span><span className="font-mono text-emerald-300">{pct(r.paidPct)}</span></div><Progress value={r.paidPct ?? 0} color="#34d399" /></div>
+            <div><div className="mb-1 flex justify-between text-sm font-semibold text-slate-200"><span>Work done</span><span className="font-mono text-sky-300">{pct(r.workDonePct)}</span></div><Progress value={r.workDonePct} color="#38bdf8" height={10} /></div>
+            <div><div className="mb-1 flex justify-between text-sm font-semibold text-slate-200"><span>Paid of contract</span><span className="font-mono text-emerald-300">{pct(r.paidPct)}</span></div><Progress value={r.paidPct ?? 0} color="#34d399" height={10} /></div>
           </div>
 
           {/* activities */}
@@ -290,32 +285,37 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
             <table className={tableCls}>
               <thead>
                 <tr>
-                  {['S.No', 'Activity', 'Progress %', 'Weight', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
-                    <th key={h} className={clsx(th, i >= 2 && 'text-right')} title={h === 'Weight' ? 'Share of the package value. Default: planned duration in days. Type a value to set it by hand (e.g. from the BOQ).' : undefined}>{h}</th>
+                  {['Contractor', 'S.No', 'Activity', 'Progress %', 'Weight %', 'Value share', 'Value of work done'].map((h, i) => (
+                    <th key={h} className={clsx(th, i >= 3 && 'text-right')} title={h === 'Weight %' ? "The activity's share of the package (by planned days). Splits the contract value and weights the progress." : undefined}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {r.lines.map((l) => (
+                {r.lines.map((l, k) => (
                   <tr key={l.activity.activityId} className="hover:bg-dark-800/60">
-                    <td className={clsx(td, 'font-mono text-slate-400')}>{l.activity.sNo}</td>
-                    <td className={clsx(td, 'max-w-[420px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
-                    <td className={clsx(td, num, l.progress >= 100 ? 'text-emerald-300' : l.progress > 0 ? 'text-sky-300' : 'text-slate-500')}>{pct(l.progress, 0)}</td>
-                    <td className={clsx(td, num)}>
-                      {canEdit ? (
-                        <MoneyCell label={`Weight for ${l.activity.activityId}`} value={l.custom ? l.weight : null} placeholder={String(l.weight)} max={1e9} width="w-14"
-                          onCommit={(v) => { const w = { ...pkg.weights }; if (v == null) delete w[l.activity.activityId]; else w[l.activity.activityId] = v; onPatch({ weights: w }); }} />
-                      ) : <span className={clsx(!l.custom && 'text-slate-500')}>{l.weight}</span>}
-                    </td>
-                    <td className={clsx(td, num, 'text-slate-400')}>{pct(l.weightPct)}</td>
+                    {k === 0 && (
+                      <td rowSpan={r.lines.length} className={clsx(td, 'w-56 whitespace-normal bg-dark-850 align-middle')}>
+                        {canEdit ? (
+                          <input aria-label={`Contractor for ${pkg.name}`} defaultValue={pkg.contractor} placeholder="Enter contractor name" key={pkg.contractor}
+                            onBlur={(e) => { const v = e.target.value.trim(); if (v !== pkg.contractor) onPatch({ contractor: v }); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                            className="w-full rounded border border-dark-500 bg-dark-950 px-2 py-2 text-sm font-semibold text-white placeholder:font-normal placeholder:italic placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" />
+                        ) : (
+                          <span className={clsx('text-sm font-semibold', pkg.contractor ? 'text-white' : 'italic text-slate-400')}>{pkg.contractor || 'Not entered'}</span>
+                        )}
+                        <div className="mt-1.5 text-xs text-slate-400">{r.lines.length} activities</div>
+                      </td>
+                    )}
+                    <td className={clsx(td, 'font-mono')}>{l.activity.sNo}</td>
+                    <td className={clsx(td, 'max-w-[460px] truncate')} title={l.activity.activityName}>{l.activity.activityName}</td>
+                    <td className={clsx(td, num, 'font-semibold', l.progress >= 100 ? 'text-emerald-300' : l.progress > 0 ? 'text-sky-300' : 'text-slate-300')}>{pct(l.progress, 0)}</td>
+                    <td className={clsx(td, num)}>{pct(l.weightPct)}</td>
                     <td className={clsx(td, num)}>{rupees(l.valueShare)}</td>
                     <td className={clsx(td, num)}>{rupees(l.valueDone)}</td>
                   </tr>
                 ))}
                 <tr className={totalRow}>
-                  <td className={td} colSpan={2}><span className="text-white">Package total</span> <span className="text-[11px] font-normal text-slate-500">· weight = planned days unless set by hand</span></td>
+                  <td className={td} colSpan={3}>Package total <span className="text-xs font-normal text-slate-400">· weight % by planned days</span></td>
                   <td className={clsx(td, num, 'text-sky-300')}>{pct(r.workDonePct)}</td>
-                  <td className={td} />
                   <td className={clsx(td, num)}>100.0%</td>
                   <td className={clsx(td, num)}>{rupees(r.contractValue)}</td>
                   <td className={clsx(td, num)}>{rupees(r.valueDone)}</td>
@@ -340,7 +340,7 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                       <td className={td}>{p.ref || '—'}</td>
                       <td className={clsx(td, num, 'text-emerald-300')}>{rupees(p.amount)}</td>
                       <td className={clsx(td, num)}>{rupees(cum)}</td>
-                      <td className={clsx(td, 'max-w-[260px] truncate text-slate-400')} title={p.note}>{p.note || '—'}</td>
+                      <td className={clsx(td, 'max-w-[260px] truncate')} title={p.note}>{p.note || '—'}</td>
                       <td className={clsx(td, 'w-24 text-right')}>
                         {canEdit && (confirmDel === p.id
                           ? <span className="inline-flex gap-1"><Button size="sm" variant="danger" loading={busy} onClick={async () => { await onUnpay(p.id); setConfirmDel(null); }}>Remove</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDel(null)}>No</Button></span>
@@ -349,15 +349,15 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
                     </tr>
                   );
                 })}
-                {!r.payments.length && <tr><td className={clsx(td, 'italic text-slate-500')} colSpan={7}>No payments entered yet.</td></tr>}
+                {!r.payments.length && <tr><td className={clsx(td, 'italic text-slate-300')} colSpan={7}>No payments entered yet.</td></tr>}
                 {canEdit && (
                   <tr className="bg-dark-900/40">
                     <td className={td}><Banknote className="h-4 w-4 text-slate-500" /></td>
-                    <td className={td}><input type="date" aria-label="Payment date" value={pay.paidOn} max={todayIso()} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="rounded border border-dark-600 bg-dark-950 px-2 py-1 font-mono text-xs text-white focus:border-solar-amber focus:outline-none" /></td>
-                    <td className={td}><input aria-label="RA bill or reference" value={pay.ref} placeholder="RA bill 1 / UTR" onChange={(e) => setPay({ ...pay, ref: e.target.value })} className="w-36 rounded border border-dark-600 bg-dark-950 px-2 py-1 text-xs text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none" /></td>
-                    <td className={clsx(td, 'text-right')}><input aria-label="Amount paid" inputMode="decimal" value={pay.amount} placeholder="Amount ₹" onChange={(e) => setPay({ ...pay, amount: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-28 rounded border border-dark-600 bg-dark-950 px-2 py-1 text-right font-mono text-xs text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input type="date" aria-label="Payment date" value={pay.paidOn} max={todayIso()} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="rounded border border-dark-500 bg-dark-950 px-2 py-1.5 font-mono text-sm text-white focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input aria-label="RA bill or reference" value={pay.ref} placeholder="RA bill 1 / UTR" onChange={(e) => setPay({ ...pay, ref: e.target.value })} className="w-36 rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={clsx(td, 'text-right')}><input aria-label="Amount paid" inputMode="decimal" value={pay.amount} placeholder="Amount ₹" onChange={(e) => setPay({ ...pay, amount: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-28 rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-right font-mono text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
                     <td className={td} />
-                    <td className={td}><input aria-label="Payment remarks" value={pay.note} placeholder="Remarks" onChange={(e) => setPay({ ...pay, note: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-full min-w-[10rem] rounded border border-dark-600 bg-dark-950 px-2 py-1 text-xs text-white placeholder:text-slate-600 focus:border-solar-amber focus:outline-none" /></td>
+                    <td className={td}><input aria-label="Payment remarks" value={pay.note} placeholder="Remarks" onChange={(e) => setPay({ ...pay, note: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addPay()} className="w-full min-w-[10rem] rounded border border-dark-500 bg-dark-950 px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-solar-amber focus:outline-none" /></td>
                     <td className={clsx(td, 'text-right')}><Button size="sm" onClick={addPay} loading={busy} disabled={!(Number(pay.amount.replace(/[,₹\s]/g, '')) > 0) || !pay.paidOn}><Plus className="h-3.5 w-3.5" />Add</Button></td>
                   </tr>
                 )}
@@ -373,13 +373,13 @@ function PackageCard({ n, r, canEdit, busy, onPatch, onEdit, onDelete, onPay, on
             <tbody>
               {statement.map(([k, v, c]) => (
                 <tr key={k} className={k === 'Due now' || k.startsWith('Paid ahead') ? 'bg-solar-amber/10' : undefined}>
-                  <td className={clsx(td, 'whitespace-normal text-slate-300')}>{k}</td>
+                  <td className={clsx(td, 'whitespace-normal font-medium')}>{k}</td>
                   <td className={clsx(td, num, 'font-semibold text-slate-100', c)}>{v}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {r.contractValue == null && <p className="border-t border-dark-700 px-4 py-2 text-[11px] text-amber-300">Enter the contract value to see the money figures.</p>}
+          {r.contractValue == null && <p className="border-t border-dark-600 px-4 py-2 text-sm font-medium text-amber-300">Enter the contract value to see the money figures.</p>}
         </div>
       </div>
     </section>
