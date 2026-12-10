@@ -9,13 +9,10 @@ import clsx from 'clsx';
 import { FileUp, Info, ReceiptText } from 'lucide-react';
 import { Button, Empty, Modal, Progress } from '../ui';
 import type { Activity, Project } from '@/lib/types';
-import { isPaid, poByVendor, poTotals, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
+import { bundlesOf, isPaid, poByVendor, poTotals, readPoReport, type PoGroup, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
 import { lakhs, parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
-import { WorkPayBars, WorkPayCurve } from '../charts';
-import { useApp } from '../AppShell';
-import { contractorCurve } from '@/lib/poCurve';
-import { todayIso } from '@/lib/calendar';
+import { WorkPayBars } from '../charts';
 
 const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '—');
 const money = (n: number | null | undefined) => (n == null ? '—' : rupees(n));
@@ -25,7 +22,13 @@ export type LineField = 'invoiceNo' | 'invoiceDate' | 'invoiceValue' | 'paymentV
 type EditPo = (vendor: string, poNo: string, field: PoField, value: string | number | null) => Promise<boolean>;
 type EditLine = (lineId: string, field: LineField, value: string | number | null) => Promise<boolean>;
 
-export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, onLink, onEditPo, onEditLine, toast }: {
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim()}…` : s);
+const vendorShort = (v: string) => v.split(/\s+/).slice(0, 2).join(' ');
+const pctBar = (p: PoGroup) => ({ work: p.progress, invoiced: p.invoicedPct ?? 0, paid: p.paidPct ?? 0, pending: p.pendingPct });
+
+export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, onLink, onEditPo, onEditLine, toast, packageOf }: {
+  /** name of the contractor package (Contractor packages tab) an activity is in, if any */
+  packageOf: (activityId: string) => string | null;
   project: Project; activities: Activity[]; lines: PoLine[]; links: PoLinks; info: PoImportInfo | null; canEdit: boolean;
   onImport: (p: { fileName: string; projectCode: string; lines: PoLineInput[] }) => Promise<boolean>;
   onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
@@ -85,11 +88,11 @@ export default function PoContractors({ project, activities, lines, links, info,
           {/* graph: actual work progress vs invoiced vs paid, every contractor */}
           <section className="rounded-2xl border border-dark-700 bg-dark-850">
             <header className="border-b border-dark-700/70 px-5 py-3.5">
-              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid vs pending — by contractor</h3>
-              <p className="mt-0.5 text-sm text-slate-300">% of each contractor&apos;s PO value. Pending payment = work done − paid (payable as per work progress). A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
+              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid vs pending — every contract</h3>
+              <p className="mt-0.5 text-sm text-slate-300">One group per contract (PO), % of that contract&apos;s PO value. Work progress from the Master Schedule. Pending payment = work done − paid. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
             </header>
             <div className="p-4">
-              <WorkPayBars data={vendors.map((v) => ({ name: v.vendor.split(/\s+/).slice(0, 2).join(' '), work: v.progress, invoiced: v.invoicedPct ?? 0, paid: v.paidPct ?? 0, pending: v.payable == null || !(v.poValue > 0) ? null : Math.round((Math.max(0, v.payable) / v.poValue) * 1000) / 10 }))} />
+              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.scope || 'PO', 28)}\nPO ${p.poNo}`, ...pctBar(p) })))} />
             </div>
           </section>
 
@@ -134,7 +137,7 @@ export default function PoContractors({ project, activities, lines, links, info,
             </div>
           </section>
 
-          {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} onEditPo={onEditPo} onEditLine={onEditLine} toast={toast} />)}
+          {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} onEditPo={onEditPo} onEditLine={onEditLine} toast={toast} packageOf={packageOf} />)}
         </>
       )}
 
@@ -165,8 +168,8 @@ function PayableCell({ value }: { value: number | null }) {
   return <td className={clsx(td, num, 'text-solar-gold')}>{rupees(Math.max(0, value))}</td>;
 }
 
-function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine, toast }: {
-  n: number; anchor: string; v: VendorSummary; links: PoLinks; canEdit: boolean;
+function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine, toast, packageOf }: {
+  n: number; anchor: string; v: VendorSummary; links: PoLinks; canEdit: boolean; packageOf: (activityId: string) => string | null;
   onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
   onEditPo: EditPo; onEditLine: EditLine; toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
@@ -192,7 +195,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
       </header>
 
       <div className="space-y-4 p-4 sm:p-5">
-        <WorkPayBlock v={v} n={n} />
+        <ContractGraphs v={v} packageOf={packageOf} />
 
         {/* work progress based payment, one row per PO */}
         <div>
@@ -305,39 +308,48 @@ function Status({ s }: { s: string }) {
   );
 }
 
-/** Work vs payment S-curve of one contractor, with today's figures beside it. */
-function WorkPayBlock({ v, n }: { v: VendorSummary; n: number }) {
-  const { cal } = useApp();
-  const today = todayIso();
-  const c = useMemo(() => contractorCurve(v, cal, today), [v, cal, today]);
-  const fig = (label: string, value: number | null, tone: string, sub?: string) => (
-    <div className="rounded-lg border border-dark-600 bg-dark-900/60 px-3 py-2">
-      <div className="text-sm font-bold uppercase tracking-wide text-slate-200">{label}</div>
-      <div className={clsx('font-mono text-xl font-bold', tone)}>{pct(value)}</div>
-      {sub && <div className="text-xs text-slate-300">{sub}</div>}
-    </div>
-  );
+
+/** One graph group per contract (PO) of the contractor, then each contract's work progress by activity bundle. */
+function ContractGraphs({ v, packageOf }: { v: VendorSummary; packageOf: (activityId: string) => string | null }) {
+  const headingOf = (a: { activityId: string; section?: string }) => packageOf(a.activityId) ?? (a.section ? a.section.charAt(0) + a.section.slice(1).toLowerCase() : 'Other activities');
   return (
     <div className="rounded-xl border border-dark-600 bg-dark-900/30 p-3 sm:p-4">
-      <h4 className="mb-1 text-base font-bold uppercase tracking-wide text-slate-100">S-curve — work progress vs invoiced vs paid vs pending</h4>
-      <p className="mb-3 text-sm text-slate-300">All lines are cumulative % of the PO value. Work from the linked Master Schedule activities; invoiced by invoice date; paid by payment date.</p>
-      <div className="grid gap-4 lg:grid-cols-[1fr_13rem]">
-        <div className="min-w-0">
-          <WorkPayCurve data={c.points} today={today} id={`wp${n}`} />
-          {!c.hasWork && <p className="mt-1 text-sm text-amber-300">No work progress yet: link the PO to Master Schedule S.No (double-click “Work progress from”) to draw the work curve.</p>}
-        </div>
-        <div className="grid grid-cols-2 content-start gap-2 lg:grid-cols-1">
-          {fig('Planned work', c.plannedToday, 'text-cyan-300', 'as on today')}
-          {fig('Work progress', c.workToday, 'text-sky-300', 'as on today')}
-          {fig('Invoiced', c.invoicedToday, 'text-amber-300')}
-          {fig('Paid', c.paidToday, 'text-emerald-300')}
-          {fig('Pending payment', c.pendingToday, 'text-rose-300', v.payable != null && v.payable > 0 ? rupees(v.payable) : undefined)}
-          {c.gap != null && (
-            <div className={clsx('col-span-2 rounded-lg border px-3 py-2 text-sm font-semibold lg:col-span-1', c.gap >= 0 ? 'border-solar-amber/40 bg-solar-amber/10 text-solar-gold' : 'border-rose-500/40 bg-rose-500/10 text-rose-300')}>
-              {c.gap >= 0 ? `Work is ${c.gap.toFixed(1)} points ahead of payment` : `Payment is ${(-c.gap).toFixed(1)} points ahead of work`}
+      <h4 className="text-base font-bold uppercase tracking-wide text-slate-100">Contract-wise — actual work progress vs invoiced vs paid vs pending</h4>
+      <p className="mb-2 text-sm text-slate-300">{v.pos.length} contract{v.pos.length === 1 ? '' : 's'} with this contractor in the project · % of each contract&apos;s PO value · work progress from the Master Schedule.</p>
+      <WorkPayBars height={300} data={v.pos.map((p) => ({ name: `${short(p.scope || 'PO', 30)}\nPO ${p.poNo}`, ...pctBar(p) }))} />
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
+        {v.pos.map((p, i) => {
+          const bundles = bundlesOf(p, headingOf);
+          return (
+            <div key={p.poNo} className="rounded-lg border border-dark-600 bg-dark-850 p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <h5 className="text-base font-bold text-white">Contract {i + 1}: {p.scope || '—'}</h5>
+                <span className="font-mono text-sm text-slate-300">PO {p.poNo} · {rupees(p.poValue)}</span>
+              </div>
+              <div className="mt-1 grid grid-cols-4 gap-2 text-center text-sm">
+                {[['Work progress', p.progress, 'text-sky-300'], ['Invoiced', p.invoicedPct, 'text-amber-300'], ['Paid', p.paidPct, 'text-emerald-300'], ['Pending', p.pendingPct, 'text-rose-300']].map(([l, val, c]) => (
+                  <div key={l as string} className="rounded-md bg-dark-900/70 px-1 py-1.5"><div className="text-xs font-bold uppercase text-slate-300">{l as string}</div><div className={clsx('font-mono text-lg font-bold', c as string)}>{pct(val as number | null)}</div></div>
+                ))}
+              </div>
+              <div className="mt-3 text-sm font-bold uppercase tracking-wide text-slate-200">Work progress by activity bundle</div>
+              {bundles.length ? (
+                <div className="mt-1 space-y-2">
+                  {bundles.map((b) => (
+                    <div key={b.heading} title={b.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
+                      <div className="flex justify-between gap-2 text-base text-slate-100">
+                        <span className="min-w-0 truncate font-semibold">{b.heading} <span className="font-mono text-sm font-normal text-slate-300">· S.No {snoListText(b.activities.map((a) => Number(a.sNo)))}</span></span>
+                        <span className="font-mono font-bold text-sky-300">{pct(b.progress)}</span>
+                      </div>
+                      <Progress value={b.progress} color="#38bdf8" height={8} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm italic text-slate-300">{p.progressFrom === 'entered' ? `Work progress entered: ${pct(p.progress)} (no activities linked)` : 'Not linked to Master Schedule activities — double-click “Work progress from” below to link S.No.'}</p>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })}
       </div>
     </div>
   );

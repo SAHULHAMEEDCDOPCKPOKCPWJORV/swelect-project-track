@@ -131,7 +131,7 @@ export async function readPoReport(file: File, projectCode: string) {
 /** Which Master Schedule activities a PO's work is (by activity ID), or a progress % entered by hand. Kept by PO number. */
 export interface PoLink { activityIds: string[]; manualPct?: number | null }
 export type PoLinks = Record<string, PoLink>;
-interface ActLike { activityId: string; sNo: number | string; activityName: string; progressPercent: number | string }
+interface ActLike { activityId: string; sNo: number | string; activityName: string; progressPercent: number | string; section?: string }
 
 export interface PoGroup {
   poNo: string; poDate: string; scope: string; poValue: number; lines: PoLine[];
@@ -145,6 +145,9 @@ export interface PoGroup {
   payable: number | null; // work done − paid (basic): payment due as per progress (negative = paid ahead of progress)
   toBill: number | null; // work done − invoiced
   balance: number; // PO value − invoiced
+  invoicedPct: number | null; // % of PO value
+  paidPct: number | null; // paid (basic), % of PO value
+  pendingPct: number | null; // payable as per work progress (not below 0), % of PO value
 }
 export interface VendorSummary {
   vendor: string;
@@ -192,6 +195,7 @@ export function poByVendor(lines: PoLine[], links: PoLinks = {}, acts: ActLike[]
         poNo, poDate: pl[0].poDate, scope: pl.find((x) => x.scope)?.scope ?? '', poValue, lines: pl.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.lineNo - b.lineNo),
         activities, progressFrom, progress, workDone, invoiced, paidBasic, paidAmount: r2(paid.reduce((s, x) => s + (x.paymentValue ?? 0), 0)),
         payable: workDone == null ? null : r2(workDone - paidBasic), toBill: workDone == null ? null : r2(workDone - invoiced), balance: r2(poValue - invoiced),
+        invoicedPct: pctOf(invoiced, poValue), paidPct: pctOf(paidBasic, poValue), pendingPct: workDone == null ? null : pctOf(Math.max(0, workDone - paidBasic), poValue),
       };
     });
     const sum = (f: (p: PoGroup) => number) => r2(pos.reduce((s, p) => s + f(p), 0));
@@ -228,4 +232,18 @@ export function poTotals(v: VendorSummary[]) {
     workDone, progress: workDone == null || !progPoValue ? null : r2((workDone / progPoValue) * 100), payable: withProg.length ? s((x) => x.payable ?? 0) : null,
     notPaidValue: s((x) => x.notPaidValue), notPaidInvoices: v.reduce((a, x) => a + x.notPaidInvoices, 0), unlinkedPos: v.flatMap((x) => x.pos).filter((p) => p.progress == null).length,
   };
+}
+
+export interface Bundle { heading: string; activities: ActLike[]; progress: number }
+/**
+ * A contract's activities grouped into bundles: the contractor package each activity belongs to (Contractor packages
+ * tab), else its Master Schedule section. Work progress of a bundle = plain average of its activities.
+ */
+export function bundlesOf(p: PoGroup, headingOf: (a: ActLike) => string): Bundle[] {
+  const m = new Map<string, ActLike[]>();
+  for (const a of p.activities) { const h = headingOf(a); m.set(h, [...(m.get(h) ?? []), a]); }
+  return [...m].map(([heading, acts]) => ({
+    heading, activities: acts,
+    progress: r2(acts.reduce((s, a) => s + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / acts.length),
+  })).sort((a, b) => Number(a.activities[0].sNo) - Number(b.activities[0].sNo));
 }

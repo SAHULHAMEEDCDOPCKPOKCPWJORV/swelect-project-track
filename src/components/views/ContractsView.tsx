@@ -35,6 +35,7 @@ export default function ContractsView() {
   const rows = useMemo(() => (data ? data.packages.map((p) => summarize(p, activities, data.payments)) : []), [data, activities]);
   const t = useMemo(() => totals(rows), [rows]);
   const sections = useMemo(() => [...new Set(activities.map((a) => a.section))], [activities]);
+  const pkgOfAct = useMemo(() => new Map(rows.flatMap((r) => r.lines.map((l) => [l.activity.activityId, r.pkg.name] as const))), [rows]);
   const unassignedCivil = useMemo(() => {
     const used = new Set(rows.flatMap((r) => r.lines.map((l) => l.activity.activityId)));
     return activities.filter((a) => /civil|site execution/i.test(a.section) && !used.has(a.activityId));
@@ -93,7 +94,7 @@ export default function ContractsView() {
       </div>
 
       {shown === 'po' ? (
-        <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast}
+        <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast} packageOf={(id) => pkgOfAct.get(id) ?? null}
           onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}
           onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))}
           onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}

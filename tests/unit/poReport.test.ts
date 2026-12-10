@@ -1,7 +1,7 @@
 // PO report: matching rows by Project ID, PO value counted once, progress-based payment per contractor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePoRows, poByVendor, poTotals, toIsoDate, type PoLine } from '../../src/lib/poReport';
+import { bundlesOf, parsePoRows, poByVendor, poTotals, toIsoDate, type PoLine } from '../../src/lib/poReport';
 
 const head = ['Sl No', 'Vendor  Name', 'project ID', 'Project', 'Scope of Work', 'PO No', 'PO DATE', 'PO Base value', 'Invoice No', 'Invoice Date', 'INVOICE BASIC VALUE', 'payment Value', 'payment Date', 'Payment Status'];
 const rows: unknown[][] = [
@@ -78,4 +78,28 @@ test('status not readable in the file: PAYMENT DONE when payment value and date 
     [2, 'A', 'P1', '', '', 1, null, 10, 'I2', null, 10, null, null, null],
   ], 'P1');
   assert.deepEqual(r.lines.map((l) => l.status), ['PAYMENT DONE', 'WIP']);
+});
+
+test('one contractor with several contracts: figures per contract, bundles by package or section', () => {
+  const a = [
+    { activityId: 'C1', sNo: 89, activityName: 'MCR', progressPercent: 100, section: 'CIVIL AND SITE EXECUTION' },
+    { activityId: 'C2', sNo: 90, activityName: 'Gate', progressPercent: 50, section: 'CIVIL AND SITE EXECUTION' },
+    { activityId: 'M1', sNo: 101, activityName: 'DTH', progressPercent: 20, section: 'CIVIL AND SITE EXECUTION' },
+  ];
+  const [v] = poByVendor([
+    line({ vendor: 'PYRAMID', poNo: 'A', poValue: 1000, invoiceValue: 400, status: 'PAYMENT DONE', paymentValue: 420 }),
+    line({ vendor: 'PYRAMID', poNo: 'B', poValue: 500, invoiceValue: 0, status: 'WIP' }),
+  ], { A: { activityIds: ['C1', 'C2', 'M1'] }, B: { activityIds: ['M1'] } }, a);
+  assert.equal(v.pos.length, 2);
+  const A = v.pos.find((p) => p.poNo === 'A')!;
+  assert.equal(A.progress, 56.67);
+  assert.equal(A.invoicedPct, 40);
+  assert.equal(A.paidPct, 40);
+  assert.equal(A.pendingPct, 16.67);
+  const pk: Record<string, string> = { C1: 'Civil works', C2: 'Civil works' };
+  const b = bundlesOf(A, (x) => pk[x.activityId] ?? x.section!);
+  assert.deepEqual(b.map((x) => [x.heading, x.progress, x.activities.length]), [['Civil works', 75, 2], ['CIVIL AND SITE EXECUTION', 20, 1]]);
+  const B = v.pos.find((p) => p.poNo === 'B')!;
+  assert.equal(B.progress, 20);
+  assert.equal(B.pendingPct, 20);
 });

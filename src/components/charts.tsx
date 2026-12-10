@@ -4,7 +4,6 @@ import {
   Radar, RadarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, LabelList,
 } from 'recharts';
 import type { SPoint } from '@/lib/schedule';
-import type { PoCurvePoint } from '@/lib/poCurve';
 import { C, tooltipStyle } from './ui';
 import { useAnimatedNumber, useReducedMotion } from './motion';
 
@@ -212,37 +211,20 @@ export function TrendBars({ data, height = 220 }: { data: { label: string; plann
   );
 }
 
-/** Contractor S-curve: planned work, work progress (+ forecast) against invoiced and paid, all % of PO value. */
-export function WorkPayCurve({ data, today, height = 280, id = 'wp' }: { data: PoCurvePoint[]; today: string; height?: number; id?: string }) {
-  const todayLabel = data.find((p) => p.date >= today)?.label;
-  const anim = !useReducedMotion();
-  const has = (k: keyof PoCurvePoint) => data.some((p) => p[k] != null);
+/** Two-line category label (lines split on \n), for long contractor / contract names under bars. */
+function TwoLineTick({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+  const lines = String(payload?.value ?? '').split('\n').slice(0, 3);
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <ComposedChart data={data} margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
-        <defs>
-          <linearGradient id={`${id}-pl`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={C.cyan} stopOpacity={0.25} /><stop offset="100%" stopColor={C.cyan} stopOpacity={0.02} /></linearGradient>
-          <linearGradient id={`${id}-wk`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#38bdf8" stopOpacity={0.4} /><stop offset="100%" stopColor="#38bdf8" stopOpacity={0.02} /></linearGradient>
-        </defs>
-        <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
-        <XAxis dataKey="label" {...axis} minTickGap={28} />
-        <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
-        <Tooltip {...tooltipStyle} formatter={(v) => (v == null ? '—' : `${Number(v).toFixed(1)}%`)} />
-        <Legend wrapperStyle={{ fontSize: 13, color: C.axis }} />
-        {has('planned') && <Area type="monotone" dataKey="planned" name="Planned work" stroke={C.cyan} strokeWidth={2} fill={`url(#${id}-pl)`} dot={false} isAnimationActive={anim} />}
-        {has('work') && <Area type="monotone" dataKey="work" name="Work progress" stroke="#38bdf8" strokeWidth={3} fill={`url(#${id}-wk)`} dot={false} connectNulls={false} isAnimationActive={anim} />}
-        {has('forecast') && <Line type="monotone" dataKey="forecast" name="Work forecast" stroke="#38bdf8" strokeWidth={2} strokeDasharray="6 4" dot={false} isAnimationActive={anim} />}
-        <Line type="stepAfter" dataKey="invoiced" name="Invoiced" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 3" dot={false} isAnimationActive={anim} />
-        <Line type="stepAfter" dataKey="paid" name="Paid" stroke="#34d399" strokeWidth={3} dot={false} isAnimationActive={anim} />
-        {has('pending') && <Line type="monotone" dataKey="pending" name="Pending payment" stroke="#fb7185" strokeWidth={2} dot={false} isAnimationActive={anim} />}
-        {todayLabel && <ReferenceLine x={todayLabel} stroke={C.gold} strokeDasharray="2 3" label={{ value: 'Today', fill: C.gold, fontSize: 11, position: 'insideTopRight' }} />}
-      </ComposedChart>
-    </ResponsiveContainer>
+    <g transform={`translate(${x ?? 0},${y ?? 0})`}>
+      {lines.map((l, i) => (
+        <text key={i} x={0} y={0} dy={14 + i * 15} textAnchor="middle" fill={i === 0 ? '#e2e8f0' : C.axis} fontSize={i === 0 ? 12 : 11} fontWeight={i === 0 ? 700 : 400}>{l}</text>
+      ))}
+    </g>
   );
 }
 
-/** All contractors side by side: actual work progress vs invoiced vs paid vs pending payment, % of PO value, value printed on each bar. */
-export function WorkPayBars({ data, height = 320 }: { data: { name: string; work: number | null; invoiced: number; paid: number; pending: number | null }[]; height?: number }) {
+/** Contracts side by side: actual work progress vs invoiced vs paid vs pending payment, % of each contract's PO value, value printed on each bar. */
+export function WorkPayBars({ data, height = 340 }: { data: { name: string; work: number | null; invoiced: number; paid: number; pending: number | null }[]; height?: number }) {
   const anim = !useReducedMotion();
   const fmt = (v: unknown) => (v == null ? '' : `${Number(v).toFixed(0)}%`);
   const bars = [
@@ -251,20 +233,29 @@ export function WorkPayBars({ data, height = 320 }: { data: { name: string; work
     { key: 'paid', name: 'Paid', color: '#34d399' },
     { key: 'pending', name: 'Pending payment', color: '#fb7185' },
   ];
+  const lines = Math.max(1, ...data.map((d) => d.name.split('\n').length));
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 22, right: 12, left: 4, bottom: 4 }} barCategoryGap="22%">
-        <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
-        <XAxis dataKey="name" {...axis} interval={0} tick={{ fontSize: 12, fill: C.axis }} />
-        <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
-        <Tooltip {...tooltipStyle} cursor={{ fill: '#ffffff08' }} formatter={(v) => (v == null ? 'not linked' : `${Number(v).toFixed(1)}%`)} />
-        <Legend wrapperStyle={{ fontSize: 13 }} />
-        {bars.map((b) => (
-          <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={[4, 4, 0, 0]} isAnimationActive={anim} animationDuration={900}>
-            <LabelList dataKey={b.key} position="top" formatter={fmt} style={{ fill: '#e2e8f0', fontSize: 12, fontWeight: 700 }} />
-          </Bar>
-        ))}
-      </BarChart>
-    </ResponsiveContainer>
+    <div>
+      <div className="mb-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-slate-200">
+        {bars.map((b) => <span key={b.key} className="inline-flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: b.color }} />{b.name}</span>)}
+      </div>
+      <div className="overflow-x-auto">
+      <div style={{ minWidth: Math.max(320, data.length * 210) }}>
+        <ResponsiveContainer width="100%" height={height}>
+          <BarChart data={data} margin={{ top: 22, right: 12, left: 4, bottom: 4 }} barCategoryGap="20%">
+            <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="name" {...axis} interval={0} height={14 + lines * 16} tick={<TwoLineTick />} />
+            <YAxis {...axis} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} width={50} />
+            <Tooltip {...tooltipStyle} cursor={{ fill: '#ffffff08' }} labelFormatter={(l) => String(l).replace(/\n/g, ' · ')} formatter={(v) => (v == null ? 'not linked' : `${Number(v).toFixed(1)}%`)} />
+            {bars.map((b) => (
+              <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={[4, 4, 0, 0]} isAnimationActive={anim} animationDuration={900}>
+                <LabelList dataKey={b.key} position="top" formatter={fmt} style={{ fill: '#e2e8f0', fontSize: 12, fontWeight: 700 }} />
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      </div>
+    </div>
   );
 }
