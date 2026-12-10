@@ -79,3 +79,9 @@ on conflict (id) do nothing;
 -- Later the same day: value share and work done value are entered per activity (weights and retention are no
 -- longer used by the app; their columns are kept, unused).
 alter table public.swelect_contract_packages add column if not exists activity_values jsonb not null default '{}'::jsonb;
+
+-- Sirungattur 4.4 MW: OHTL and Statutory approvals & CEIG inspection packages (added 10-12-2026 on request).
+insert into public.swelect_contract_packages (id, project_id, sort, name, activity_ids, sections, note, updated_by) values
+  ('CP-S44-6', 'PRJ-BF67C4B3', 6, 'OHTL – overhead transmission line', '[]'::jsonb, '["OHTL – OVERHEAD TRANSMISSION LINE"]'::jsonb, '', 'plan@swelectes.com'),
+  ('CP-S44-7', 'PRJ-BF67C4B3', 7, 'Statutory approvals & CEIG inspection', '[]'::jsonb, '["STATUTORY APPROVALS & CEIG INSPECTION"]'::jsonb, '', 'plan@swelectes.com')
+on conflict (id) do nothing;
