@@ -109,8 +109,21 @@ export default function ContractsView() {
     setBusy(true);
     try { setData({ ...(await f()), canEdit: data?.canEdit }); toast(msg); return true; } catch (e) { toast((e as Error).message, 'err'); return false; } finally { setBusy(false); }
   };
+  // Quick edits (amounts, contractor, contract value): shown at once, saved in the background, no pop-up.
+  // If the save fails the old figures come back and the error is shown.
+  const quick = async (change: (d: ContractsData) => ContractsData, f: () => Promise<ContractsData>) => {
+    const before = data;
+    if (before) setData(change(before));
+    try { const fresh = await f(); setData((cur) => (cur ? { ...fresh, canEdit: cur.canEdit } : cur)); return true; }
+    catch (e) { setData(before); toast((e as Error).message, 'err'); return false; }
+  };
   const savePkg = (pkg: ContractPackage, patch: Partial<ContractPackage>) =>
-    run(() => api.saveContractPackage(pid!, { ...pkg, ...patch }), 'Package saved');
+    quick((d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, ...patch } : x)) }), () => api.saveContractPackage(pid!, { ...pkg, ...patch }));
+  const setValue = (pkg: ContractPackage, activityId: string, field: 'share' | 'done', v: number | null) =>
+    quick(
+      (d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, values: { ...x.values, [activityId]: { ...(x.values[activityId] ?? {}), [field]: v } } } : x)) }),
+      () => api.setContractValue(pid!, pkg.id, activityId, field, v),
+    );
 
   if (!project) return <Empty icon={<Wallet className="h-8 w-8" />} title="Open a project first" text="Contractor & Payments shows the contractor packages of the open project." />;
   if (err) return <Empty icon={<Wallet className="h-8 w-8" />} title="Could not load Contractor & Payments" text={err} action={<Button variant="outline" onClick={load}>Try again</Button>} />;
@@ -198,7 +211,7 @@ export default function ContractsView() {
           {rows.map((r, i) => (
             <PackageCard key={r.pkg.id} n={i + 1} r={r} canEdit={canEdit} busy={busy}
               onPatch={(patch) => savePkg(r.pkg, patch)}
-              onValue={(activityId, field, v) => run(() => api.setContractValue(pid!, r.pkg.id, activityId, field, v), 'Saved')}
+              onValue={(activityId, field, v) => setValue(r.pkg, activityId, field, v)}
               onEdit={() => setEditing(r.pkg)} onDelete={() => setDeleting(r.pkg)}
               onPay={(p) => run(() => api.addContractPayment(pid!, { packageId: r.pkg.id, ...p }), 'Payment saved')}
               onRepay={(id, p) => run(() => api.updateContractPayment(pid!, id, p), 'Payment changed')}
