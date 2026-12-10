@@ -71,7 +71,7 @@ const toPo = (r: Row): PoLine => ({
   id: String(r.id), projectId: String(r.project_id), lineNo: Number(r.line_no) || 0, vendor: String(r.vendor ?? ''), poNo: String(r.po_no ?? ''),
   poDate: String(r.po_date ?? ''), scope: String(r.scope ?? ''), poValue: num(r.po_value), invoiceNo: String(r.invoice_no ?? ''),
   invoiceDate: String(r.invoice_date ?? ''), invoiceValue: num(r.invoice_value), paymentValue: num(r.payment_value),
-  paymentDate: String(r.payment_date ?? ''), status: String(r.status ?? ''),
+  paymentDate: String(r.payment_date ?? ''), status: String(r.status ?? ''), source: r.source === 'manual' ? 'manual' : 'report',
 });
 export async function listPoLines(projectId: string): Promise<PoLine[]> {
   return (await select(PO, { eq: { project_id: projectId }, limit: 5000 })).map(toPo).sort((a, b) => a.lineNo - b.lineNo);
@@ -80,12 +80,12 @@ const infoKey = (projectId: string) => `contracts.poImport.${projectId}`;
 export async function getPoImportInfo(projectId: string): Promise<PoImportInfo | null> {
   return (await getSetting<PoImportInfo | null>(infoKey(projectId), null)) ?? null;
 }
-/** Replaces this project's PO lines with the rows of a newly imported report. */
+/** Replaces this project's PO report rows with the rows of a newly imported report (contracts entered in the app are kept). */
 export async function replacePoLines(projectId: string, lines: PoLineInput[], info: PoImportInfo) {
   if (!projectId) return;
-  await remove(PO, { project_id: projectId });
+  await remove(PO, { project_id: projectId, source: 'report' });
   await upsert(PO, lines.map((l, i) => ({
-    id: randomUUID(), project_id: projectId, line_no: i + 1, vendor: l.vendor, po_no: l.poNo, po_date: l.poDate, scope: l.scope, po_value: l.poValue,
+    id: randomUUID(), project_id: projectId, line_no: i + 1, source: 'report', vendor: l.vendor, po_no: l.poNo, po_date: l.poDate, scope: l.scope, po_value: l.poValue,
     invoice_no: l.invoiceNo, invoice_date: l.invoiceDate, invoice_value: l.invoiceValue, payment_value: l.paymentValue, payment_date: l.paymentDate,
     status: l.status, imported_at: info.importedAt, imported_by: info.importedBy,
   })));
@@ -103,4 +103,19 @@ export async function patchPoLines(projectId: string, ids: string[], patch: Row)
   if (!projectId || !ids.length) return;
   const rows = (await select(PO, { eq: { project_id: projectId }, limit: 5000 })).filter((r) => ids.includes(String(r.id)));
   await upsert(PO, rows.map((r) => ({ ...r, ...patch })));
+}
+/** Adds a row entered in the app (a contract without a PO in the report, or another invoice row of a PO). */
+export async function addManualPoLine(projectId: string, l: PoLineInput, by: string): Promise<string> {
+  const id = randomUUID();
+  const lineNo = 1000 + (await select(PO, { eq: { project_id: projectId }, limit: 5000 })).length;
+  await upsert(PO, [{
+    id, project_id: projectId, line_no: lineNo, source: 'manual', vendor: l.vendor, po_no: l.poNo, po_date: l.poDate, scope: l.scope, po_value: l.poValue,
+    invoice_no: l.invoiceNo, invoice_date: l.invoiceDate, invoice_value: l.invoiceValue, payment_value: l.paymentValue, payment_date: l.paymentDate,
+    status: l.status, imported_at: new Date().toISOString(), imported_by: by,
+  }]);
+  return id;
+}
+export async function deletePoLine(projectId: string, id: string) {
+  if (!projectId || !id) return;
+  await remove(PO, { project_id: projectId, id, source: 'manual' });
 }

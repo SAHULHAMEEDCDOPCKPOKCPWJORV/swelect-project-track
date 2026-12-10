@@ -95,6 +95,9 @@ export default function ContractsView() {
 
       {shown === 'po' ? (
         <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast} packageOf={(id) => pkgOfAct.get(id) ?? null}
+          onAddContract={(c) => run(() => api.addPoContract(pid!, c), 'Contract added')}
+          onAddInvoice={(vendor, poNo) => run(() => api.addPoInvoice(pid!, vendor, poNo), 'Invoice row added – double-click its cells to fill it')}
+          onDeleteLine={(lineId) => run(() => api.deletePoLine(pid!, lineId), 'Removed')}
           onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}
           onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))}
           onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}

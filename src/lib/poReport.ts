@@ -17,9 +17,14 @@ export interface PoLine {
   paymentValue: number | null;
   paymentDate: string;
   status: string;
+  /** 'report' = from the imported PO report (replaced by the next import); 'manual' = entered in the app (kept) */
+  source?: 'report' | 'manual';
 }
 export interface PoImportInfo { fileName: string; importedAt: string; importedBy: string }
-export type PoLineInput = Omit<PoLine, 'id' | 'projectId' | 'lineNo'>;
+export type PoLineInput = Omit<PoLine, 'id' | 'projectId' | 'lineNo' | 'source'>;
+/** A PO number for a contract that has no PO yet (shown as "PO not issued"). */
+export const NO_PO_PREFIX = 'NOPO-';
+export const hasInvoice = (l: Pick<PoLine, 'invoiceNo' | 'invoiceValue' | 'invoiceDate'>) => !!(l.invoiceNo || l.invoiceDate || (l.invoiceValue ?? 0) > 0);
 
 export const normCode = (s: unknown) => String(s ?? '').replace(/[\s ]+/g, '').toUpperCase();
 const clean = (s: unknown) => String(s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
@@ -212,7 +217,7 @@ export function poByVendor(lines: PoLine[], links: PoLinks = {}, acts: ActLike[]
       workDone, invoiced, balanceToInvoice: r2(poValue - invoiced), invoicedPct: pctOf(invoiced, poValue), paidBasic, paidPct: pctOf(paidBasic, poValue),
       paid: sum((p) => p.paidAmount), paidInvoices: ls.filter((l) => isPaid(l.status)).length,
       payable: workDone == null ? null : r2(withProg.reduce((s, p) => s + (p.payable ?? 0), 0)),
-      notPaidValue: r2(unpaid.reduce((s, l) => s + (l.invoiceValue ?? 0), 0)), notPaidInvoices: unpaid.length, invoices: ls.length,
+      notPaidValue: r2(unpaid.reduce((s, l) => s + (l.invoiceValue ?? 0), 0)), notPaidInvoices: unpaid.length, invoices: ls.filter(hasInvoice).length,
     });
   }
   return out.sort((a, b) => b.poValue - a.poValue || a.vendor.localeCompare(b.vendor));

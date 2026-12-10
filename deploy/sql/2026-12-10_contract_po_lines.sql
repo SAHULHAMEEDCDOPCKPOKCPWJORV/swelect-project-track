@@ -26,3 +26,8 @@ create table if not exists public.swelect_contract_po_lines (
 );
 create index if not exists swelect_contract_po_lines_project_idx on public.swelect_contract_po_lines (project_id, line_no);
 alter table public.swelect_contract_po_lines enable row level security;
+
+-- Later the same day: contracts entered in the app (kept when a new report is imported). The OHTL and
+-- "Statutory approvals & CEIG inspection" contracts of the four projects were added this way, linked to the
+-- whole section, contractor as on the Contractor packages tab, PO number "NOPO-n" (shown as "PO not issued").
+alter table public.swelect_contract_po_lines add column if not exists source text not null default 'report';

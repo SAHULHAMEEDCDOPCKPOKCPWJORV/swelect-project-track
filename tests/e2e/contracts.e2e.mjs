@@ -125,11 +125,29 @@ check('PO No changed, its progress link follows', rn.data.poLines[0].poNo === '4
 check('contractor renamed', (await E({ action: 'editPo', vendor: 'ABC CIVIL', poNo: '4500000009', field: 'vendor', value: 'abc civil pvt ltd' })).data.poLines[0].vendor === 'ABC CIVIL PVT LTD');
 check('admin@ cannot edit PO rows (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'editPoLine', id: l0.id, field: 'invoiceNo', value: 'x' })).status === 403);
 check('unknown invoice row refused (404)', (await E({ action: 'editPoLine', id: 'nope', field: 'invoiceNo', value: 'x' })).status === 404);
+// contracts entered in the app (e.g. OHTL, CEIG without a PO in the report)
+const ac = await E({ action: 'addContract', vendor: 'gg engg corp', scope: 'Statutory approvals & CEIG inspection', sections: [ohtl] });
+const ceig = ac.data.poLines?.find((l) => l.vendor === 'GG ENGG CORP');
+check('contract added without a PO number', ac.status === 200 && ceig?.poNo === 'NOPO-1' && ceig?.source === 'manual' && ac.data.poLinks['NOPO-1']?.activityIds.length > 0, JSON.stringify(ac.data).slice(0, 300));
+check('contract needs contractor and scope', (await E({ action: 'addContract', vendor: '', scope: 'x' })).status === 400);
+check('duplicate PO No refused (409)', (await E({ action: 'addContract', vendor: 'A', scope: 'x', poNo: '4500000009' })).status === 409);
+const inv = await E({ action: 'addInvoice', vendor: 'GG ENGG CORP', poNo: 'NOPO-1' });
+const invRows = inv.data.poLines.filter((l) => l.poNo === 'NOPO-1');
+check('invoice row added to the contract', invRows.length === 2, String(invRows.length));
+const reimp = await E({ action: 'importPo', fileName: 'po3.xlsx', lines: [po('ABC CIVIL PVT LTD', '4500000009', 1000000, 'I-1', 200000, 'PAYMENT DONE', 210000)] });
+check('import keeps contracts added in the app', reimp.data.poLines.filter((l) => l.poNo === 'NOPO-1').length === 2 && reimp.data.poLines.length === 3, String(reimp.data.poLines?.length));
+const repRow = reimp.data.poLines.find((l) => l.source === 'report');
+check('report rows cannot be removed here', (await E({ action: 'deletePoLine', id: repRow.id })).status === 400);
+check('admin@ cannot add contracts (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'addContract', vendor: 'X', scope: 'Y' })).status === 403);
+const d1 = await E({ action: 'deletePoLine', id: invRows[1].id });
+check('added invoice row removed', d1.status === 200 && d1.data.poLines.filter((l) => l.poNo === 'NOPO-1').length === 1);
+const d2 = await E({ action: 'deletePoLine', id: invRows[0].id });
+check('added contract removed with its link', d2.data.poLines.every((l) => l.poNo !== 'NOPO-1') && !d2.data.poLinks['NOPO-1']);
 check('admin@ sees PO rows', (await mgmt.call('GET', `${P}/contracts`)).data.poLines?.length === 1);
 
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));
-check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED', 'CONTRACT_PO_IMPORTED', 'CONTRACT_PO_LINKED', 'CONTRACT_PO_EDITED'].every((a) => acts2.has(a)), [...acts2].join(','));
+check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED', 'CONTRACT_PO_IMPORTED', 'CONTRACT_PO_LINKED', 'CONTRACT_PO_EDITED', 'CONTRACT_PO_ADDED', 'CONTRACT_PO_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
 
 await plan.call('DELETE', P, { password: 'pw-c1', declaration: true });
 

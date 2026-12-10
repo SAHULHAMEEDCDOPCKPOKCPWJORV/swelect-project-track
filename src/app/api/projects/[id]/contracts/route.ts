@@ -9,6 +9,9 @@
 //        { action: 'importPo', fileName, lines: [...] }   replace this project's rows of the Project-wise PO report
 //        { action: 'editPo', vendor, poNo, field: 'vendor'|'poNo'|'poDate'|'scope'|'poValue', value }   change a PO (all its invoice rows)
 //        { action: 'editPoLine', id, field: 'invoiceNo'|'invoiceDate'|'invoiceValue'|'paymentValue'|'paymentDate'|'status', value }
+//        { action: 'addContract', vendor, poNo?, poDate?, scope, poValue?, sNos?, sections? }   a contract entered in the app (kept on import)
+//        { action: 'addInvoice', vendor, poNo }          another (empty) invoice row of a PO, filled by double-click
+//        { action: 'deletePoLine', id }                  remove a row entered in the app (report rows cannot be removed)
 //        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null }   progress of a PO: its activities (S.No) or an entered %
 // Physical progress is not stored here: it is read live from the Master Schedule.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
@@ -16,8 +19,8 @@ import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
 import { canEditModule } from '@/lib/access';
 import { packageActivities, rupees, snoListText, type ContractPackage } from '@/lib/contracts';
-import { addPayment, deletePackage, deletePayment, getPackage, getPayment, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
-import { normCode, type PoLineInput } from '@/lib/poReport';
+import { addPayment, deletePackage, deletePayment, getPackage, getPayment, addManualPoLine, deletePoLine, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
+import { NO_PO_PREFIX, hasInvoice, normCode, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -198,6 +201,59 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     await replacePoLines(id, lines, info);
     const pos = (ls: { vendor: string; poNo: string }[]) => new Set(ls.map((l) => `${l.vendor}|${l.poNo}`)).size;
     await log({ action: 'CONTRACT_PO_IMPORTED', activityName: info.fileName, fieldName: 'PO report', oldValue: before.length ? `${before.length} invoice rows, ${pos(before)} POs` : null, newValue: `${lines.length} invoice rows, ${pos(lines)} POs, ${new Set(lines.map((l) => l.vendor)).size} contractors` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'addContract') {
+    const vendor = text(b.vendor, 160, 'Contractor').toUpperCase();
+    const scope = text(b.scope, 300, 'Scope of work');
+    if (!vendor || !scope) throw new HttpError(400, 'Enter the contractor and the scope of work');
+    const lines = await listPoLines(id);
+    let poNo = text(b.poNo, 40, 'PO No');
+    if (poNo && lines.some((l) => l.poNo === poNo)) throw new HttpError(409, `PO ${poNo} is already in this project`);
+    if (!poNo) { let n = 1; while (lines.some((l) => l.poNo === `${NO_PO_PREFIX}${n}`)) n++; poNo = `${NO_PO_PREFIX}${n}`; }
+    const poDate = text(b.poDate, 40, 'PO date');
+    if (poDate && !isDate(poDate)) throw new HttpError(400, 'PO date must be a date');
+    const pv = b.poValue == null || b.poValue === '' ? null : Number(b.poValue);
+    if (pv != null && (!Number.isFinite(pv) || pv < 0 || pv > 1e12)) throw new HttpError(400, 'PO value must be 0 or more (₹)');
+    // activities: by S.No and/or whole sections
+    const acts: Activity[] = await store.listActivities(id);
+    const bySno = new Map(acts.map((a) => [Number(a.sNo), a]));
+    const sNos = Array.isArray(b.sNos) ? (b.sNos as unknown[]).map(Number) : [];
+    const missing = sNos.filter((n) => !bySno.has(n));
+    if (missing.length) throw new HttpError(400, `No activity with S.No ${snoListText(missing)} in this project`);
+    const secs = Array.isArray(b.sections) ? (b.sections as unknown[]).map(String) : [];
+    const ownSections = [...new Set(acts.map((a) => a.section))];
+    const badSec = secs.filter((x) => !ownSections.some((o) => norm(o) === norm(x)));
+    if (badSec.length) throw new HttpError(400, `Not a section of this project: ${badSec.join(', ')}`);
+    const ids = [...new Set([...sNos.map((n) => bySno.get(n)!.activityId), ...acts.filter((a) => secs.some((x) => norm(x) === norm(a.section))).map((a) => a.activityId)])];
+    await addManualPoLine(id, { vendor, poNo, poDate, scope, poValue: pv == null ? null : Math.round(pv * 100) / 100, invoiceNo: '', invoiceDate: '', invoiceValue: null, paymentValue: null, paymentDate: '', status: 'WIP' }, u.email);
+    if (ids.length) { const links = await getPoLinks(id); links[poNo] = { activityIds: ids, manualPct: null }; await setPoLinks(id, links); }
+    const snoTxt = ids.length ? `S.No ${snoListText(acts.filter((a) => ids.includes(a.activityId)).map((a) => Number(a.sNo)))}` : 'no activities linked';
+    await log({ action: 'CONTRACT_PO_ADDED', activityName: `${vendor} – ${poNo.startsWith(NO_PO_PREFIX) ? 'PO not issued' : `PO ${poNo}`}`, fieldName: 'contract', oldValue: null, newValue: `${scope} | ${pv == null ? 'PO value not entered' : rupees(pv)} | ${snoTxt}` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'addInvoice') {
+    const lines = await listPoLines(id);
+    const po = lines.filter((l) => l.poNo === b.poNo && l.vendor === b.vendor);
+    if (!po.length) throw new HttpError(404, 'PO not found in this project');
+    const f = po[0];
+    await addManualPoLine(id, { vendor: f.vendor, poNo: f.poNo, poDate: f.poDate, scope: f.scope, poValue: f.poValue, invoiceNo: '', invoiceDate: '', invoiceValue: null, paymentValue: null, paymentDate: '', status: 'WIP' }, u.email);
+    await log({ action: 'CONTRACT_PO_EDITED', activityName: `${f.vendor} – PO ${f.poNo}`, fieldName: 'Invoice row', oldValue: null, newValue: 'added' });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'deletePoLine') {
+    const lines = await listPoLines(id);
+    const line = lines.find((l) => l.id === b.id);
+    if (!line) throw new HttpError(404, 'Row not found in this project');
+    if (line.source !== 'manual') throw new HttpError(400, 'Rows from the PO report cannot be removed here; they change with the next import');
+    await deletePoLine(id, line.id);
+    const rest = lines.filter((l) => l.id !== line.id && l.poNo === line.poNo);
+    if (!rest.length) { const links = await getPoLinks(id); if (links[line.poNo]) { delete links[line.poNo]; await setPoLinks(id, links); } }
+    await log({ action: rest.length ? 'CONTRACT_PO_EDITED' : 'CONTRACT_PO_DELETED', activityName: `${line.vendor} – PO ${line.poNo}`, fieldName: rest.length ? 'Invoice row' : 'contract',
+      oldValue: hasInvoice(line) ? `${line.invoiceNo || 'invoice'} ${line.invoiceValue != null ? rupees(line.invoiceValue) : ''}`.trim() : line.scope, newValue: null });
     return ok(await load(id));
   }
 
