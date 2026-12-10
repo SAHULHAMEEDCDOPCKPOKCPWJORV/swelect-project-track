@@ -1,25 +1,25 @@
 // Storage for Contractor & Payments: tables swelect_contract_packages and swelect_contract_payments
 // (one row per package, one row per payment, so two people entering payments at once never overwrite each other).
 import { randomUUID } from 'node:crypto';
-import type { ContractPackage, ContractPayment } from '@/lib/contracts';
+import type { ActivityValue, ContractPackage, ContractPayment } from '@/lib/contracts';
 import { remove, select, upsert, type Row } from './db';
 
 const PKG = 'swelect_contract_packages';
 const PAY = 'swelect_contract_payments';
 
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? safeJson(v, []) : []);
-const obj = (v: unknown): Record<string, number> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, number>) : typeof v === 'string' ? safeJson(v, {}) : {});
+const obj = (v: unknown): Record<string, ActivityValue> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, ActivityValue>) : typeof v === 'string' ? safeJson(v, {}) : {});
 function safeJson<T>(s: string, d: T): T { try { return JSON.parse(s) as T; } catch { return d; } }
 const num = (v: unknown): number | null => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 const toPkg = (r: Row): ContractPackage => ({
   id: String(r.id), projectId: String(r.project_id), sort: Number(r.sort) || 0, name: String(r.name ?? ''), contractor: String(r.contractor ?? ''),
-  activityIds: arr(r.activity_ids), sections: arr(r.sections), contractValue: num(r.contract_value), retentionPct: num(r.retention_pct) ?? 0,
-  weights: obj(r.weights), note: String(r.note ?? ''), updatedAt: r.updated_at ?? undefined, updatedBy: r.updated_by ?? undefined,
+  activityIds: arr(r.activity_ids), sections: arr(r.sections), contractValue: num(r.contract_value),
+  values: obj(r.activity_values), note: String(r.note ?? ''), updatedAt: r.updated_at ?? undefined, updatedBy: r.updated_by ?? undefined,
 });
 const fromPkg = (p: ContractPackage, by: string): Row => ({
   id: p.id, project_id: p.projectId, sort: p.sort, name: p.name, contractor: p.contractor, activity_ids: p.activityIds, sections: p.sections,
-  contract_value: p.contractValue, retention_pct: p.retentionPct, weights: p.weights, note: p.note, updated_at: new Date().toISOString(), updated_by: by,
+  contract_value: p.contractValue, activity_values: p.values ?? {}, note: p.note, updated_at: new Date().toISOString(), updated_by: by,
 });
 const toPay = (r: Row): ContractPayment => ({
   id: String(r.id), packageId: String(r.package_id), projectId: String(r.project_id), paidOn: String(r.paid_on ?? ''), ref: String(r.ref ?? ''),

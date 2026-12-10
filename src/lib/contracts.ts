@@ -1,18 +1,16 @@
 // CONTRACTOR & PAYMENTS — one contractor package = a group of Master Schedule activities given to one contractor.
-// Physical progress comes live from the Master Schedule; only the money side (contract value, retention,
-// payments) is entered on the page. All figures follow the usual running-account (RA) bill method:
+// Progress % comes live from the Master Schedule. The money is entered on the page, per activity:
 //
-//   Work done %            = weighted average of the package activities' progress %
-//                            (weight = the activity's value share; by default its planned duration in days)
-//   Value of work done     = contract value × work done %
-//   Retention held         = value of work done × retention %   (released at completion / after DLP)
-//   Payable to date        = value of work done − retention
-//   Paid to date           = sum of the payments entered
-//   Due now                = payable to date − paid to date      (negative = paid ahead of work: advance)
-//   Balance contract value = contract value − paid to date       (what is still to be paid in total)
-//   Paid %                 = paid to date ÷ contract value
-//   Balance to pay %       = 100 − paid %
+//   Value share       = the activity's amount in the work order (₹, entered)
+//   Work done value   = the amount for the work done / billed so far (₹, entered)
+//   Pending payment   = value share − work done value
+//
+// Package and project totals add these up. Contract value is the work-order amount entered for the package
+// (or, if it is not entered, the sum of the value shares). Paid to date is the sum of the payments entered.
 import type { Activity } from './types';
+
+/** Amounts entered for one activity (₹). */
+export interface ActivityValue { share?: number | null; done?: number | null }
 
 export interface ContractPackage {
   id: string;
@@ -23,8 +21,7 @@ export interface ContractPackage {
   activityIds: string[]; // Master Schedule activity IDs in this package
   sections: string[]; // whole sections in this package (new activities in them are included automatically)
   contractValue: number | null; // ₹, as per work order (null = not entered yet)
-  retentionPct: number; // % kept back from each bill
-  weights: Record<string, number>; // activityId -> value share (any unit; normalised); missing = planned duration
+  values: Record<string, ActivityValue>; // activityId -> amounts entered
   note: string;
   updatedAt?: string;
   updatedBy?: string;
@@ -35,7 +32,7 @@ export interface ContractPayment {
   packageId: string;
   projectId: string;
   paidOn: string; // yyyy-mm-dd
-  ref: string; // RA bill no. / cheque / UTR
+  ref: string; // bill no. / cheque / UTR
   amount: number; // ₹
   note: string;
   createdAt?: string;
@@ -44,33 +41,30 @@ export interface ContractPayment {
 
 export interface ActivityLine {
   activity: Activity;
-  weight: number; // raw weight used
-  weightPct: number; // share of the package, %
   progress: number; // %
-  valueShare: number | null; // ₹ (contract value × weight %)
-  valueDone: number | null; // ₹ (value share × progress %)
-  custom: boolean; // weight set by hand (not the planned duration)
+  valueShare: number | null; // ₹ entered
+  valueDone: number | null; // ₹ entered
+  pending: number | null; // ₹ = share − done (null when no share entered)
 }
 
 export interface PackageSummary {
   pkg: ContractPackage;
   lines: ActivityLine[];
-  workDonePct: number; // 0..100
-  contractValue: number | null;
-  valueDone: number | null;
-  retention: number | null;
-  payable: number | null;
+  progressPct: number; // simple average of the activities' progress %
+  shareTotal: number | null; // Σ value share (null when none entered)
+  contractValue: number | null; // entered, else Σ value share
+  valueDone: number; // Σ work done value
+  pending: number | null; // Σ pending payment
+  workDonePct: number | null; // work done value ÷ contract value
   paid: number;
-  dueNow: number | null;
-  balance: number | null;
-  paidPct: number | null;
-  balancePct: number | null;
+  paidPct: number | null; // paid ÷ contract value
   payments: ContractPayment[];
   lastPaidOn: string | null;
 }
 
 const norm = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const amt = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /** The package's activities in Master Schedule order (listed IDs plus every activity of its whole sections). */
 export function packageActivities(pkg: Pick<ContractPackage, 'activityIds' | 'sections'>, acts: Activity[]): Activity[] {
@@ -79,73 +73,56 @@ export function packageActivities(pkg: Pick<ContractPackage, 'activityIds' | 'se
   return acts.filter((a) => ids.has(a.activityId) || secs.has(norm(a.section))).sort((a, b) => (a.sNo ?? 0) - (b.sNo ?? 0));
 }
 
-export function defaultWeight(a: Activity): number {
-  const d = Number(a.plannedDuration);
-  return Number.isFinite(d) && d > 0 ? d : 1;
-}
-
 export function summarize(pkg: ContractPackage, acts: Activity[], payments: ContractPayment[]): PackageSummary {
   const list = packageActivities(pkg, acts);
-  const raw = list.map((a) => {
-    const w = pkg.weights?.[a.activityId];
-    const custom = typeof w === 'number' && Number.isFinite(w) && w >= 0;
-    return { a, w: custom ? (w as number) : defaultWeight(a), custom };
+  const lines: ActivityLine[] = list.map((a) => {
+    const v = pkg.values?.[a.activityId] ?? {};
+    const share = amt(v.share), done = amt(v.done);
+    return { activity: a, progress: Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), valueShare: share, valueDone: done, pending: share == null ? null : r2(share - (done ?? 0)) };
   });
-  const total = raw.reduce((s, x) => s + x.w, 0);
-  const cv = pkg.contractValue != null && Number.isFinite(pkg.contractValue) ? pkg.contractValue : null;
-  const lines: ActivityLine[] = raw.map(({ a, w, custom }) => {
-    const weightPct = total > 0 ? (w / total) * 100 : 0;
-    const progress = Math.max(0, Math.min(100, Number(a.progressPercent) || 0));
-    const valueShare = cv == null ? null : (cv * weightPct) / 100;
-    return { activity: a, weight: w, weightPct, progress, valueShare, valueDone: valueShare == null ? null : (valueShare * progress) / 100, custom };
-  });
-  const workDonePct = total > 0 ? lines.reduce((s, l) => s + (l.weightPct * l.progress) / 100, 0) : 0;
+  const shares = lines.filter((l) => l.valueShare != null);
+  const shareTotal = shares.length ? r2(shares.reduce((s, l) => s + (l.valueShare ?? 0), 0)) : null;
+  const valueDone = r2(lines.reduce((s, l) => s + (l.valueDone ?? 0), 0));
+  const pend = lines.filter((l) => l.pending != null);
+  const cv = amt(pkg.contractValue) ?? shareTotal;
   const mine = payments.filter((p) => p.packageId === pkg.id).sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
   const paid = r2(mine.reduce((s, p) => s + (Number(p.amount) || 0), 0));
-  const valueDone = cv == null ? null : r2((cv * workDonePct) / 100);
-  const retention = valueDone == null ? null : r2((valueDone * (pkg.retentionPct || 0)) / 100);
-  const payable = valueDone == null || retention == null ? null : r2(valueDone - retention);
   return {
     pkg,
     lines,
-    workDonePct: r2(workDonePct),
+    progressPct: lines.length ? r2(lines.reduce((s, l) => s + l.progress, 0) / lines.length) : 0,
+    shareTotal,
     contractValue: cv,
     valueDone,
-    retention,
-    payable,
+    pending: pend.length ? r2(pend.reduce((s, l) => s + (l.pending ?? 0), 0)) : null,
+    workDonePct: cv ? r2((valueDone / cv) * 100) : null,
     paid,
-    dueNow: payable == null ? null : r2(payable - paid),
-    balance: cv == null ? null : r2(cv - paid),
     paidPct: cv ? r2((paid / cv) * 100) : null,
-    balancePct: cv ? r2(100 - (paid / cv) * 100) : null,
     payments: mine,
     lastPaidOn: mine.length ? mine[mine.length - 1].paidOn : null,
   };
 }
 
 export interface Totals {
-  contractValue: number; valueDone: number; retention: number; payable: number; paid: number; dueNow: number; balance: number;
-  workDonePct: number | null; paidPct: number | null; balancePct: number | null; complete: boolean; // complete: every package has a contract value
+  contractValue: number; valueDone: number; pending: number; paid: number;
+  progressPct: number | null; workDonePct: number | null; paidPct: number | null; withValue: number;
 }
 
-/** Project totals; the work done % is weighted by contract value (only packages that have one). */
+/** Project totals over all packages; percentages against the packages that have a contract value. */
 export function totals(rows: PackageSummary[]): Totals {
   const withCv = rows.filter((r) => r.contractValue != null);
-  const sum = (f: (r: PackageSummary) => number | null) => r2(withCv.reduce((s, r) => s + (f(r) ?? 0), 0));
-  const cv = sum((r) => r.contractValue);
-  const paidAll = r2(rows.reduce((s, r) => s + r.paid, 0));
+  const cv = r2(withCv.reduce((s, r) => s + (r.contractValue ?? 0), 0));
+  const done = r2(rows.reduce((s, r) => s + r.valueDone, 0));
+  const acts = rows.reduce((s, r) => s + r.lines.length, 0);
   return {
     contractValue: cv,
-    valueDone: sum((r) => r.valueDone),
-    retention: sum((r) => r.retention),
-    payable: sum((r) => r.payable),
-    paid: paidAll,
-    dueNow: sum((r) => r.dueNow),
-    balance: r2(cv - sum((r) => r.paid)),
-    workDonePct: cv > 0 ? r2((sum((r) => r.valueDone) / cv) * 100) : null,
-    paidPct: cv > 0 ? r2((sum((r) => r.paid) / cv) * 100) : null,
-    balancePct: cv > 0 ? r2(100 - (sum((r) => r.paid) / cv) * 100) : null,
-    complete: rows.length > 0 && withCv.length === rows.length,
+    valueDone: done,
+    pending: r2(rows.reduce((s, r) => s + (r.pending ?? 0), 0)),
+    paid: r2(rows.reduce((s, r) => s + r.paid, 0)),
+    progressPct: acts ? r2(rows.reduce((s, r) => s + r.progressPct * r.lines.length, 0) / acts) : null,
+    workDonePct: cv > 0 ? r2((r2(withCv.reduce((s, r) => s + r.valueDone, 0)) / cv) * 100) : null,
+    paidPct: cv > 0 ? r2((r2(withCv.reduce((s, r) => s + r.paid, 0)) / cv) * 100) : null,
+    withValue: withCv.length,
   };
 }
 

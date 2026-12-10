@@ -75,3 +75,7 @@ from (values
   ('CP-S31-7', 'PRJ-C6CE9038', 7, 'Statutory approvals & CEIG inspection', '[]'::jsonb, '["STATUTORY APPROVALS & CEIG INSPECTION"]'::jsonb, 'Section 7 of the Master Schedule')
 ) as v(id, project_id, sort, name, ids, sections, note)
 on conflict (id) do nothing;
+
+-- Later the same day: value share and work done value are entered per activity (weights and retention are no
+-- longer used by the app; their columns are kept, unused).
+alter table public.swelect_contract_packages add column if not exists activity_values jsonb not null default '{}'::jsonb;

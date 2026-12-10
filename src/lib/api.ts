@@ -40,7 +40,7 @@ export interface LiveChange { id: string; projectId: string; projectName: string
 export interface ManpowerEntry { activityId: string; date: string; planned?: number | null; actual?: number | null; siteIncharge?: string | null; remarks?: string | null; offDayWork?: boolean }
 export interface ContractsData { packages: ContractPackage[]; payments: ContractPayment[]; canEdit?: boolean }
 /** A package as sent for saving: activities by S.No (as in the Master Schedule) and/or whole sections. */
-export type PackageInput = Partial<Omit<ContractPackage, 'activityIds'>> & { sNos?: number[]; activityIds?: string[] };
+export type PackageInput = Partial<Omit<ContractPackage, 'activityIds' | 'values'>> & { sNos?: number[]; activityIds?: string[] };
 
 export interface ManpowerData {
   project: { id: string; name: string; location: string; capacityMw: number };
@@ -94,6 +94,7 @@ export const api = {
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
   contracts: (id: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`),
   saveContractPackage: (id: string, pkg: PackageInput) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'savePackage', package: pkg } }),
+  setContractValue: (id: string, packageId: string, activityId: string, field: 'share' | 'done', value: number | null) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'setValue', packageId, activityId, field, value } }),
   deleteContractPackage: (id: string, packageId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePackage', id: packageId } }),
   addContractPayment: (id: string, p: { packageId: string; paidOn: string; ref: string; amount: number; note: string }) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'addPayment', ...p } }),
   updateContractPayment: (id: string, paymentId: string, patch: { paidOn?: string; ref?: string; amount?: number; note?: string }) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'updatePayment', id: paymentId, ...patch } }),

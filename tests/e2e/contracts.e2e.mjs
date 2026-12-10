@@ -42,6 +42,21 @@ check('package added by S.No', add.status === 200 && add.data.packages.length ==
 const pkg = add.data.packages[0];
 check('package holds the right activities', JSON.stringify(pkg.activityIds) === JSON.stringify(civil.slice(0, 3).map((a) => a.activityId)));
 
+// value share and work done value per activity -> pending payment
+const sv = (activityId, field, value) => plan.call('POST', `${P}/contracts`, { action: 'setValue', packageId: pkg.id, activityId, field, value });
+check('value share entered', (await sv(civil[0].activityId, 'share', 300000)).status === 200);
+check('work done value entered', (await sv(civil[0].activityId, 'done', 120000)).status === 200);
+const v2 = await sv(civil[1].activityId, 'share', 200000);
+const stored = v2.data.packages.find((x) => x.id === pkg.id).values;
+check('amounts stored per activity', stored[civil[0].activityId].share === 300000 && stored[civil[0].activityId].done === 120000 && stored[civil[1].activityId].share === 200000, JSON.stringify(stored));
+check('negative amount refused', (await sv(civil[0].activityId, 'done', -1)).status === 400);
+check('activity outside the package refused', (await sv(civil[3].activityId, 'share', 5)).status === 400);
+check('bad field refused', (await plan.call('POST', `${P}/contracts`, { action: 'setValue', packageId: pkg.id, activityId: civil[0].activityId, field: 'weight', value: 5 })).status === 400);
+const cleared = await sv(civil[1].activityId, 'share', null);
+check('clearing an amount removes it', !cleared.data.packages.find((x) => x.id === pkg.id).values[civil[1].activityId]);
+const kept = (await plan.call('POST', `${P}/contracts`, { action: 'savePackage', package: { ...pkg, contractor: 'Renamed' } })).data.packages.find((x) => x.id === pkg.id);
+check('saving the package keeps the amounts', kept.values[civil[0].activityId]?.share === 300000);
+
 const sec = await plan.call('POST', `${P}/contracts`, { action: 'savePackage', package: { name: 'OHTL', sections: [ohtl.toLowerCase()] } });
 check('package for a whole section (name matched without case)', sec.status === 200 && sec.data.packages.some((x) => x.sections[0] === ohtl));
 
@@ -60,6 +75,7 @@ check('package changed, payment kept', contract.contractor === 'ABC Construction
 // management view-only; actuals-only user has no access
 const mgmt = new Client(); await mgmt.login('admin@swelectes.com');
 const mg = await mgmt.call('GET', `${P}/contracts`);
+check('admin@ cannot enter amounts (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'setValue', packageId: pkg.id, activityId: civil[0].activityId, field: 'share', value: 1 })).status === 403);
 check('admin@ can view (canEdit false)', mg.status === 200 && mg.data.canEdit === false && mg.data.payments.length === 1, String(mg.status));
 check('admin@ cannot add payments (403)', (await mgmt.call('POST', `${P}/contracts`, { action: 'addPayment', packageId: pkg.id, paidOn: '2026-12-06', amount: 5 })).status === 403);
 const usr = new Client(); await usr.login('user@swelectes.com');
@@ -79,7 +95,7 @@ check('package removed', delPkg.status === 200 && delPkg.data.packages.length ==
 
 const hist = (await plan.call('GET', `/api/audit?projectId=${p.id}`)).data.logs ?? [];
 const acts2 = new Set(hist.map((l) => l.action));
-check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
+check('history: package added, changed, deleted, payment added and deleted', ['CONTRACT_PACKAGE_ADDED', 'CONTRACT_PACKAGE_CHANGED', 'CONTRACT_PACKAGE_DELETED', 'CONTRACT_VALUE_SET', 'CONTRACT_PAYMENT_ADDED', 'CONTRACT_PAYMENT_CHANGED', 'CONTRACT_PAYMENT_DELETED'].every((a) => acts2.has(a)), [...acts2].join(','));
 
 await plan.call('DELETE', P, { password: 'pw-c1', declaration: true });
 

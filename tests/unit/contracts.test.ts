@@ -14,64 +14,57 @@ const acts = [
   act(127, 'O1', 'OHTL – OVERHEAD TRANSMISSION LINE', 5, 40),
   act(128, 'O2', 'OHTL – OVERHEAD TRANSMISSION LINE', 5, 60),
 ];
-const pkg = (p: Partial<ContractPackage>): ContractPackage => ({ id: 'K1', projectId: 'P1', sort: 1, name: 'Civil', contractor: 'ABC', activityIds: [], sections: [], contractValue: null, retentionPct: 5, weights: {}, note: '', ...p });
-const pay = (amount: number, paidOn = '2026-11-01', packageId = 'K1'): ContractPayment => ({ id: `${packageId}-${paidOn}-${amount}`, packageId, projectId: 'P1', paidOn, ref: 'RA-1', amount, note: '' });
+const pkg = (p: Partial<ContractPackage>): ContractPackage => ({ id: 'K1', projectId: 'P1', sort: 1, name: 'Civil', contractor: 'ABC', activityIds: [], sections: [], contractValue: null, values: {}, note: '', ...p });
+const pay = (amount: number, paidOn = '2026-11-01', packageId = 'K1'): ContractPayment => ({ id: `${packageId}-${paidOn}-${amount}`, packageId, projectId: 'P1', paidOn, ref: 'Bill-1', amount, note: '' });
 
-test('work done % is weighted by planned duration by default', () => {
+test('progress % is the plain average of the activities', () => {
   const s = summarize(pkg({ activityIds: ['A', 'B', 'C'] }), acts, []);
-  // (10*100 + 30*50 + 60*0) / 100 = 25 %
-  assert.equal(s.workDonePct, 25);
-  assert.deepEqual(s.lines.map((l) => Math.round(l.weightPct)), [10, 30, 60]);
+  assert.equal(s.progressPct, 50); // (100 + 50 + 0) / 3
   assert.equal(s.contractValue, null);
-  assert.equal(s.valueDone, null);
+  assert.equal(s.shareTotal, null);
+  assert.equal(s.pending, null);
+  assert.ok(s.lines.every((l) => l.valueShare == null && l.valueDone == null && l.pending == null));
 });
 
-test('hand-set weights replace the duration', () => {
-  const s = summarize(pkg({ activityIds: ['A', 'B', 'C'], weights: { A: 1, B: 1, C: 2 } }), acts, []);
-  // (1*100 + 1*50 + 2*0) / 4 = 37.5 %
-  assert.equal(s.workDonePct, 37.5);
-  assert.ok(s.lines[0].custom);
-});
-
-test('RA bill figures: value done, retention, payable, paid, due, balance', () => {
-  const s = summarize(pkg({ activityIds: ['A', 'B', 'C'], contractValue: 1_000_000, retentionPct: 5 }), acts, [pay(100_000), pay(50_000, '2026-12-01'), pay(999, '2026-12-01', 'OTHER')]);
-  assert.equal(s.valueDone, 250_000); // 25 % of 10 L
-  assert.equal(s.retention, 12_500); // 5 % of value done
-  assert.equal(s.payable, 237_500);
-  assert.equal(s.paid, 150_000); // other package's payment not counted
-  assert.equal(s.dueNow, 87_500);
-  assert.equal(s.balance, 850_000);
+test('pending payment = value share − work done value, per activity and in total', () => {
+  const s = summarize(pkg({ activityIds: ['A', 'B', 'C'], values: { A: { share: 100000, done: 100000 }, B: { share: 300000, done: 120000 }, C: { share: 600000 } } }), acts, [pay(150000), pay(999, '2026-12-01', 'OTHER')]);
+  assert.deepEqual(s.lines.map((l) => l.pending), [0, 180000, 600000]);
+  assert.equal(s.shareTotal, 1000000);
+  assert.equal(s.contractValue, 1000000); // no contract value entered: sum of value shares
+  assert.equal(s.valueDone, 220000);
+  assert.equal(s.pending, 780000);
+  assert.equal(s.workDonePct, 22);
+  assert.equal(s.paid, 150000); // other package's payment not counted
   assert.equal(s.paidPct, 15);
-  assert.equal(s.balancePct, 85);
-  assert.equal(s.lastPaidOn, '2026-12-01');
-  assert.equal(s.lines[0].valueShare, 100_000);
-  assert.equal(s.lines[1].valueDone, 150_000);
 });
 
-test('paid ahead of work shows a negative amount due (advance)', () => {
-  const s = summarize(pkg({ activityIds: ['C'], contractValue: 100_000 }), acts, [pay(20_000)]);
-  assert.equal(s.workDonePct, 0);
-  assert.equal(s.dueNow, -20_000);
+test('an entered contract value is used for the percentages', () => {
+  const s = summarize(pkg({ activityIds: ['A'], contractValue: 500000, values: { A: { share: 200000, done: 50000 } } }), acts, [pay(25000)]);
+  assert.equal(s.contractValue, 500000);
+  assert.equal(s.workDonePct, 10);
+  assert.equal(s.paidPct, 5);
+  assert.equal(s.pending, 150000);
 });
 
 test('a whole section includes all its activities, in S.No order', () => {
   const list = packageActivities({ activityIds: [], sections: ['ohtl – overhead transmission line'] }, acts);
   assert.deepEqual(list.map((a) => a.activityId), ['O1', 'O2']);
-  const s = summarize(pkg({ sections: ['OHTL – OVERHEAD TRANSMISSION LINE'] }), acts, []);
-  assert.equal(s.workDonePct, 50);
+  assert.equal(summarize(pkg({ sections: ['OHTL – OVERHEAD TRANSMISSION LINE'] }), acts, []).progressPct, 50);
 });
 
-test('project totals use packages that have a contract value', () => {
-  const a = summarize(pkg({ id: 'K1', activityIds: ['A', 'B', 'C'], contractValue: 1_000_000 }), acts, [pay(100_000)]);
-  const b = summarize(pkg({ id: 'K2', sections: ['OHTL – OVERHEAD TRANSMISSION LINE'], contractValue: 1_000_000, retentionPct: 0 }), acts, []);
-  const c = summarize(pkg({ id: 'K3', activityIds: ['A'] }), acts, []);
+test('project totals', () => {
+  const a = summarize(pkg({ id: 'K1', activityIds: ['A', 'B'], values: { A: { share: 100000, done: 100000 }, B: { share: 100000 } } }), acts, [pay(50000)]);
+  const b = summarize(pkg({ id: 'K2', activityIds: ['C'], contractValue: 800000, values: { C: { share: 800000, done: 200000 } } }), acts, []);
+  const c = summarize(pkg({ id: 'K3', sections: ['OHTL – OVERHEAD TRANSMISSION LINE'] }), acts, []);
   const t = totals([a, b, c]);
-  assert.equal(t.contractValue, 2_000_000);
-  assert.equal(t.valueDone, 750_000); // 2.5 L + 5 L
-  assert.equal(t.workDonePct, 37.5);
-  assert.equal(t.paid, 100_000);
+  assert.equal(t.contractValue, 1000000);
+  assert.equal(t.valueDone, 300000);
+  assert.equal(t.pending, 700000);
+  assert.equal(t.paid, 50000);
+  assert.equal(t.workDonePct, 30);
   assert.equal(t.paidPct, 5);
-  assert.equal(t.complete, false);
+  assert.equal(t.withValue, 2);
+  assert.equal(t.progressPct, 50); // (100 + 50 + 0 + 40 + 60) / 5
 });
 
 test('S.No lists', () => {

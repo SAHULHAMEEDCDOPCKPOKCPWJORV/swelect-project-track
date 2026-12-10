@@ -2,6 +2,7 @@
 //   GET  -> { packages, payments, canEdit }
 //   POST { action: 'savePackage', package: {...} }      add or change a contractor package
 //        { action: 'deletePackage', id }                 remove a package and its payments
+//        { action: 'setValue', packageId, activityId, field: 'share' | 'done', value }   value share / work done value of one activity
 //        { action: 'addPayment', packageId, paidOn, ref, amount, note }
 //        { action: 'updatePayment', id, paidOn?, ref?, amount?, note? }   change a payment (double-click on the page)
 //        { action: 'deletePayment', id }
@@ -80,18 +81,11 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!activityIds.length && !sections.length) throw new HttpError(400, 'Choose the activities (S.No) or a whole section for this package');
     const cv = x.contractValue == null || x.contractValue === '' ? null : Number(x.contractValue);
     if (cv != null && (!Number.isFinite(cv) || cv < 0 || cv > 1e12)) throw new HttpError(400, 'Contract value must be a positive amount in ₹');
-    const ret = x.retentionPct == null || x.retentionPct === '' ? 0 : Number(x.retentionPct);
-    if (!Number.isFinite(ret) || ret < 0 || ret > 50) throw new HttpError(400, 'Retention must be between 0 and 50 %');
-    const weights: Record<string, number> = {};
-    for (const [k, v] of Object.entries((x.weights ?? {}) as Record<string, unknown>)) {
-      const n = Number(v);
-      if (v == null || v === '') continue;
-      if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new HttpError(400, `Weight for ${k} must be a positive number`);
-      weights[k] = n;
-    }
     const pkg: ContractPackage = {
       id: before?.id ?? newPackageId(), projectId: id, sort: Number.isFinite(Number(x.sort)) ? Number(x.sort) : before?.sort ?? 999,
-      name, contractor: text(x.contractor, 120, 'Contractor'), activityIds, sections, contractValue: cv, retentionPct: ret, weights, note: text(x.note, 500, 'Note'),
+      name, contractor: text(x.contractor, 120, 'Contractor'), activityIds, sections, contractValue: cv,
+      values: before?.values ?? {}, // amounts per activity are changed with 'setValue' only
+      note: text(x.note, 500, 'Note'),
     };
     // one activity is paid through one contractor only
     const mine = new Set(packageActivities(pkg, acts).map((a) => a.activityId));
@@ -101,7 +95,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     }
     await savePackage(pkg, u.email);
     const desc = (q: ContractPackage | null) =>
-      q ? `${q.name} | ${q.contractor || 'contractor not entered'} | S.No ${snoListText(packageActivities(q, acts).map((a) => Number(a.sNo)))} | value ${rupees(q.contractValue)} | retention ${q.retentionPct}%` : null;
+      q ? `${q.name} | ${q.contractor || 'contractor not entered'} | S.No ${snoListText(packageActivities(q, acts).map((a) => Number(a.sNo)))} | value ${rupees(q.contractValue)}` : null;
     await log({ action: before ? 'CONTRACT_PACKAGE_CHANGED' : 'CONTRACT_PACKAGE_ADDED', activityName: pkg.name, fieldName: 'package', oldValue: desc(before), newValue: desc(pkg) });
     return ok(await load(id));
   }
@@ -112,6 +106,26 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const paid = (await listPayments(id)).filter((x) => x.packageId === before.id);
     await deletePackage(before.id);
     await log({ action: 'CONTRACT_PACKAGE_DELETED', activityName: before.name, fieldName: 'package', oldValue: `${before.name} | ${before.contractor} | ${paid.length} payment(s), ${rupees(paid.reduce((s, x) => s + x.amount, 0))}`, newValue: null });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'setValue') {
+    const pkg = typeof b.packageId === 'string' ? await getPackage(b.packageId) : null;
+    if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Package not found');
+    const field = b.field === 'share' || b.field === 'done' ? b.field : null;
+    if (!field) throw new HttpError(400, "field must be 'share' or 'done'");
+    const acts: Activity[] = await store.listActivities(id);
+    const act = packageActivities(pkg, acts).find((a) => a.activityId === b.activityId);
+    if (!act) throw new HttpError(400, 'That activity is not in this package');
+    const value = b.value == null || b.value === '' ? null : Number(b.value);
+    if (value != null && (!Number.isFinite(value) || value < 0 || value > 1e11)) throw new HttpError(400, 'Amount must be 0 or more (₹)');
+    const cur = { ...(pkg.values[act.activityId] ?? {}) };
+    const old = cur[field] ?? null;
+    cur[field] = value == null ? null : Math.round(value * 100) / 100;
+    if (cur.share == null && cur.done == null) delete pkg.values[act.activityId];
+    else pkg.values[act.activityId] = cur;
+    await savePackage(pkg, u.email);
+    await log({ action: 'CONTRACT_VALUE_SET', activityName: `${pkg.name} – S.No ${act.sNo} ${act.activityName}`, fieldName: field === 'share' ? 'Value share' : 'Work done value', oldValue: old == null ? null : rupees(old), newValue: value == null ? null : rupees(value) });
     return ok(await load(id));
   }
 
