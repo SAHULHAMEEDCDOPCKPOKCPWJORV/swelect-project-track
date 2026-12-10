@@ -320,23 +320,21 @@ export function splitTotal(total: number, acts: { activityId: string; plannedMan
 
 export interface DayTotal {
   date: string;
-  /** The day's manpower count as shown on the Today's Manpower card: the number in that date's activity cells (the highest when they differ). */
-  count: number;
-  /** true when every activity with a number that day has the same number */
-  same: boolean;
+  /** People on site that day = the sum of the activities' manpower that day. */
+  total: number;
   parts: { activityId: string; actual: number }[];
 }
-/** One row per date that has manpower, newest first: the count in that date's activity cells. */
+/** One row per date that has manpower, newest first. */
 export function dailyTotals(daily: MPDaily[], activityIds?: Set<string>): DayTotal[] {
   const m = new Map<string, DayTotal>();
   for (const r of daily) {
     if (r.actual == null || (activityIds && !activityIds.has(r.activityId))) continue;
-    const d = m.get(r.date) ?? { date: r.date, count: r.actual, same: true, parts: [] };
-    if (d.parts.length && r.actual !== d.parts[0].actual) d.same = false;
-    d.count = Math.max(d.count, r.actual);
+    const d = m.get(r.date) ?? { date: r.date, total: 0, parts: [] };
+    d.total += r.actual;
     d.parts.push({ activityId: r.activityId, actual: r.actual });
     m.set(r.date, d);
   }
   return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
+
 
