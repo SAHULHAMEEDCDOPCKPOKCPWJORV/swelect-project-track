@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, CalendarDays, Check, ListChecks, Lock, FileDown, FileSpreadsheet, HardHat, Layers, Plus, RefreshCw, Search, ShieldCheck, Trash2, UserRound, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ListChecks, Lock, FileDown, FileSpreadsheet, HardHat, Layers, Plus, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Empty, Field, Input, Modal, Select, Spinner, tooltipStyle } from '../ui';
@@ -61,12 +61,9 @@ export default function ManpowerView() {
   const [loadErr, setLoadErr] = useState('');
   const [daily, setDaily] = useState<MPDaily[]>([]);
   const [tab, setTab] = useState<Tab>('summary');
-  const [search, setSearch] = useState('');
-  const [actFilter, setActFilter] = useState('');
-  const [incFilter, setIncFilter] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [types, setTypes] = useState<DayTypes>({ work: true, holiday: true });
+  // The filter bar was removed (10-12-2026): the sheet, reports and exports show every activity and date.
+  const search: string = '', actFilter: string = '', incFilter: string = '', from: string = '', to: string = '';
+  const types: DayTypes = { work: true, holiday: true };
   const [detail, setDetail] = useState<string | null>(null);
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const pending = useRef(new Map<string, ManpowerEntry>());
@@ -237,24 +234,6 @@ export default function ManpowerView() {
 
       {views.length > 0 && <DayTotalCard civil={civil} daily={daily} data={data} today={today} canEdit={canEdit} pid={pid} reload={load} toast={toast} />}
 
-      {/* Dashboard summary: always from saved records (and the filters below). */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {[
-          { l: 'Total Actual Manpower', v: dash.actual.toLocaleString('en-IN'), s: 'man-days on site', c: 'text-emerald-300' },
-          { l: 'Days With Manpower', v: `${dash.daysWorked} / ${dash.daysTotal}`, s: 'of the working days so far', c: 'text-sky-300' },
-          { l: 'Overall Manpower %', v: fmtPct(dash.pct), s: 'days worked ÷ working days', c: '', color: bandOf(dash.pct) ? BAND_HEX[bandOf(dash.pct)!] : undefined },
-          { l: 'Active Activities', v: String(dash.activeActivities), s: 'running today', c: 'text-white' },
-          { l: 'Below 100% Manpower', v: String(dash.belowFull), s: 'activities with days missed', c: dash.belowFull ? 'text-rose-300' : 'text-white' },
-          { l: 'Total Site Incharges', v: String(dash.siteIncharges), s: 'assigned', c: 'text-violet-300' },
-        ].map((t) => (
-          <div key={t.l} className="rounded-xl border border-dark-700 bg-[#0b111c] px-4 py-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t.l}</div>
-            <div className={clsx('mt-1 font-mono text-2xl font-bold', t.c)} style={t.color ? { color: t.color } : undefined}>{t.v}</div>
-            <div className="text-[11px] text-slate-500">{t.s}{filtering ? ' · filtered' : ''}</div>
-          </div>
-        ))}
-      </div>
-
       {(flagged > 0 || orphans.length > 0) && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <AlertTriangle className="mr-1.5 inline h-4 w-4" />
@@ -262,27 +241,6 @@ export default function ManpowerView() {
           {orphans.length > 0 && <>{orphans.length} saved record{orphans.length === 1 ? ' belongs' : 's belong'} to activities no longer in the manpower sections ({[...new Set(orphans.map((o) => o.activityName || o.activityId))].slice(0, 4).join(', ')}). They are kept and included in the Excel export.</>}
         </div>
       )}
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-dark-700 bg-dark-900/80 p-3">
-        <Field label="Project">
-          <div className="flex items-center gap-2"><span className="max-w-[220px] truncate rounded-lg border border-dark-600 bg-dark-950 px-3 py-2 text-sm font-semibold text-white">{data.project.name}</span>
-            <Button variant="ghost" size="sm" onClick={() => setView('projects')}>Change</Button></div>
-        </Field>
-        <Field label="Search"><div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" /><Input className="w-48 pl-8" placeholder="Activity or S.No" value={search} onChange={(e) => setSearch(e.target.value)} /></div></Field>
-        <Field label="Activity"><Select value={actFilter} onChange={(e) => setActFilter(e.target.value)} className="w-56"><option value="">All activities ({views.length})</option>{views.map((v) => <option key={v.activity.activityId} value={v.activity.activityId}>{v.activity.sNo}. {v.activity.activityName}</option>)}</Select></Field>
-        <Field label="Site Incharge"><Select value={incFilter} onChange={(e) => setIncFilter(e.target.value)} className="w-44"><option value="">All</option>{incharges.map((n) => <option key={n} value={n}>{n}</option>)}</Select></Field>
-        <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-        <Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        <Field label="Days">
-          <div className="flex gap-1">
-            {([['work', 'Working days (incl. Sundays)'], ['holiday', 'Holidays']] as const).map(([k, l]) => (
-              <button key={k} onClick={() => setTypes((t) => ({ ...t, [k]: !t[k] }))} className={clsx('rounded-md border px-2.5 py-2 text-xs font-semibold', types[k] ? (k === 'work' ? 'border-brand-blue/60 bg-brand-blue/15 text-sky-200' : 'border-rose-400/60 bg-rose-500/15 text-rose-200') : 'border-dark-600 text-slate-500')}>{l}</button>
-            ))}
-          </div>
-        </Field>
-        {filtering && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setActFilter(''); setIncFilter(''); setFrom(''); setTo(''); setTypes({ work: true, holiday: true }); }}><X className="h-4 w-4" />Clear filters</Button>}
-      </div>
 
       <div className="flex flex-wrap gap-1 rounded-xl border border-dark-700 bg-dark-900 p-1">
         {([['summary', 'Manpower Sheet'], ['reports', 'Reports'], ['holidays', 'Holiday Calendar & Site Incharges']] as const).map(([k, l]) => (
@@ -714,7 +672,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast }
   const shown = all ? totals : totals.slice(0, 10);
 
   return (
-    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is shared automatically over the activities running that day (inside their Actual Start and End Dates in the Master Schedule) – by each activity's planned manpower when all have one, otherwise equally.">
+    <Card title="Today's Manpower" subtitle="Enter one number: the people on site that day. It is shared automatically over the activities running that day (inside their Actual Start and End Dates in the Master Schedule) – by each activity's planned manpower when all have one, otherwise equally. It then shows on that date everywhere: the Manpower Sheet (each running activity), this daily list, Reports and the Excel / PDF.">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_1fr]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
