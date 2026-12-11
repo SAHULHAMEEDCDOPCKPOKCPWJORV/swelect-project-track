@@ -111,6 +111,13 @@ export async function requireUser(opts: { edit?: boolean; admin?: boolean; modul
   return u;
 }
 
+/** Complete backups hold every record, including contracts and payments: full-rights admins only (never the actuals-only account). */
+export async function requireBackupAdmin(): Promise<SessionUser> {
+  const u = await requireUser({ admin: true, edit: true });
+  if (isActualsOnly(u) || levelOf(u, 'contracts') === 'none') throw new HttpError(403, 'Complete backups include contract and payment data, which your account cannot see.');
+  return u;
+}
+
 export function audit(u: SessionUser | null, entry: Partial<AuditLog> & { action: string; projectId: string }): AuditLog {
   return {
     id: randomUUID(),

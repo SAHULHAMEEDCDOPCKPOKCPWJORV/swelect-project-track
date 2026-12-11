@@ -1,4 +1,4 @@
-import { audit, handler, requireUser } from '@/server/auth';
+import { audit, handler, requireBackupAdmin } from '@/server/auth';
 import { getStore, HttpError } from '@/server/store';
 import { getFullBackupFile } from '@/server/fullBackup';
 
@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 /** Download one complete backup (encrypted ZIP). Admin only; every download is written to the history log. */
 export const GET = handler(async (_req: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const u = await requireUser({ admin: true, edit: true });
+  const u = await requireBackupAdmin();
   const { id } = await ctx.params;
   let got;
   try { got = await getFullBackupFile(id); } catch (e) { throw new HttpError(404, (e as Error).message); }

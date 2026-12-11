@@ -1,4 +1,4 @@
-import { audit, body, handler, ok, requireUser } from '@/server/auth';
+import { audit, body, handler, ok, requireBackupAdmin } from '@/server/auth';
 import { getStore, HttpError } from '@/server/store';
 import { backupDb } from '@/server/backupDb';
 import { backupKeyConfigured } from '@/server/backupCrypto';
@@ -9,7 +9,7 @@ export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
 /** Backup & Restore Management is for the full-rights account (Admin with edit rights). */
-const admin = () => requireUser({ admin: true, edit: true });
+const admin = () => requireBackupAdmin();
 const asHttp = (e: unknown) => (e instanceof HttpError ? e : new HttpError(400, (e as Error).message));
 const mb = (b: number) => `${(b / 1048576).toFixed(2)} MB`;
 const isDate = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);

@@ -9,6 +9,8 @@ import { PageHeader } from '../Brand';
 import { Button, Card, Modal } from '../ui';
 import { api, type BackupMeta } from '@/lib/api';
 import BackupManagement from './BackupManagement';
+import { canView } from '@/lib/access';
+import { isActualsOnly } from '@/lib/types';
 
 const KIND: Record<BackupMeta['kind'], { label: string; cls: string }> = {
   auto: { label: 'Automatic', cls: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
@@ -21,7 +23,9 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const size = (b: number) => (b > 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 export default function BackupView() {
-  const { toast, reloadProjects, reloadProject } = useApp();
+  const { toast, reloadProjects, reloadProject, user } = useApp();
+  // complete backups hold contracts & payments: never for accounts that cannot see them (user@swelectes.com)
+  const canSeeContracts = !isActualsOnly(user) && canView(user, 'contracts');
   const [rows, setRows] = useState<BackupMeta[] | null>(null);
   const [keep, setKeep] = useState(30);
   const [busy, setBusy] = useState('');
@@ -60,7 +64,7 @@ export default function BackupView() {
   return (
     <div className="space-y-5">
       <PageHeader title="Backup & Restore Management" subtitle="Complete application backups with verification, encrypted downloads and restore" />
-      <BackupManagement />
+      {canSeeContracts && <BackupManagement />}
 
       <div className="flex flex-wrap items-end justify-between gap-3 border-t border-dark-700 pt-5">
         <div>

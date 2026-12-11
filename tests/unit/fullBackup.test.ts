@@ -63,3 +63,13 @@ test('schedule: monthly on the 1st, weekly on the chosen day, else daily (India 
   assert.deepEqual(dueToday({ ...DEFAULT_SCHEDULE, daily: false }, new Date('2026-12-10T02:00:00Z')), []);
   assert.deepEqual(dueToday({ ...DEFAULT_SCHEDULE, monthly: false }, new Date('2026-12-31T20:00:00Z')), ['daily']);
 });
+
+test('user@swelectes.com never reaches Contractor & Payments, even with the Admin role', async () => {
+  const { canView, levelOf } = await import('../../src/lib/access');
+  const { isActualsOnly } = await import('../../src/lib/types');
+  const u = { email: 'user@swelectes.com', department: 'PLAN', role: 'Admin', canEdit: true, access: { contracts: 'edit' as const } };
+  assert.equal(levelOf(u, 'contracts'), 'none');
+  assert.equal(canView(u, 'contracts'), false);
+  assert.ok(isActualsOnly(u), 'complete backups (which hold contracts and payments) are refused for this account');
+  assert.equal(levelOf({ email: 'plan@swelectes.com', department: 'PLAN', role: 'Admin', canEdit: true }, 'contracts'), 'edit');
+});

@@ -1,4 +1,4 @@
-import { audit, handler, ok, requireUser } from '@/server/auth';
+import { audit, handler, ok, requireBackupAdmin } from '@/server/auth';
 import { getStore, HttpError } from '@/server/store';
 import { importBackupFile } from '@/server/fullRestore';
 
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /** Upload a downloaded complete backup (.zip.enc). It is decrypted, every checksum is verified, then it is added to the history. */
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser({ admin: true, edit: true });
+  const u = await requireBackupAdmin();
   const buf = Buffer.from(await req.arrayBuffer());
   if (!buf.length) throw new HttpError(400, 'No file received');
   let meta;

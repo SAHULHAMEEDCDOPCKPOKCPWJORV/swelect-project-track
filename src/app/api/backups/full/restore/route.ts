@@ -1,4 +1,4 @@
-import { audit, body, handler, ok, requireUser } from '@/server/auth';
+import { audit, body, handler, ok, requireBackupAdmin } from '@/server/auth';
 import { getStore, HttpError } from '@/server/store';
 import { jobProgress, setJob, startJob } from '@/server/fullBackup';
 import { applyRestore, previewRestore } from '@/server/fullRestore';
@@ -14,7 +14,7 @@ const MODES: RestoreMode[] = ['complete', 'project', 'tables', 'configuration', 
  * apply:   needs confirm = "RESTORE"; takes a verified safety backup first, then restores in one transaction.
  */
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser({ admin: true, edit: true });
+  const u = await requireBackupAdmin();
   const b = await body<{ action?: string; id?: string; mode?: RestoreMode; projectId?: string; tables?: string[]; confirm?: string }>(req);
   if (!b.id || !b.mode || !MODES.includes(b.mode)) throw new HttpError(400, 'Choose a backup and what to restore');
   const sel = { projectId: b.projectId, tables: Array.isArray(b.tables) ? b.tables.map(String) : undefined };
