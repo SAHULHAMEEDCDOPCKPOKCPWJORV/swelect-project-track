@@ -13,6 +13,7 @@ import type { PoLinks } from '@/lib/poReport';
 import { grouped, lakhs, parseSnoList, pct, rupees, snoListText, summarize, totals, type ContractPackage, type PackageSummary } from '@/lib/contracts';
 import { todayIso } from '@/lib/calendar';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
+import ContractCurves from './ContractCurves';
 import PoContractors from './PoContractors';
 
 export default function ContractsView() {
@@ -22,7 +23,7 @@ export default function ContractsView() {
   const [editing, setEditing] = useState<ContractPackage | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ContractPackage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'po' | 'packages' | null>(null);
+  const [tab, setTab] = useState<'po' | 'scurve' | 'packages' | null>(null);
   const pid = project?.id;
 
   const load = useCallback(async () => {
@@ -62,7 +63,7 @@ export default function ContractsView() {
     );
 
   const poVendors = data ? new Set(data.poLines.map((l) => l.vendor)).size : 0;
-  const shown = tab ?? (data && data.poLines.length ? 'po' : 'packages');
+  const shown = tab ?? (data && data.poLines.length ? 'po' : 'scurve');
 
   if (!project) return <Empty icon={<Wallet className="h-8 w-8" />} title="Open a project first" text="Contractor & Payments shows the contractor packages of the open project." />;
   if (err) return <Empty icon={<Wallet className="h-8 w-8" />} title="Could not load Contractor & Payments" text={err} action={<Button variant="outline" onClick={load}>Try again</Button>} />;
@@ -79,13 +80,14 @@ export default function ContractsView() {
             <Button variant="outline" onClick={() => import('@/lib/contractsExport').then((m) => m.exportContracts(project, activities, data.packages, data.payments, data.poLines, data.poLinks)).catch((e) => toast(e.message, 'err'))} disabled={!rows.length && !data.poLines.length}>
               <FileSpreadsheet className="h-4 w-4" />Excel
             </Button>
+            <Button variant={shown === 'packages' ? 'primary' : 'outline'} onClick={() => setTab(shown === 'packages' ? 'scurve' : 'packages')}><HandCoins className="h-4 w-4" />{shown === 'packages' ? 'Close contractor packages' : `Contractor packages (${rows.length})`}</Button>
             {canEdit && shown === 'packages' && <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button>}
           </div>
         }
       />
 
       <div role="tablist" aria-label="Contractor & Payments views" className="flex flex-wrap gap-2 border-b border-dark-700">
-        {([['po', `Purchase orders by contractor (${poVendors})`], ['packages', `Contractor packages (${rows.length})`]] as const).map(([k, label]) => (
+        {([['po', `Purchase orders by contractor (${poVendors})`], ['scurve', 'S-curves · contractor & heading']] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={shown === k} onClick={() => setTab(k)}
             className={clsx('-mb-px rounded-t-lg border border-b-0 px-4 py-2.5 text-base font-bold', shown === k ? 'border-dark-600 bg-dark-850 text-solar-gold' : 'border-transparent text-slate-300 hover:text-white')}>
             {label}
@@ -102,6 +104,8 @@ export default function ContractsView() {
           onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))}
           onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}
           onEditLine={(lineId, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (l.id === lineId ? { ...l, [field]: value } : l)) }), () => api.editPoLine(pid!, lineId, field, value))} />
+      ) : shown === 'scurve' ? (
+        <ContractCurves lines={data.poLines} links={data.poLinks} activities={activities} packageOf={(id) => pkgOfAct.get(id) ?? null} />
       ) : !rows.length ? (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contractor packages yet" text="A package is a group of Master Schedule activities given to one contractor (by S.No or a whole section). Enter each activity's value share and work done value to see the pending payment." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button> : undefined} />
       ) : (
