@@ -28,7 +28,15 @@ test('contract S-curve: PO, planned, actual work, invoiced, paid and pending at 
   assert.ok(n.planned > 900_000 && n.planned < 1_000_000, `planned ${n.planned}`);
   const first = c.points[0];
   assert.equal(first.actual, 0);
-  assert.ok(c.points.every((p, i) => i === 0 || (p.planned ?? 0) >= (c.points[i - 1].planned ?? 0)), 'planned never goes down');
+  const pl = c.points.filter((p) => p.planned != null).map((p) => p.planned!);
+  assert.ok(pl.every((v, i) => i === 0 || v >= pl[i - 1]), 'planned never goes down');
+  assert.equal(c.plannedEnd, '2026-03-02');
+  assert.ok(c.points.some((p) => p.date === '2026-03-01' && p.label === '01 Mar 26'), 'today is a checkpoint');
+  // forecast: starts at today's actual, reaches the full value after the planned finish (work is behind plan)
+  const f = c.points.filter((p) => p.forecast != null);
+  assert.equal(f[0].forecast, 750_000);
+  assert.equal(f.at(-1)!.forecast, 1_000_000);
+  assert.ok(c.forecastEnd! > c.plannedEnd!, `forecast ${c.forecastEnd} after planned ${c.plannedEnd}`);
   assert.ok(c.points.filter((p) => p.t > Date.UTC(2026, 2, 1)).every((p) => p.actual === null && p.paid === null), 'nothing actual after today');
 });
 
