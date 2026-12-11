@@ -227,7 +227,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
           <div className="overflow-x-auto rounded-xl border border-dark-600">
             <table className={tableCls}>
               <thead>
-                <tr>{['PO No / date', 'Scope of work', 'Work heading', 'Work progress from', 'Work progress %', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 4 && 'text-right')}>{h}</th>)}</tr>
+                <tr>{['PO No / date', 'Scope of work', 'Work heading', 'Work progress % (Master Schedule)', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {v.pos.map((p) => {
@@ -249,20 +249,15 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                             : <span><span className="font-semibold text-solar-gold">{contractWorkLabel(contractorWork([p], links, new Map()))}</span><span className="block text-xs text-slate-400">automatic{canEdit ? ' · double-click to type' : ''}</span></span>}
                           onCommit={(val) => onLink(p.poNo, { workHeading: String(val ?? '').trim() || null })} />
                       </td>
-                      <td className={clsx(td, 'min-w-[140px] max-w-[220px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
-                        <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: S.No' : 'Not linked'}
-                          display={snos.length ? <span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span> : undefined}
+                      <td className={clsx(td, 'min-w-[190px] max-w-[240px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
+                        <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: link S.No' : 'Not linked'}
+                          display={snos.length ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.activities.length === 1 ? '1 activity' : `${p.activities.length} activities`}</span></span> : undefined}
                           onCommit={(val) => {
                             const txt = String(val ?? '').trim();
                             const list = txt ? parseSnoList(txt) : [];
                             if (list === null) { toast('Write S.No like 86-96 or 112, 113, 120', 'err'); return; }
                             return onLink(p.poNo, { sNos: list });
                           }} />
-                      </td>
-                      <td className={clsx(td, num, 'min-w-[6.5rem] text-sky-300')}>
-                        <Editable label={`Work progress % for PO ${p.poNo}`} kind="percent" align="right" max={100} canEdit={canEdit} value={link?.manualPct ?? null} placeholder={canEdit ? 'Enter' : '—'}
-                          display={p.progress == null ? undefined : <span>{pct(p.progress)}{p.progressFrom === 'entered' && <span className="block text-xs font-normal text-slate-300">entered</span>}</span>}
-                          onCommit={(val) => onLink(p.poNo, { manualPct: val as number | null })} />
                       </td>
                       <td className={clsx(td, num, 'min-w-[8.5rem]')}>
                         <Editable label={`PO value of ${p.poNo}`} kind="money" align="right" value={p.poValue} display={p.poValue ? rupees(p.poValue) : undefined} placeholder={canEdit ? 'Enter' : '—'} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poValue', val as number | null)} />
