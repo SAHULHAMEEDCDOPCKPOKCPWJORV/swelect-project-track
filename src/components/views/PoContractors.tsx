@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import { FileUp, Info, Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { Button, Empty, Field, Input, Modal, Progress } from '../ui';
 import type { Activity, Project } from '@/lib/types';
+import { contractWorkLabel, contractorWork, headingFor, poScopeHeading } from '@/lib/workHeading';
 import { NO_PO_PREFIX, bundlesOf, hasInvoice, isPaid, poByVendor, poTotals, readPoReport, type PoGroup, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
 import { lakhs, parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
@@ -38,7 +39,7 @@ export default function PoContractors({ project, activities, lines, links, info,
   packageOf: (activityId: string) => string | null;
   project: Project; activities: Activity[]; lines: PoLine[]; links: PoLinks; info: PoImportInfo | null; canEdit: boolean;
   onImport: (p: { fileName: string; projectCode: string; lines: PoLineInput[] }) => Promise<boolean>;
-  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
+  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }) => Promise<boolean>;
   onEditPo: EditPo; onEditLine: EditLine;
   toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
@@ -101,10 +102,10 @@ export default function PoContractors({ project, activities, lines, links, info,
               <p className="mt-0.5 text-sm text-slate-300">One group per contract (PO), % of that contract&apos;s PO value. Work progress from the Master Schedule. Pending payment = work done − paid. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
             </header>
             <div className="p-4">
-              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.scope || 'PO', 25)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
+              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.activities.length ? contractWorkLabel(contractorWork([p], links, new Map())) : poScopeHeading(p, links), 28)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
               <div className="mt-5 text-base font-bold uppercase tracking-wide text-slate-100">Each contract — work progress by activity bundle (Master Schedule)</div>
               <div className="mt-2 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                {vendors.flatMap((v, vi) => v.pos.map((p, pi) => <ContractBox key={`${v.vendor}|${p.poNo}`} vendor={v.vendor} anchor={`po-${vi}`} n={v.pos.length > 1 ? pi + 1 : null} p={p} packageOf={packageOf} />))}
+                {vendors.flatMap((v, vi) => v.pos.map((p, pi) => <ContractBox key={`${v.vendor}|${p.poNo}`} vendor={v.vendor} anchor={`po-${vi}`} n={v.pos.length > 1 ? pi + 1 : null} p={p} links={links} />))}
               </div>
             </div>
           </section>
@@ -187,7 +188,7 @@ function PayableCell({ value }: { value: number | null }) {
 function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine, toast, packageOf, onAddInvoice, onDeleteLine }: {
   onAddInvoice: (vendor: string, poNo: string) => Promise<boolean>; onDeleteLine: (lineId: string) => Promise<boolean>;
   n: number; anchor: string; v: VendorSummary; links: PoLinks; canEdit: boolean; packageOf: (activityId: string) => string | null;
-  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }) => Promise<boolean>;
+  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }) => Promise<boolean>;
   onEditPo: EditPo; onEditLine: EditLine; toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
   const lineCount = v.invoices;
@@ -201,6 +202,12 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
             <h3 className="text-xl font-bold text-white">
               <Editable label={`Contractor name ${v.vendor}`} value={v.vendor} canEdit={canEdit} onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, v.pos[0].poNo, 'vendor', String(val)); }} />
             </h3>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-bold uppercase tracking-wide text-slate-300">Package of work:</span>
+            {contractorWork(v.pos, links, new Map()).map((w) => (
+              <span key={w.heading} className="rounded-md border border-solar-amber/40 bg-solar-amber/10 px-2 py-0.5 text-sm font-bold text-solar-gold">{w.heading}{v.poValue ? <span className="ml-1 font-mono text-xs font-semibold text-slate-300">{rupees(w.value)}</span> : null}</span>
+            ))}
           </div>
           <p className="mt-1 text-base text-slate-200">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'} · {v.invoices} invoice{v.invoices === 1 ? '' : 's'} · PO value <b className="font-mono">{rupees(v.poValue)}</b></p>
           {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Work progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
@@ -220,7 +227,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
           <div className="overflow-x-auto rounded-xl border border-dark-600">
             <table className={tableCls}>
               <thead>
-                <tr>{['PO No / date', 'Scope of work', 'Work progress from', 'Work progress %', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>)}</tr>
+                <tr>{['PO No / date', 'Scope of work', 'Work heading', 'Work progress from', 'Work progress %', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 4 && 'text-right')}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {v.pos.map((p) => {
@@ -235,6 +242,12 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                       </td>
                       <td className={clsx(td, 'min-w-[170px] max-w-[260px] whitespace-normal')}>
                         <Editable label={`Scope of work of ${p.poNo}`} value={p.scope} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'scope', String(val ?? ''))} />
+                      </td>
+                      <td className={clsx(td, 'min-w-[150px] max-w-[220px] whitespace-normal')}>
+                        <Editable label={`Work heading of ${p.poNo}`} canEdit={canEdit} value={link?.workHeading ?? ''} allowEmpty placeholder="automatic"
+                          display={link?.workHeading ? <span className="font-bold text-solar-gold">{link.workHeading}</span>
+                            : <span><span className="font-semibold text-solar-gold">{contractWorkLabel(contractorWork([p], links, new Map()))}</span><span className="block text-xs text-slate-400">automatic{canEdit ? ' · double-click to type' : ''}</span></span>}
+                          onCommit={(val) => onLink(p.poNo, { workHeading: String(val ?? '').trim() || null })} />
                       </td>
                       <td className={clsx(td, 'min-w-[140px] max-w-[220px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
                         <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: S.No' : 'Not linked'}
@@ -331,15 +344,16 @@ function Status({ s }: { s: string }) {
 
 
 /** One contract: its four figures and its work progress by activity bundle (contractor package, else Master Schedule section). */
-function ContractBox({ vendor, anchor, n, p, packageOf }: { vendor: string; anchor: string; n: number | null; p: PoGroup; packageOf: (activityId: string) => string | null }) {
-  const headingOf = (a: { activityId: string; section?: string }) => packageOf(a.activityId) ?? (a.section ? a.section.charAt(0) + a.section.slice(1).toLowerCase() : 'Other activities');
+function ContractBox({ vendor, anchor, n, p, links }: { vendor: string; anchor: string; n: number | null; p: PoGroup; links: PoLinks }) {
+  const headingOf = (a: { activityId: string; section?: string; activityName?: string }) => headingFor(links, p, a);
   const bundles = bundlesOf(p, headingOf);
+  const work = p.activities.length ? contractWorkLabel(contractorWork([p], links, new Map())) : poScopeHeading(p, links);
   return (
     <div className="rounded-lg border border-dark-600 bg-dark-900/40 p-3">
       <a href={`#${anchor}`} className="text-sm font-bold uppercase tracking-wide text-solar-gold hover:underline">{vendor}</a>
       {p.lines[0]?.source === 'package' && <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-300">from Contractor packages · PO not issued</span>}
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h5 className="text-base font-bold text-white">{n ? `Contract ${n}: ` : ''}{p.scope || '—'}</h5>
+        <h5 className="text-base font-bold text-white">{n ? `Contract ${n}: ` : ''}<span className="text-solar-gold">{work}</span>{p.scope ? <span className="block text-sm font-semibold text-slate-300">{p.scope}</span> : null}</h5>
         <span className="font-mono text-sm text-slate-300">{poLabel(p.poNo)} · {p.poValue ? rupees(p.poValue) : 'PO value not entered'}</span>
       </div>
       <div className="mt-1.5 grid grid-cols-4 gap-2 text-center text-sm">

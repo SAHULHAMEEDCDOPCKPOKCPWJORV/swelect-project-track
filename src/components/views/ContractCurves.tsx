@@ -9,6 +9,7 @@ import { C, tooltipStyle } from '../ui';
 import { useReducedMotion } from '../motion';
 import { poByVendor, type PoLine, type PoLinks } from '@/lib/poReport';
 import { contractorCurves, headingCurves, type Curve, type CurveAct } from '@/lib/contractCurves';
+import { contractWorkLabel, contractorWork, headingFor, poScopeHeading } from '@/lib/workHeading';
 import { todayIso } from '@/lib/calendar';
 
 export const SERIES = [
@@ -105,27 +106,29 @@ function Verdict({ c }: { c: Curve }) {
   return <p className={clsx('text-sm', lag != null && lag < -5 ? 'text-rose-300' : 'text-slate-300')}>{parts.join(' · ')}.</p>;
 }
 
-export default function ContractCurves({ lines, links, activities, packageOf }: {
-  lines: PoLine[]; links: PoLinks; activities: (CurveAct & { sNo: number | string; activityName: string })[]; packageOf: (activityId: string) => string | null;
+export default function ContractCurves({ lines, links, activities }: {
+  lines: PoLine[]; links: PoLinks; activities: (CurveAct & { sNo: number | string; activityName: string })[];
 }) {
   const today = todayIso();
   const vendors = useMemo(() => poByVendor(lines, links, activities), [lines, links, activities]);
   const { project, each } = useMemo(() => contractorCurves(vendors, activities, today), [vendors, activities, today]);
   const [sel, setSel] = useState<string>('__all');
-  const headingOf = (a: { activityId: string; section?: string }) => packageOf(a.activityId) ?? (a.section ? a.section.charAt(0) + a.section.slice(1).toLowerCase() : 'Other activities');
+  const work = useMemo(() => new Map(vendors.map((x) => [x.vendor, contractorWork(x.pos, links, new Map())])), [vendors, links]);
+  const workText = (vendor: string) => contractWorkLabel(work.get(vendor) ?? []);
   const v = vendors.find((x) => x.vendor === sel);
   const c = sel === '__all' ? project : each.find((x) => x.key === sel) ?? project;
-  const heads = useMemo(() => (v ? headingCurves(v, activities, headingOf, today) : []), [v, activities, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heads = useMemo(() => (v ? headingCurves(v, activities, (a, p) => headingFor(links, p, a), today, (p) => poScopeHeading(p, links)) : []), [v, activities, today, links]);
 
   if (!vendors.length) return <div className="rounded-2xl border border-dark-700 bg-dark-850 p-10 text-center text-slate-400">No contracts yet: import the PO report or add a contract on the Purchase orders tab.</div>;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2">
-        {[{ key: '__all', title: 'All contractors', value: project.value }, ...each.map((e) => ({ key: e.key, title: e.title, value: e.value }))].map((x) => (
+        {[{ key: '__all', title: 'All contractors', value: project.value, work: 'Whole project' }, ...each.map((e) => ({ key: e.key, title: e.title, value: e.value, work: workText(e.key) }))].map((x) => (
           <button key={x.key} onClick={() => setSel(x.key)}
-            className={clsx('rounded-xl border px-3 py-2 text-left transition', sel === x.key ? 'border-sky-400/70 bg-sky-500/15 ring-1 ring-sky-400/50' : 'border-dark-700 bg-dark-850 hover:border-dark-500')}>
+            className={clsx('max-w-[22rem] rounded-xl border px-3 py-2 text-left transition', sel === x.key ? 'border-sky-400/70 bg-sky-500/15 ring-1 ring-sky-400/50' : 'border-dark-700 bg-dark-850 hover:border-dark-500')}>
             <div className="text-sm font-bold text-slate-100">{x.title}</div>
+            <div className="text-xs font-semibold text-solar-gold">{x.work}</div>
             <div className="font-mono text-xs text-slate-400">{rupees(x.value)}</div>
           </button>
         ))}
@@ -135,6 +138,7 @@ export default function ContractCurves({ lines, links, activities, packageOf }: 
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="flex items-center gap-2 text-lg font-extrabold text-white"><LineIcon className="h-5 w-5 text-sky-300" />S-curve · {c.title}</h3>
+            {v && <p className="text-base font-bold text-solar-gold">Package of work: {workText(v.vendor)}</p>}
             <p className="text-sm text-slate-400">{c.sub} · contract value {rupees(c.value)} · cumulative ₹ over time</p>
           </div>
           <Legend />
@@ -150,7 +154,8 @@ export default function ContractCurves({ lines, links, activities, packageOf }: 
           <div className="grid gap-4 xl:grid-cols-2">
             {each.map((e) => (
               <button key={e.key} onClick={() => { setSel(e.key); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="rounded-2xl border border-dark-700 bg-dark-850 p-4 text-left transition hover:border-sky-400/50">
-                <div className="mb-2 flex items-baseline justify-between gap-2"><span className="text-base font-bold text-white">{e.title}</span><span className="font-mono text-sm text-slate-400">{rupees(e.value)}</span></div>
+                <div className="flex items-baseline justify-between gap-2"><span className="text-base font-bold text-white">{e.title}</span><span className="font-mono text-sm text-slate-400">{rupees(e.value)}</span></div>
+                <div className="mb-2 text-sm font-semibold text-solar-gold">{workText(e.key)}</div>
                 <Kpis c={e} small />
                 <div className="mt-3"><ContractSCurve c={e} height={260} compact /></div>
                 <div className="mt-1"><Verdict c={e} /></div>
@@ -160,12 +165,13 @@ export default function ContractCurves({ lines, links, activities, packageOf }: 
         </section>
       ) : heads.length > 0 && (
         <section>
-          <h3 className="mb-1 text-base font-bold text-white">Heading-wise S-curves · {v?.vendor}</h3>
-          <p className="mb-3 text-xs text-slate-400">Each heading is the contractor package of its activities, else its Master Schedule section. A PO&apos;s value, invoices and payments are shared across its headings by number of linked activities.</p>
+          <h3 className="mb-1 text-base font-bold text-white">Package of work · {v?.vendor}</h3>
+          <p className="mb-3 text-xs text-slate-400">Each heading (DC works, AC works, Switchyard works, …) comes from the activity names, or from the heading typed on the PO (Purchase orders tab, “Work heading”). A PO&apos;s value, invoices and payments are shared across its headings by number of linked activities.</p>
           <div className="grid gap-4 xl:grid-cols-2">
             {heads.map((h) => (
               <div key={h.key} className="rounded-2xl border border-dark-700 bg-dark-850 p-4">
-                <div className="mb-2 flex items-baseline justify-between gap-2"><span className="text-base font-bold text-white">{h.title}</span><span className="font-mono text-sm text-slate-400">{rupees(h.value)}</span></div>
+                <div className="mb-0.5 flex items-baseline justify-between gap-2"><span className="text-lg font-extrabold text-solar-gold">{h.title}</span><span className="font-mono text-sm text-slate-400">{rupees(h.value)}</span></div>
+                <div className="text-sm font-semibold text-white">{v?.vendor}</div>
                 <p className="mb-2 text-xs text-slate-500">{h.sub}</p>
                 <Kpis c={h} small />
                 <div className="mt-3"><ContractSCurve c={h} height={280} compact /></div>

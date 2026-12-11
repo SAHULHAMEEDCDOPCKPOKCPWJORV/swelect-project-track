@@ -9,7 +9,7 @@
 // A PO's value is shared equally by its linked activities (the same rule as work progress = plain average).
 import { isPaid, type PoGroup, type VendorSummary } from './poReport';
 
-export interface CurveAct { activityId: string; plannedStartDate?: string | null; plannedEndDate?: string | null; actualStartDate?: string | null; actualEndDate?: string | null; progressPercent: number | string; section?: string }
+export interface CurveAct { activityId: string; activityName?: string; plannedStartDate?: string | null; plannedEndDate?: string | null; actualStartDate?: string | null; actualEndDate?: string | null; progressPercent: number | string; section?: string }
 export interface CurvePoint { t: number; date: string; label: string; planned: number | null; po: number; actual: number | null; invoiced: number | null; paid: number | null; pending: number | null }
 export interface CurveNow { po: number; planned: number; actual: number; invoiced: number; paid: number; pending: number; plannedPct: number | null; actualPct: number | null; invoicedPct: number | null; paidPct: number | null; pendingPct: number | null }
 export interface Curve { key: string; title: string; sub: string; value: number; points: CurvePoint[]; now: CurveNow; hasPlan: boolean; hasActual: boolean; todayLabel: string | null }
@@ -101,21 +101,21 @@ export function contractorCurves(vendors: VendorSummary[], acts: CurveAct[], tod
   return { project, each };
 }
 
-/** Curves for each heading (activity bundle) of one contractor: package name, else Master Schedule section. */
-export function headingCurves(v: VendorSummary, acts: CurveAct[], headingOf: (a: { activityId: string; section?: string }) => string, todayIso: string): Curve[] {
+/** Curves for each work heading of one contractor (DC works, AC works, Switchyard works, …). */
+export function headingCurves(v: VendorSummary, acts: CurveAct[], headingOf: (a: CurveAct & { activityName?: string }, p: PoGroup) => string, todayIso: string, unlinkedHeading: (p: PoGroup) => string = () => 'Not linked to the Master Schedule'): Curve[] {
   const byId = new Map(acts.map((a) => [a.activityId, a]));
   const groups = new Map<string, Part[]>();
   const order: string[] = [];
   for (const p of v.pos) {
     const linked = p.activities.map((a) => byId.get(a.activityId)).filter((a): a is CurveAct => !!a);
     if (!linked.length) {
-      const h = 'Not linked to the Master Schedule';
+      const h = unlinkedHeading(p);
       if (!groups.has(h)) { groups.set(h, []); order.push(h); }
       groups.get(h)!.push({ po: p, share: 1, acts: [] });
       continue;
     }
     const m = new Map<string, CurveAct[]>();
-    for (const a of linked) { const h = headingOf(a); m.set(h, [...(m.get(h) ?? []), a]); }
+    for (const a of linked) { const h = headingOf(a, p); m.set(h, [...(m.get(h) ?? []), a]); }
     for (const [h, list] of m) {
       if (!groups.has(h)) { groups.set(h, []); order.push(h); }
       groups.get(h)!.push({ po: p, share: list.length / linked.length, acts: list });

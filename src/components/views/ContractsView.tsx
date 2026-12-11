@@ -105,7 +105,7 @@ export default function ContractsView() {
           onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}
           onEditLine={(lineId, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (l.id === lineId ? { ...l, [field]: value } : l)) }), () => api.editPoLine(pid!, lineId, field, value))} />
       ) : shown === 'scurve' ? (
-        <ContractCurves lines={data.poLines} links={data.poLinks} activities={activities} packageOf={(id) => pkgOfAct.get(id) ?? null} />
+        <ContractCurves lines={data.poLines} links={data.poLinks} activities={activities} />
       ) : !rows.length ? (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contractor packages yet" text="A package is a group of Master Schedule activities given to one contractor (by S.No or a whole section). Enter each activity's value share and work done value to see the pending payment." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contractor package</Button> : undefined} />
       ) : (
@@ -211,12 +211,13 @@ export default function ContractsView() {
 }
 
 // The PO's links after a change, shown at once while it is saved.
-function patchLinks(links: PoLinks, poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null }, acts: { sNo: number; activityId: string }[]): PoLinks {
-  const cur = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null };
+function patchLinks(links: PoLinks, poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }, acts: { sNo: number; activityId: string }[]): PoLinks {
+  const cur: PoLinks[string] = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null, workHeading: links[poNo]?.workHeading ?? null };
   if (patch.sNos !== undefined) cur.activityIds = acts.filter((a) => (patch.sNos ?? []).includes(Number(a.sNo))).map((a) => a.activityId);
   if (patch.manualPct !== undefined) cur.manualPct = patch.manualPct;
+  if (patch.workHeading !== undefined) cur.workHeading = patch.workHeading?.trim() || null;
   const next = { ...links };
-  if (!cur.activityIds.length && cur.manualPct == null) delete next[poNo];
+  if (!cur.activityIds.length && cur.manualPct == null && !cur.workHeading) delete next[poNo];
   else next[poNo] = cur;
   return next;
 }

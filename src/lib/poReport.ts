@@ -135,7 +135,7 @@ export async function readPoReport(file: File, projectCode: string) {
 }
 
 /** Which Master Schedule activities a PO's work is (by activity ID), or a progress % entered by hand. Kept by PO number. */
-export interface PoLink { activityIds: string[]; manualPct?: number | null }
+export interface PoLink { activityIds: string[]; manualPct?: number | null; /** package of work typed by the user, e.g. "DC works" */ workHeading?: string | null }
 export type PoLinks = Record<string, PoLink>;
 interface ActLike { activityId: string; sNo: number | string; activityName: string; progressPercent: number | string; section?: string }
 

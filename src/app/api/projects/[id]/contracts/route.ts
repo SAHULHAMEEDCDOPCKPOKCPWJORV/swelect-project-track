@@ -12,7 +12,7 @@
 //        { action: 'addContract', vendor, poNo?, poDate?, scope, poValue?, sNos?, sections? }   a contract entered in the app (kept on import)
 //        { action: 'addInvoice', vendor, poNo }          another (empty) invoice row of a PO, filled by double-click
 //        { action: 'deletePoLine', id }                  remove a row entered in the app (report rows cannot be removed)
-//        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null }   progress of a PO: its activities (S.No) or an entered %
+//        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null, workHeading?: string | null }   progress of a PO: its activities (S.No) or an entered %; its package of work
 // Physical progress is not stored here: it is read live from the Master Schedule.
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
@@ -359,7 +359,8 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const lines = await listPoLines(id);
     if (!poNo || !lines.some((l) => l.poNo === poNo)) throw new HttpError(404, 'PO not found in this project');
     const links = await getPoLinks(id);
-    const cur = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null };
+    const cur: { activityIds: string[]; manualPct: number | null; workHeading?: string | null } = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null, workHeading: links[poNo]?.workHeading ?? null };
+    const oldHeading = cur.workHeading ?? null;
     const acts: Activity[] = await store.listActivities(id);
     const bySno = new Map(acts.map((a) => [Number(a.sNo), a]));
     const show = (l: { activityIds: string[]; manualPct?: number | null }) =>
@@ -377,11 +378,14 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
       if (m != null && (!Number.isFinite(m) || m < 0 || m > 100)) throw new HttpError(400, 'Progress must be 0 to 100 %');
       cur.manualPct = m == null ? null : Math.round(m * 100) / 100;
     }
-    if (!cur.activityIds.length && cur.manualPct == null) delete links[poNo];
+    if (b.workHeading !== undefined) cur.workHeading = text(b.workHeading, 60, 'Work heading') || null;
+    if (!cur.workHeading) delete cur.workHeading;
+    if (!cur.activityIds.length && cur.manualPct == null && !cur.workHeading) delete links[poNo];
     else links[poNo] = cur;
     await setPoLinks(id, links);
     const vendor = lines.find((l) => l.poNo === poNo)?.vendor ?? '';
-    await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'progress from', oldValue: old, newValue: show(cur) });
+    if (b.workHeading !== undefined) await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'work heading', oldValue: oldHeading, newValue: cur.workHeading ?? '(automatic)' });
+    else await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'progress from', oldValue: old, newValue: show(cur) });
     return ok(await load(id));
   }
 
