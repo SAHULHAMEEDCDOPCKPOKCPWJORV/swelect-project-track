@@ -251,7 +251,7 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                       </td>
                       <td className={clsx(td, 'min-w-[140px] max-w-[220px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
                         <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: S.No' : 'Not linked'}
-                          display={snos.length ? <span><span className="font-mono font-semibold">S.No {snoListText(snos)}</span><span className="block text-sm text-slate-300">{p.activities.length === 1 ? p.activities[0].activityName : `${p.activities.length} activities (average)`}</span></span> : undefined}
+                          display={snos.length ? <span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span> : undefined}
                           onCommit={(val) => {
                             const txt = String(val ?? '').trim();
                             const list = txt ? parseSnoList(txt) : [];
