@@ -176,7 +176,9 @@ export default function ScheduleSheet() {
   const secColors = sectionColorMap(allSections);
   const inchargeNames = [...new Set(activities.map((a) => a.incharge).filter(Boolean))].sort();
   // Material quantity column (SCM weekly report, Qty BoM/PR): shown once any activity has a BoM quantity.
-  const showScm = activities.some((a) => a.bomQty != null);
+  // Quantity columns belong to the Rajasthan way of working (project with automatic progress): other projects do not show them.
+  const showQty = !!pm;
+  const showScm = showQty && activities.some((a) => a.bomQty != null);
   const wd = cal.countWorking(project!.plannedStartDate, project!.plannedEndDate);
   const toggle = (s: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(s)) n.delete(s); else n.add(s); return n; });
 
@@ -227,8 +229,8 @@ export default function ScheduleSheet() {
               <tr>
                 <th className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>
                 <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
-                <th className={clsx(th, 'text-right text-sky-300')}>{pm ? 'Total Qty' : 'Quantity'}{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
-                <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
+                {showQty && <th className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
+                {showQty && <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
                 {pm && <th className={clsx(th, 'text-right text-emerald-300')} title="Quantity completed / received and accepted. For approval milestones: the date the final approval was officially received.">Completed Qty / Approved on</th>}
                 {pm && <th className={clsx(th, 'text-right text-rose-300')}>Balance</th>}
                 {showScm && <th className={clsx(th, 'text-right text-amber-300')} title="Material quantity from the SCM report: the total to be supplied (Qty BoM/PR), not a delivered quantity">Qty (BoM/PR)</th>}
@@ -282,7 +284,7 @@ export default function ScheduleSheet() {
                               {r.status === 'On Hold' && <PauseCircle className="h-3.5 w-3.5 shrink-0 text-solar-amber" />}
                             </div>
                           </td>}
-                          {colEdit && canField('quantity') ? (
+                          {!showQty ? null : colEdit && canField('quantity') ? (
                             <>
                               {cellIn(a, 'quantity', 'number', { min: 0, step: 'any', placeholder: '—' })}
                               <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'uom' in draft[a.activityId] && 'bg-solar-amber/15')}>
@@ -433,10 +435,12 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         ) : <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>}
         {pmMode === 'quantity' && <Field label={`Completed / received qty${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" type="number" min={0} max={r.quantity ?? undefined} step="any" value={r.completedQty ?? ''} placeholder="0" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
         {pmMode === 'milestone' && <Field label="Final approval officially received on"><Input className="w-full" type="date" max={todayIso()} value={r.approvedOn ?? ''} onChange={(e) => set('approvedOn', e.target.value || null)} /></Field>}
-        <Field label={project?.progressModel ? 'Total quantity' : 'Quantity'}><Input className="w-full" type="number" min={0} step="any" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
+        {project?.progressModel && <>
+        <Field label="Total quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
         <Field label="Qty (BoM/PR) — SCM total"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.bomQty ?? ''} placeholder="—" onChange={(e) => set('bomQty', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="BoM unit"><Input className="w-full" list="uom-list" disabled={lock} value={r.bomUom ?? ''} placeholder="Nos, Meters…" onChange={(e) => set('bomUom', e.target.value)} /></Field>
+        </>}
       </div>
       <div className="mt-4 grid gap-3 rounded-xl border border-dark-700 bg-dark-950/50 p-3 md:grid-cols-3">
         <Field label="Planned duration (working days)"><Input className="w-full" type="number" min={0} disabled={lock || r.isMilestone} value={r.plannedDuration} onChange={(e) => set('plannedDuration', e.target.value)} /></Field>

@@ -110,14 +110,18 @@ function activityRow(a: Activity, x: ExportCtx) {
   const m = x.an.byId.get(a.activityId)!;
   return [a.sNo, a.activityId, a.activityName, a.section, a.department, a.incharge || '', a.isMilestone ? 0 : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate),
     a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
-    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks, a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.completedQty ?? '', fmt(a.approvedOn ?? null)];
+    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks,
+    // quantity columns only for a project with automatic progress (Rajasthan)
+    ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.completedQty ?? '', fmt(a.approvedOn ?? null)] : [])];
 }
 const ACT_COLS: Col[] = [
   { h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Dept', w: 7, align: 'center' }, { h: 'Incharge', w: 16 },
   { h: 'Planned Duration', w: 10 }, { h: 'Planned Start', w: 12 }, { h: 'Planned End', w: 12 }, { h: 'Actual Duration', w: 10 }, { h: 'Actual Start', w: 12 }, { h: 'Actual End', w: 12 },
   { h: 'Progress %', w: 10 }, { h: 'Status', w: 12 }, { h: 'Delay (wd)', w: 9 }, { h: 'Forecast End', w: 12 }, { h: 'Critical', w: 8, align: 'center' },
-  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 }, { h: 'Quantity', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 }, { h: 'Completed Qty', w: 13 }, { h: 'Approved On', w: 12 },
+  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 },
 ];
+const QTY_COLS: Col[] = [{ h: 'Total Qty', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 }, { h: 'Completed Qty', w: 13 }, { h: 'Approved On', w: 12 }];
+const actCols = (x: ExportCtx) => (x.project.progressModel ? [...ACT_COLS, ...QTY_COLS] : ACT_COLS);
 
 /** Puts a PNG data URL on a sheet at (col,row) scaled to `width` pixels. */
 function picture(wb: WS, ws: WS, dataUrl: string, col: number, row: number, width: number) {
@@ -519,7 +523,7 @@ export async function exportExcel(x: ExportCtx) {
     const ws = wb.addWorksheet(safeSheet(`S${i + 1} ${s.key}`), { properties: { tabColor: { argb: argb(c) } } });
     title(ws, `Section ${i + 1}: ${s.key}`, `${s.total} activities · Actual ${s.actual}% vs planned ${s.planned}% · SPI ${s.spi} · Forecast finish ${fmt(s.forecastFinish)}`, 12, c);
     const acts = x.activities.filter((a) => a.section === s.key);
-    table(ws, 4, ACT_COLS, acts.map((a) => activityRow(a, x)), c);
+    table(ws, 4, actCols(x), acts.map((a) => activityRow(a, x)), c);
     colourProgress(ws, 5, acts.length, 13);
     colourStatus(ws, 5, acts.length, 15);
   });
@@ -547,8 +551,8 @@ export async function exportExcel(x: ExportCtx) {
   {
     const ws = wb.addWorksheet('All Activities');
     title(ws, 'Complete activity register', stamp, 12);
-    table(ws, 4, ACT_COLS, x.activities.map((a) => activityRow(a, x)));
-    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: ACT_COLS.length } };
+    table(ws, 4, actCols(x), x.activities.map((a) => activityRow(a, x)));
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: actCols(x).length } };
     x.activities.forEach((a, i) => (ws.getCell(5 + i, 4).font = { bold: true, color: { argb: argb(colorOf(a.section)) } }));
     colourProgress(ws, 5, x.activities.length, 13);
     colourStatus(ws, 5, x.activities.length, 15);
