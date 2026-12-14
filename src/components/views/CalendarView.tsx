@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { isPlanned } from '@/lib/schedule';
 import { ChevronLeft, ChevronRight, Plus, Trash2, Calculator, CalendarCheck, CalendarX, Sun } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { Card, Button, C, Field, Input, Select } from '../ui';
@@ -21,7 +22,7 @@ export default function CalendarView() {
   const load = useMemo(() => {
     const m = new Map<string, number>();
     for (const a of activities) {
-      if (a.isMilestone || a.plannedStartDate.slice(0, 4) > String(year) || a.plannedEndDate.slice(0, 4) < String(year)) continue;
+      if (a.isMilestone || !isPlanned(a) || a.plannedStartDate.slice(0, 4) > String(year) || a.plannedEndDate.slice(0, 4) < String(year)) continue;
       for (let d = a.plannedStartDate; d <= a.plannedEndDate; d = addDays(d, 1)) if (d.startsWith(String(year))) m.set(d, (m.get(d) ?? 0) + 1);
     }
     return m;

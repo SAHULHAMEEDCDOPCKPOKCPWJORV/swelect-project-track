@@ -3,7 +3,7 @@ import type { Activity, AuditLog, Project, SessionUser } from '@/lib/types';
 import { ACTUAL_FIELDS, isActualsOnly } from '@/lib/types';
 import { WorkCalendar, addDays, diffDays, isValidIso, todayIso, fmt } from '@/lib/calendar';
 import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/lib/master';
-import { activityKey, analyzeProject, computeWeights, generateFromMaster, withDerivedFields } from '@/lib/schedule';
+import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
@@ -63,13 +63,14 @@ export function sanitizeProjectInput(b: Record<string, unknown>, prev?: Project)
  * Actual dates and progress are not touched.
  */
 export function fitSchedule(acts: Activity[], cal: WorkCalendar, start: string, targetWd: number): Activity[] {
-  if (!acts.length) return acts;
-  const s0 = acts.map((a) => a.plannedStartDate).sort()[0];
-  const e0 = acts.map((a) => a.plannedEndDate).sort().pop()!;
+  if (!acts.some(isPlanned)) return acts;
+  const s0 = firstStart(acts, start);
+  const e0 = lastEnd(acts, start);
   const cur = Math.max(1, diffDays(s0, e0));
   const want = Math.max(1, diffDays(start, cal.finishFrom(start, Math.max(1, targetWd))));
   const f = want / cur;
   const out = acts.map((a) => {
+    if (!isPlanned(a)) return a; // no planned dates yet: nothing to move
     const ps = cal.nextWorking(addDays(start, Math.round(diffDays(s0, a.plannedStartDate) * f)));
     const pe = a.isMilestone ? ps : (() => { const e = addDays(start, Math.round(diffDays(s0, a.plannedEndDate) * f)); return e < ps ? ps : e; })();
     return { ...a, plannedStartDate: ps, plannedEndDate: pe, plannedDuration: a.isMilestone ? 0 : cal.countWorking(ps, pe) };
@@ -99,7 +100,7 @@ export async function refitProject(u: SessionUser, projectId: string, input: Rec
   let list = fitSchedule(acts, cal, project.plannedStartDate, target);
   list = withDerivedFields(list, analyzeProject(list, cal, todayIso())).map((a) => ({ ...a, updatedBy: u.email }));
   await store.upsertActivities(list);
-  const next: Project = { ...project, plannedEndDate: list.map((a) => a.plannedEndDate).sort().pop()! };
+  const next: Project = { ...project, plannedEndDate: lastEnd(list, project.plannedEndDate) };
   await store.saveProject(next);
   await store.addAudit([audit(u, { action: 'RESCHEDULED', projectId, projectName: project.name, newValue: `Schedule fitted to ${target} working days: ${project.plannedStartDate} → ${next.plannedEndDate}` })]);
   return { project: next, activities: list };
@@ -145,7 +146,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
   let next: Project = project;
   let deleteKeys: string[] = [];
   if (enabled) {
-    const first = acts.length ? acts.map((a) => a.plannedStartDate).sort()[0] : project.plannedStartDate;
+    const first = firstStart(acts, project.plannedStartDate);
     const poStart = addDays(first, -PO_SPAN_DAYS);
     const po = templateActivities(true).filter((m) => m.optional);
     const taken = new Set(acts.map((a) => a.activityId));
@@ -176,7 +177,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
     const restSum = rest.reduce((x, a) => x + Math.max(0, Number(a.weightage) || 0), 0);
     list = rest.map((a, i) => ({ ...a, sNo: i + 1, weightage: restSum > 0 ? (Math.max(0, Number(a.weightage) || 0) / restSum) * 100 : a.weightage, updatedBy: u.email }));
     deleteKeys = po.map((a) => a.id);
-    const first = list.length ? list.map((a) => a.plannedStartDate).sort()[0] : project.plannedStartDate;
+    const first = firstStart(list, project.plannedStartDate);
     next = { ...project, plannedStartDate: first > project.plannedStartDate ? first : project.plannedStartDate };
   }
   list = withDerivedFields(list, analyzeProject(list, cal, todayIso()));
@@ -189,7 +190,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
 
 const EDITABLE = [
   'activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate',
-  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf',
+  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom',
 ] as const;
 type Editable = (typeof EDITABLE)[number];
 
@@ -197,6 +198,7 @@ function cleanField(k: Editable, v: unknown): unknown {
   switch (k) {
     case 'plannedStartDate':
     case 'plannedEndDate':
+      if (v == null || v === '') return null; // not planned yet (e.g. "NA" in the client's schedule)
       if (!isValidIso(v)) throw new HttpError(400, `${k} must be a valid date`);
       return v;
     case 'actualStartDate':
@@ -220,6 +222,14 @@ function cleanField(k: Editable, v: unknown): unknown {
       if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'Incharge performance must be 0–100');
       return n;
     }
+    case 'quantity': {
+      if (v == null || v === '') return null; // no quantity
+      const n = Number(String(v).replace(/,/g, ''));
+      if (!Number.isFinite(n) || n < 0 || n > 1e12) throw new HttpError(400, 'Quantity must be a number of 0 or more');
+      return Math.round(n * 1000) / 1000;
+    }
+    case 'uom':
+      return str(v, 20);
     case 'isMilestone':
       return !!v;
     case 'status':
@@ -321,7 +331,7 @@ export async function updateActivities(
       // A date that was changed never moves the other date: changing the planned start keeps the planned end,
       // changing the planned end keeps the planned start, and the duration is recounted from the two dates.
       // Only typing a new duration moves the planned end (the start stays).
-      if ('plannedDuration' in p && !('plannedEndDate' in p)) {
+      if ('plannedDuration' in p && !('plannedEndDate' in p) && isValidIso(a.plannedStartDate)) {
         a.plannedEndDate = a.isMilestone || a.plannedDuration === 0 ? a.plannedStartDate : cal.finishFrom(a.plannedStartDate, a.plannedDuration);
       } else if ('plannedStartDate' in p && !('plannedEndDate' in p) && a.isMilestone) {
         a.plannedEndDate = a.plannedStartDate;
@@ -333,6 +343,7 @@ export async function updateActivities(
       // only holidays are left out. (An imported sheet's own duration number is not kept.)
       if (a.isMilestone) a.plannedDuration = 0;
       else if (isValidIso(a.plannedStartDate) && isValidIso(a.plannedEndDate) && a.plannedEndDate >= a.plannedStartDate) a.plannedDuration = cal.countWorking(a.plannedStartDate, a.plannedEndDate);
+      else if (!isValidIso(a.plannedStartDate) || !isValidIso(a.plannedEndDate)) a.plannedDuration = 0; // no planned dates: no duration yet
       // Progress ↔ actual dates
       // Progress % is only what the user enters: an Actual End Date never changes it, and changing the
       // progress never clears an Actual End Date that was entered.
@@ -392,7 +403,7 @@ export async function updateActivities(
 
 
   // Keep project dates in sync
-  const plannedEnd = list.map((a) => a.plannedEndDate).sort().pop() ?? project.plannedEndDate;
+  const plannedEnd = lastEnd(list, project.plannedEndDate);
   const firstActual = list.map((a) => a.actualStartDate).filter(Boolean).sort()[0] as string | undefined;
   const allDone = list.length > 0 && list.every((a) => a.progressPercent >= 100);
   const newProject: Project = {

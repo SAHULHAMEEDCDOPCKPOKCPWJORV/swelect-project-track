@@ -3,7 +3,7 @@
 // no activity or section counts are hard-coded anywhere.
 import type { Activity } from './types';
 import { addDays, toDate, toIso, type WorkCalendar } from './calendar';
-import { weightsFor, type SPoint } from './schedule';
+import { isPlanned, weightsFor, type SPoint } from './schedule';
 
 export interface ForecastHint {
   forecastStart?: string;
@@ -91,7 +91,9 @@ function monthEnd(d: string) {
  * Planned baseline, actual earned and forecast curve.
  * Checkpoints: every Sunday (weekly view), every month end (monthly view), today, the baseline target and the forecast date.
  */
-export function buildTimePhasedSCurve(acts: Activity[], opt: SCurveOptions): SCurveResult {
+export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): SCurveResult {
+  // Activities without planned dates are not on the plan yet (their weightage is 0): left out of the curve.
+  const acts = allActs.filter(isPlanned);
   const { cal, today } = opt;
   const empty: SCurveResult = {
     points: [], weights: [], totalPlanDays: 0, activityCount: 0, baselineTarget: today, forecastDate: today,

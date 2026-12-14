@@ -12,7 +12,7 @@ import { DEPARTMENTS } from '@/lib/types';
 import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, type WorkCalendar } from '@/lib/calendar';
-import { weightsFor } from '@/lib/schedule';
+import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
@@ -127,7 +127,7 @@ export default function ScheduleSheet() {
       const v = k === 'actualDuration' ? adOf(r) ?? '' : (r as unknown as Record<string, unknown>)[k];
       return (
         <td className="border-b border-solar-amber bg-solar-amber/10 p-0 ring-2 ring-inset ring-solar-amber">
-          <input autoFocus className={clsx('sheet-input font-mono', type !== 'text' && 'text-center')} type={type} value={String(v ?? '')} list={k === 'incharge' ? 'incharge-list' : undefined}
+          <input autoFocus className={clsx('sheet-input font-mono', type !== 'text' && 'text-center')} type={type} value={String(v ?? '')} list={k === 'incharge' ? 'incharge-list' : k === 'uom' ? 'uom-list' : undefined}
             onChange={(e) => change(a, k, type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
             onBlur={() => commit(a.activityId)}
             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { cancelRef.current = true; (e.target as HTMLInputElement).blur(); } }} {...extra} />
@@ -212,11 +212,13 @@ export default function ScheduleSheet() {
 
       <div className="overflow-hidden rounded-xl border border-dark-700 bg-[#0b111c]">
         <div className="max-h-[70vh] overflow-auto">
-          <table className="grid-table w-full min-w-[1800px] border-collapse text-sm">
+          <table className="grid-table w-full min-w-[2000px] border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-dark-850">
               <tr>
                 <th className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>
                 <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
+                <th className={clsx(th, 'text-right text-sky-300')}>Quantity{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
+                <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
                 {[['Planned Duration', 'text-solar-gold'], ['Planned Start Date', 'text-solar-gold'], ['Planned End Date', 'text-solar-gold'], ['Actual Duration', 'text-cyan-300'], ['Actual Start Date', 'text-cyan-300'], ['Actual End Date', 'text-cyan-300'], ['Progress %', 'text-emerald-300'], ['Status', 'text-slate-300']].map(([h, c]) => (
                   <th key={h} className={clsx(th, 'text-center', c)}>{h}{colEdit && h !== 'Status' && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
                 ))}
@@ -235,8 +237,8 @@ export default function ScheduleSheet() {
                 const secAll = activities.filter((a) => a.section === g).map((a) => merged(a));
                 const secW = weightsFor(secAll);
                 const secProg = secAll.length ? secAll.reduce((x, a, i) => x + (secW[i] * Math.min(100, Math.max(0, Number(a.progressPercent)))) / 100, 0).toFixed(2) : '0.00';
-                const secStart = list.map((a) => a.plannedStartDate).sort()[0];
-                const secEnd = list.map((a) => a.plannedEndDate).sort().pop();
+                const secStart = firstStart(list, '');
+                const secEnd = lastEnd(list, '');
                 return (
                   <Fragment key={g}>
                     {/* Section heading: the section colour fills the whole row, edge to edge. */}
@@ -267,6 +269,19 @@ export default function ScheduleSheet() {
                               {r.status === 'On Hold' && <PauseCircle className="h-3.5 w-3.5 shrink-0 text-solar-amber" />}
                             </div>
                           </td>}
+                          {colEdit && canField('quantity') ? (
+                            <>
+                              {cellIn(a, 'quantity', 'number', { min: 0, step: 'any', placeholder: '—' })}
+                              <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'uom' in draft[a.activityId] && 'bg-solar-amber/15')}>
+                                <input className="sheet-input min-w-[80px]" list="uom-list" placeholder="Nos" value={r.uom ?? ''} onChange={(e) => change(a, 'uom', e.target.value)} />
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              {vc(a, 'quantity', 'number', r.quantity != null ? Number(r.quantity).toLocaleString('en-IN') : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-sky-200', { min: 0, step: 'any' })}
+                              {vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' })}
+                            </>
+                          )}
                           {colEdit && canEdit ? (
                             <>
                               {cellIn(a, 'plannedDuration', 'number', { min: 0 })}
@@ -279,9 +294,9 @@ export default function ScheduleSheet() {
                             </>
                           ) : (
                             <>
-                              {vc(a, 'plannedDuration', 'number', a.isMilestone ? '◆' : `${r.plannedDuration} d`, 'border-b border-dark-800 text-center font-mono text-solar-gold', { min: 0 })}
-                              {vc(a, 'plannedStartDate', 'date', fmt(r.plannedStartDate), 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {vc(a, 'plannedEndDate', 'date', fmt(r.plannedEndDate), 'border-b border-dark-800 text-center font-mono text-slate-200')}
+                              {vc(a, 'plannedDuration', 'number', a.isMilestone ? '◆' : !r.plannedStartDate || !r.plannedEndDate ? '—' : `${r.plannedDuration} d`, 'border-b border-dark-800 text-center font-mono text-solar-gold', { min: 0 })}
+                              {vc(a, 'plannedStartDate', 'date', fmt(r.plannedStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
+                              {vc(a, 'plannedEndDate', 'date', fmt(r.plannedEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
                               {vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 })}
                               {vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
                               {vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
@@ -331,12 +346,16 @@ export default function ScheduleSheet() {
 
 
       <datalist id="incharge-list">{inchargeNames.map((n) => <option key={n} value={n} />)}</datalist>
+      <datalist id="uom-list">{[...new Set([...UOMS, ...activities.map((a) => a.uom ?? '').filter(Boolean)])].map((n) => <option key={n} value={n} />)}</datalist>
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
       {addSec && <AddActivityModal open onClose={() => setAddSec(null)} initialSection={addSec} />}
       {editRow && <EditActivityModal act={editRow} onClose={() => setEditRow(null)} />}
     </div>
   );
 }
+
+/** Units offered when typing a UOM (any other text is allowed too). */
+const UOMS = ['Nos', 'No', 'Set', 'LS', 'Meters', 'Acres', 'Pairs', 'Kg', 'MT', 'Sqm', 'Cum', 'Km', 'Lot'];
 
 function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => void }) {
   const { project, applyUpdate, toast, cal, user } = useApp();
@@ -348,7 +367,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const ad = actualDur(cal, r);
   const save = async () => {
     const p: Record<string, unknown> = {};
-    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf'] as const)
+    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom'] as const)
       if (String(r[k] ?? '') !== String(act[k] ?? '')) p[k] = r[k];
     if (!Object.keys(p).length) return onClose();
     setBusy('save');
@@ -382,6 +401,8 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...ORDER])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
         <Field label="Department"><Select disabled={lock} value={String(r.department)} onChange={(e) => set('department', e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
         <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>
+        <Field label="Quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
+        <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
       </div>
       <div className="mt-4 grid gap-3 rounded-xl border border-dark-700 bg-dark-950/50 p-3 md:grid-cols-3">
         <Field label="Planned duration (working days)"><Input className="w-full" type="number" min={0} disabled={lock || r.isMilestone} value={r.plannedDuration} onChange={(e) => set('plannedDuration', e.target.value)} /></Field>

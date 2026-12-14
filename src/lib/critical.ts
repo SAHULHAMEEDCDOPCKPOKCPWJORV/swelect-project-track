@@ -2,7 +2,7 @@
 // risk register): Critical = on the critical path and more than 10 days late (or on hold), High = on the critical
 // path and late, or more than 15 days late / holding up more than 10 successors, Medium = more than 5 days late.
 import { buildRisks, type RiskItem } from './report';
-import type { ProjectAnalysis } from './schedule';
+import { isPlanned, type ProjectAnalysis } from './schedule';
 import type { Activity } from './types';
 
 export const SEVERITY_HEX = { Critical: '#e11d48', High: '#f97316', Medium: '#fbbf24' } as const;
@@ -17,6 +17,7 @@ export interface CriticalView {
 
 /** Planned % of an activity at a date: the share of its planned working days already past. */
 function plannedPctAt(a: Activity, today: string, cal?: { countWorking: (a: string, b: string) => number }) {
+  if (!isPlanned(a)) return 0;
   if (today >= a.plannedEndDate) return 100;
   if (today < a.plannedStartDate) return 0;
   const tot = cal ? cal.countWorking(a.plannedStartDate, a.plannedEndDate) : 0;

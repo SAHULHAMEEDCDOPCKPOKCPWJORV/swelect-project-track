@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { isPlanned } from '@/lib/schedule';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, Search, Route, Columns2, Table2, MoveHorizontal, Plus, Columns3 } from 'lucide-react';
 import { useApp } from '../AppShell';
@@ -24,7 +25,10 @@ const dmon = (iso: string) => toDate(iso).toLocaleDateString('en-GB', { day: '2-
 const monY = (iso: string) => toDate(iso).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export default function GanttView() {
-  const { activities, model, project, cal, user, setView, holidays } = useApp();
+  const { activities: allActivities, model, project, cal, user, setView, holidays } = useApp();
+  // Activities without planned dates have no bar yet: they are left out of the chart (count shown below the filters).
+  const activities = useMemo(() => allActivities.filter(isPlanned), [allActivities]);
+  const undated = allActivities.length - activities.length;
   const m = model!;
   const [layout, setLayout] = useState<Layout>('split');
   const [zoom, setZoom] = useState<Zoom>('week');
@@ -156,7 +160,7 @@ export default function GanttView() {
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={criticalOnly} onChange={(e) => setCriticalOnly(e.target.checked)} className="accent-emerald-500" /><Route className="h-3.5 w-3.5 text-brand-rose" />Critical path only</label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={showBaseline} onChange={(e) => setShowBaseline(e.target.checked)} className="accent-emerald-500" />Baseline</label>
         <label className="flex items-center gap-1.5" title="Show every section and activity on the page without an inner scroll bar"><input type="checkbox" checked={fullHeight} onChange={(e) => setFullHeight(e.target.checked)} className="accent-emerald-500" />Show full chart</label>
-        <span className="text-slate-500">{filtered.length} of {activities.length} activities</span>
+        <span className="text-slate-500">{filtered.length} of {activities.length} activities{undated > 0 && <span className="ml-2 text-amber-300">· {undated} without planned dates not shown</span>}</span>
         <div className="ml-auto flex flex-wrap gap-3 text-[11px] text-slate-400">
           <span className="flex items-center gap-1"><span className="h-2.5 w-5 rounded-sm bg-blue-500" />Planned</span>
           <span className="flex items-center gap-1"><span className="h-2.5 w-5 rounded-sm bg-emerald-400" />Actual progress</span>

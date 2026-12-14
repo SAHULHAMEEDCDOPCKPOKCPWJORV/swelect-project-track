@@ -1,5 +1,5 @@
 // Scheduling engine: schedule generation, CPM float, forecast/ripple analysis, S-curves.
-import { WorkCalendar, WorkIndex, addDays, toDate, toIso } from './calendar';
+import { WorkCalendar, WorkIndex, addDays, isValidIso, toDate, toIso } from './calendar';
 import { SECTION_NAMES, CUSTOM_SECTION, predecessorsFor, templateActivities } from './master';
 import { LEGACY_SECTION_NAMES } from './legacyMaster';
 import type { Activity, ActivityStatus } from './types';
@@ -8,6 +8,18 @@ const maxIso = (a: string, b: string) => (a > b ? a : b);
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 export const activityKey = (projectId: string, activityId: string) => `${projectId}__${activityId}`;
+
+/**
+ * An activity is "planned" when it has a planned start and end date. Activities without them (e.g. an item listed
+ * with "NA" dates in the client's schedule) stay in the Master Schedule but are left out of the planned curve,
+ * the critical path and delay figures until their dates are entered.
+ */
+export const isPlanned = (a: { plannedStartDate?: string | null; plannedEndDate?: string | null }) => isValidIso(a.plannedStartDate) && isValidIso(a.plannedEndDate);
+/** Earliest planned start / latest planned end of the planned activities (fallback when none have dates). */
+export const firstStart = (acts: { plannedStartDate?: string | null; plannedEndDate?: string | null }[], fallback: string) =>
+  acts.filter(isPlanned).map((a) => a.plannedStartDate as string).reduce((x, y) => (x < y ? x : y), '9999-12-31').replace('9999-12-31', fallback);
+export const lastEnd = (acts: { plannedStartDate?: string | null; plannedEndDate?: string | null }[], fallback: string) =>
+  acts.filter(isPlanned).map((a) => a.plannedEndDate as string).reduce(maxIso, '') || fallback;
 
 /** Predecessor activity IDs for an activity (from the master logic), limited to those present in the project. */
 export function predsOf(a: Pick<Activity, 'activityId'>, present: Set<string>): string[] {
@@ -144,7 +156,8 @@ export function isStarted(a: Activity) {
   return !!a.actualStartDate || Number(a.progressPercent) > 0;
 }
 
-export function analyzeProject(acts: Activity[], cal: WorkCalendar, today: string): ProjectAnalysis {
+export function analyzeProject(allActs: Activity[], cal: WorkCalendar, today: string): ProjectAnalysis {
+  const acts = allActs.filter(isPlanned);
   const present = new Set(acts.map((a) => a.activityId));
   const order = topoOrder(acts);
   const preds = new Map(acts.map((a) => [a.activityId, predsOf(a, present)]));
@@ -261,6 +274,15 @@ export function analyzeProject(acts: Activity[], cal: WorkCalendar, today: strin
     }
   }
 
+  // Activities without planned dates: no slip, float or forecast; status from progress only.
+  for (const a of allActs) {
+    if (byId.has(a.activityId)) continue;
+    const status: ActivityStatus = a.status === 'On Hold' ? 'On Hold' : isComplete(a) ? 'Completed' : isStarted(a) ? 'In Progress' : 'Not Started';
+    byId.set(a.activityId, {
+      forecastStart: a.actualStartDate ?? '', forecastEnd: a.actualEndDate ?? '', slip: 0, ownSlip: 0, delayDays: 0, totalFloat: 0, critical: false, rootCause: false,
+      status, predecessors: [], successors: [], downstream: [], downstreamDelayed: 0, finishImpact: 0,
+    });
+  }
   const plannedFinish = acts.length ? acts.map((a) => a.plannedEndDate).reduce(maxIso) : today;
   const forecastFinish = forecastFinishAll;
   const criticalPath = order.filter((a) => byId.get(a.activityId)!.critical).map((a) => a.activityId);
@@ -328,15 +350,20 @@ export interface WeightAudit {
 }
 
 /** Approved weightage normalised to 100. Falls back to duration weights only when none are approved, and says so. */
-export function weightAudit(acts: Pick<Activity, 'weightage' | 'plannedDuration' | 'isMilestone'>[]): WeightAudit {
+export function weightAudit(acts: (Pick<Activity, 'weightage' | 'plannedDuration' | 'isMilestone'> & { plannedStartDate?: string | null; plannedEndDate?: string | null })[]): WeightAudit {
   const warnings: string[] = [];
   if (!acts.length) return { weights: [], source: 'approved', rawSum: 0, warnings };
-  const raw = acts.map((a) => (Number.isFinite(Number(a.weightage)) && Number(a.weightage) > 0 ? Number(a.weightage) : 0));
+  // An activity without planned dates is not on the plan yet: it carries no weight until its dates are entered.
+  const undated = (a: (typeof acts)[number]) => 'plannedStartDate' in a && !isPlanned(a);
+  const w0 = (a: (typeof acts)[number]) => (Number.isFinite(Number(a.weightage)) && Number(a.weightage) > 0 ? Number(a.weightage) : 0);
+  const raw = acts.map((a) => (undated(a) ? 0 : w0(a)));
+  const held = acts.filter(undated).reduce((s, a) => s + w0(a), 0);
+  if (held > 0) warnings.push(`${acts.filter((a) => undated(a) && w0(a) > 0).length} activities without planned dates (weightage ${held.toFixed(2)}) are left out until their dates are entered.`);
   const bad = acts.filter((a) => !Number.isFinite(Number(a.weightage)) || Number(a.weightage) < 0).length;
   if (bad) warnings.push(`${bad} activities have a missing or negative weightage (treated as 0).`);
   const sum = raw.reduce((s, x) => s + x, 0);
   if (sum > 0) {
-    if (Math.abs(sum - 100) > 0.05) warnings.push(`Approved weightages add up to ${sum.toFixed(4)}, not 100. They were normalised to 100.`);
+    if (Math.abs(sum + held - 100) > 0.05) warnings.push(`Approved weightages add up to ${sum.toFixed(4)}, not 100. They were normalised to 100.`);
     return { weights: raw.map((x) => (x / sum) * 100), source: 'approved', rawSum: sum, warnings };
   }
   const dur = computeWeights(acts as Activity[]);
@@ -359,7 +386,7 @@ function frac(idx: WorkIndex, d: string, s: string, e: string) {
 }
 
 export function plannedPctAt(acts: Activity[], idx: WorkIndex, d: string, w = weightsFor(acts)) {
-  return acts.reduce((s, a, i) => s + w[i] * (a.isMilestone ? (d >= a.plannedEndDate ? 1 : 0) : frac(idx, d, a.plannedStartDate, a.plannedEndDate)), 0);
+  return acts.reduce((s, a, i) => s + (!isPlanned(a) ? 0 : w[i] * (a.isMilestone ? (d >= a.plannedEndDate ? 1 : 0) : frac(idx, d, a.plannedStartDate, a.plannedEndDate))), 0);
 }
 
 /** Verified progress (0..100) of one activity on date d, from recorded history. */
@@ -402,10 +429,10 @@ const dayLabel = (we: string) => `${we.slice(8, 10)}-${we.slice(5, 7)}-${we.slic
 
 /** Planned / actual / forecast curve. Points: every week end, every month end, and the reporting date itself. */
 export function buildSCurve(acts: Activity[], cal: WorkCalendar, an: ProjectAnalysis, hist?: ProgressHistory): SPoint[] {
-  if (!acts.length) return [];
+  if (!acts.some(isPlanned)) return [];
   const today = an.today;
-  const start = acts.map((a) => a.plannedStartDate).reduce((x, y) => (x < y ? x : y));
-  const end = [an.plannedFinish, ...acts.map((a) => an.byId.get(a.activityId)?.forecastEnd ?? a.plannedEndDate)].reduce(maxIso);
+  const start = firstStart(acts, today);
+  const end = [an.plannedFinish, ...acts.filter(isPlanned).map((a) => an.byId.get(a.activityId)?.forecastEnd || a.plannedEndDate)].reduce(maxIso);
   const sd = toDate(start);
   const monday = toIso(new Date(sd.getTime() - ((sd.getUTCDay() + 6) % 7) * 86400000));
   const idx = new WorkIndex(cal, addDays(monday, -1), addDays(end, 14));
@@ -486,8 +513,8 @@ export function computeKpis(acts: Activity[], cal: WorkCalendar, an: ProjectAnal
     maxDelay = Math.max(maxDelay, m.delayDays);
   }
   let planned = 0;
-  if (acts.length) {
-    const start = acts.map((a) => a.plannedStartDate).reduce((x, y) => (x < y ? x : y));
+  if (acts.some(isPlanned)) {
+    const start = firstStart(acts, today);
     const idx = new WorkIndex(cal, addDays(start, -1), maxIso(an.plannedFinish, today));
     planned = Math.min(100, plannedPctAt(acts, idx, today));
   }
@@ -543,7 +570,7 @@ export function summarizeBy(acts: Activity[], key: 'section' | 'department', cal
   const wOf = new Map(acts.map((a, i) => [a.activityId, wAll[i]]));
   return keys.map((k) => {
     const g = groups.get(k)!;
-    const k2 = computeKpis(g, cal, { ...an, plannedFinish: g.map((a) => a.plannedEndDate).reduce(maxIso) });
+    const k2 = computeKpis(g, cal, { ...an, plannedFinish: lastEnd(g, an.today) });
     return {
       key: k,
       total: g.length,
@@ -557,9 +584,9 @@ export function summarizeBy(acts: Activity[], key: 'section' | 'department', cal
       spiValid: k2.spiValid,
       weightShare: g.reduce((s, a) => s + (wOf.get(a.activityId) ?? 0), 0),
       maxDelay: k2.maxDelay,
-      start: g.map((a) => a.plannedStartDate).reduce((x, y) => (x < y ? x : y)),
-      finish: g.map((a) => a.plannedEndDate).reduce(maxIso),
-      forecastFinish: g.map((a) => an.byId.get(a.activityId)?.forecastEnd ?? a.plannedEndDate).reduce(maxIso),
+      start: firstStart(g, ''),
+      finish: lastEnd(g, ''),
+      forecastFinish: g.filter(isPlanned).map((a) => an.byId.get(a.activityId)?.forecastEnd || a.plannedEndDate).reduce(maxIso, ''),
     };
   });
 }
@@ -630,8 +657,9 @@ export function validateModel(acts: Activity[], cal: WorkCalendar, an: ProjectAn
 
   add('weights-source', 'Stored activity weightage is used (no equal weights)', wa.source === 'approved', wa.source === 'approved' ? 'The weightage saved on each activity is used. Note: the app recalculates it from planned durations on every save, so it is only "approved" if you supply your own approved weights.' : wa.warnings.join(' '), true);
   add('weights-sum', 'Weightages add up to 100', Math.abs(wa.rawSum - 100) <= 0.05 || wa.source === 'duration', wa.source === 'duration' ? 'Not applicable (duration fallback).' : `Raw total ${wa.rawSum.toFixed(4)}${Math.abs(wa.rawSum - 100) > 0.05 ? ', normalised to 100 for every calculation.' : '.'}`, true);
-  const badDates = acts.filter((a) => !a.plannedStartDate || !a.plannedEndDate || a.plannedEndDate < a.plannedStartDate);
-  add('dates', 'Planned dates are valid (finish not before start)', badDates.length === 0, badDates.length ? `${badDates.length} activities: ${badDates.slice(0, 5).map((a) => a.activityId).join(', ')}` : 'All dates valid.');
+  const badDates = acts.filter((a) => isPlanned(a) && a.plannedEndDate < a.plannedStartDate);
+  const undated = acts.filter((a) => !isPlanned(a));
+  add('dates', 'Planned dates are valid (finish not before start)', badDates.length === 0, badDates.length ? `${badDates.length} activities: ${badDates.slice(0, 5).map((a) => a.activityId).join(', ')}` : `All dates valid.${undated.length ? ` ${undated.length} activit${undated.length === 1 ? 'y has' : 'ies have'} no planned dates yet (left out of the planned curve).` : ''}`);
   const outRange = acts.filter((a) => !(Number(a.progressPercent) >= 0 && Number(a.progressPercent) <= 100));
   add('range', 'Progress is between 0% and 100%', outRange.length === 0, outRange.length ? `${outRange.length} activities out of range (they are clamped to 0..100).` : 'All progress values are in range.', true);
   const mismatch = acts.filter((a) => (Number(a.progressPercent) >= 100 && !a.actualEndDate) || (Number(a.progressPercent) > 0 && !a.actualStartDate));
@@ -657,7 +685,7 @@ export function validateModel(acts: Activity[], cal: WorkCalendar, an: ProjectAn
   for (const key of ['department', 'section'] as const) {
     const groups = new Map<string, Activity[]>();
     for (const a of acts) groups.set(String(a[key]), [...(groups.get(String(a[key])) ?? []), a]);
-    const start = acts.length ? acts.map((a) => a.plannedStartDate).reduce((x, y) => (x < y ? x : y)) : today;
+    const start = firstStart(acts, today);
     const idx = new WorkIndex(cal, addDays(start, -1), maxIso(an.plannedFinish, today));
     const wAll = weightsFor(acts);
     const share = new Map(acts.map((a, i) => [a.activityId, wAll[i]]));
@@ -671,7 +699,7 @@ export function validateModel(acts: Activity[], cal: WorkCalendar, an: ProjectAn
     const ok = !acts.length || (Math.abs(pSum - kpis.plannedExact) < 1e-6 && Math.abs(aSum - kpis.overallExact) < 1e-6);
     add(`reconcile-${key}`, `${key === 'department' ? `Department (${groups.size})` : `Section (${groups.size})`} curves reconcile with the overall curve`, ok, `Weighted total: planned ${pSum.toFixed(6)} vs ${kpis.plannedExact.toFixed(6)}, actual ${aSum.toFixed(6)} vs ${kpis.overallExact.toFixed(6)}.`);
   }
-  const drift = acts.filter((a) => a.baselineEndDate && a.baselineEndDate !== a.plannedEndDate).length;
+  const drift = acts.filter((a) => isPlanned(a) && a.baselineEndDate && a.baselineEndDate !== a.plannedEndDate).length;
   add('baseline', 'Baseline dates kept separate from re-planned dates', true, drift ? `${drift} activities have a re-planned finish different from baseline (baseline is preserved).` : 'Planned equals baseline.');
 
   const verdict = checks.some((c) => c.status === 'fail') ? 'Failed' : checks.some((c) => c.status === 'warn') ? 'Verified with warnings' : 'Verified';

@@ -73,6 +73,8 @@ export interface Activity {
   incharge: string; // activity incharge (staff name)
   delayReason: string; // why the activity is delayed, entered by staff
   inchargePerf?: number | null; // manual incharge performance % (overrides the automatic 100/0)
+  quantity?: number | null; // scope quantity, e.g. 39872 (modules), 2384 (metres of fencing)
+  uom?: string; // unit of measure of the quantity: Nos, Meters, Set, LS, Acres…
   updatedAt?: string;
   updatedBy?: string;
 }

@@ -2,7 +2,7 @@
 // Multi-sheet Excel export: colourful dashboard, Gantt chart, S-curves (overall + each section) and registers.
 import type { Activity, Project } from './types';
 import { addDays, fmt, toDate, toIso } from './calendar';
-import { buildSCurve, fmtSpi, periodProgress, type ProgressHistory, type ValidationReport, type GroupSummary, type Kpis, type ProjectAnalysis, type SPoint } from './schedule';
+import { buildSCurve, fmtSpi, isPlanned, periodProgress, type ProgressHistory, type ValidationReport, type GroupSummary, type Kpis, type ProjectAnalysis, type SPoint } from './schedule';
 import type { ProjectReport } from './report';
 import type { WorkCalendar } from './calendar';
 import { downloadBlob } from './excelImport';
@@ -110,13 +110,13 @@ function activityRow(a: Activity, x: ExportCtx) {
   const m = x.an.byId.get(a.activityId)!;
   return [a.sNo, a.activityId, a.activityName, a.section, a.department, a.incharge || '', a.isMilestone ? 0 : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate),
     a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
-    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks];
+    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks, a.quantity ?? '', a.uom || ''];
 }
 const ACT_COLS: Col[] = [
   { h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Dept', w: 7, align: 'center' }, { h: 'Incharge', w: 16 },
   { h: 'Planned Duration', w: 10 }, { h: 'Planned Start', w: 12 }, { h: 'Planned End', w: 12 }, { h: 'Actual Duration', w: 10 }, { h: 'Actual Start', w: 12 }, { h: 'Actual End', w: 12 },
   { h: 'Progress %', w: 10 }, { h: 'Status', w: 12 }, { h: 'Delay (wd)', w: 9 }, { h: 'Forecast End', w: 12 }, { h: 'Critical', w: 8, align: 'center' },
-  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 },
+  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 }, { h: 'Quantity', w: 11 }, { h: 'UOM', w: 9 },
 ];
 
 /** Puts a PNG data URL on a sheet at (col,row) scaled to `width` pixels. */
@@ -244,10 +244,10 @@ export async function exportExcel(x: ExportCtx) {
       { h: 'Plan Start', w: 10.5 }, { h: 'Plan End', w: 10.5 }, { h: 'Act Start', w: 10.5 }, { h: 'Act End', w: 10.5 }, { h: 'Progress', w: 8 }, { h: 'Status', w: 11 },
     ];
     const NB = base.length;
-    const start0 = x.activities.map((a) => a.actualStartDate && a.actualStartDate < a.plannedStartDate ? a.actualStartDate : a.plannedStartDate).reduce((a, b) => (a < b ? a : b));
+    const start0 = [...x.activities.filter(isPlanned).map((a) => a.actualStartDate && a.actualStartDate < a.plannedStartDate ? a.actualStartDate : a.plannedStartDate), ...x.activities.map((a) => a.actualStartDate).filter((d): d is string => !!d), x.today].reduce((a, b) => (a < b ? a : b));
     const sd = toDate(start0);
     const monday = toIso(new Date(sd.getTime() - ((sd.getUTCDay() + 6) % 7) * 86400000));
-    const end = [k.forecastFinish, k.plannedFinish, ...x.activities.map((a) => a.actualEndDate ?? a.plannedEndDate)].reduce((a, b) => (a > b ? a : b));
+    const end = [k.forecastFinish, k.plannedFinish, ...x.activities.map((a) => a.actualEndDate ?? a.plannedEndDate).filter((d): d is string => !!d)].reduce((a, b) => (a > b ? a : b));
     const weeks: string[] = [];
     for (let d = monday; d <= end; d = addDays(d, 7)) weeks.push(d);
     const W0 = NB + 1;
@@ -351,14 +351,16 @@ export async function exportExcel(x: ExportCtx) {
         sc.fill = solid(tint(sh, 0.8));
         sc.font = { size: 9, bold: true, color: { argb: argb(sh) } };
         // bars
-        const ps = weekOf(a.plannedStartDate), pe = weekOf(a.plannedEndDate);
+        const dated = isPlanned(a);
+        const ps = dated ? weekOf(a.plannedStartDate) : -1, pe = dated ? weekOf(a.plannedEndDate) : -1;
         const doneTo = ps + Math.round((pe - ps + 1) * (a.progressPercent / 100)) - 1;
-        const fe = weekOf(m.forecastEnd);
+        const fe = dated && m.forecastEnd ? weekOf(m.forecastEnd) : -1;
         let lastBar = -1;
         weeks.forEach((w, i) => {
           const c = row.getCell(W0 + i);
           let fill: string | null = null;
-          if (a.isMilestone) {
+          if (!isPlanned(a)) { /* no planned dates yet: no bar */ }
+          else if (a.isMilestone) {
             if (i === pe) { c.value = '◆'; c.font = { size: 10, bold: true, color: { argb: argb(a.progressPercent >= 100 ? '#047857' : '#047857') } }; c.alignment = { horizontal: 'center', vertical: 'middle' }; fill = '#a7f3d0'; lastBar = i; }
           } else if (i >= ps && i <= pe) {
             fill = i <= doneTo ? col : tint(col, 0.65);
@@ -486,8 +488,9 @@ export async function exportExcel(x: ExportCtx) {
       x.activities.map((a) => {
         const m = x.an.byId.get(a.activityId)!;
         const be = a.baselineEndDate ?? a.plannedEndDate;
+        const ok = isPlanned(a) && !!be;
         return [a.sNo, a.activityId, a.activityName, a.section, fmt(a.baselineStartDate ?? a.plannedStartDate), fmt(be), fmt(a.plannedStartDate), fmt(a.plannedEndDate), fmt(m.forecastEnd),
-          x.cal.workingDiff(be, a.plannedEndDate), x.cal.workingDiff(be, m.forecastEnd)];
+          ok ? x.cal.workingDiff(be, a.plannedEndDate) : '', ok && m.forecastEnd ? x.cal.workingDiff(be, m.forecastEnd) : ''];
       }), '#3b82f6');
     x.activities.forEach((a, i) => (ws.getCell(5 + i, 4).font = { bold: true, color: { argb: argb(colorOf(a.section)) } }));
   }
