@@ -46,5 +46,21 @@ export async function setProjectGroup(projectId: string, name: string): Promise<
   return { before, after };
 }
 
+/** Groups shown as one combined project (e.g. Rajasthan = Station 1 + 2 + 3): key "project.groupTotals",
+ *  { [group]: { totalMw } }. Each gets a total on the project cards and an Overall Dashboard. */
+export interface GroupTotal { totalMw: number; stations: number }
+export async function getGroupTotals(g: ProjectGroups): Promise<Record<string, GroupTotal>> {
+  // SWELECT_GROUP_TOTALS (JSON) only fills in when the setting does not exist (local test server).
+  let fallback: Record<string, { totalMw?: number }> = {};
+  try { fallback = process.env.SWELECT_GROUP_TOTALS ? JSON.parse(process.env.SWELECT_GROUP_TOTALS) : {}; } catch { fallback = {}; }
+  const v = await getSetting<Record<string, { totalMw?: number }>>('project.groupTotals', fallback);
+  const out: Record<string, GroupTotal> = {};
+  for (const [name, x] of Object.entries(v && typeof v === 'object' ? v : {})) {
+    const stations = Object.values(g.byProject).filter((n) => n === name).length;
+    if (stations) out[name] = { totalMw: Number(x?.totalMw) || 0, stations };
+  }
+  return out;
+}
+
 /** The group of each project on its way to the browser. */
 export const withGroup = (p: Project, g: ProjectGroups): Project => ({ ...p, siteGroup: g.byProject[p.id] ?? '' });

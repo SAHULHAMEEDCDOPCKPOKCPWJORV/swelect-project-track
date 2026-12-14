@@ -3,7 +3,7 @@ import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { createProject } from '@/server/projectService';
 import { checkNew, lockState, savePassword } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
-import { cleanGroup, getGroups, setProjectGroup, withGroup } from '@/server/projectGroups';
+import { cleanGroup, getGroups, getGroupTotals, setProjectGroup, withGroup } from '@/server/projectGroups';
 
 export const GET = handler(async () => {
   const u = await requireUser({ module: 'projects' });
@@ -13,7 +13,8 @@ export const GET = handler(async () => {
   // A project hidden from this account is left out completely.
   const shown = projects.filter((p) => lock.visible(p.id));
   const used = new Set(shown.map((p) => groups.byProject[p.id]).filter(Boolean));
-  return ok({ groupOrder: groups.order.filter((x) => used.has(x)), projects: shown.map((p) => withGroup(lock.decorate(p), groups)), summaries: summaries.filter((s) => lock.open(s.projectId)) });
+  const groupTotals = await getGroupTotals(groups);
+  return ok({ groupOrder: groups.order.filter((x) => used.has(x)), groupTotals, projects: shown.map((p) => withGroup(lock.decorate(p), groups)), summaries: summaries.filter((s) => lock.open(s.projectId)) });
 });
 
 export const POST = handler(async (req: Request) => {

@@ -89,7 +89,7 @@ export const api = {
   authConfig: () => req<{ googleClientId: string | null }>('/api/auth/config'),
   googleLogin: (credential: string) => req<{ user: SessionUser }>('/api/auth/google', { method: 'POST', json: { credential } }),
   changePassword: (currentPassword: string, newPassword: string) => req('/api/auth/password', { method: 'POST', json: { currentPassword, newPassword } }),
-  projects: () => req<{ projects: Project[]; summaries: ProjectSummary[]; groupOrder?: string[] }>('/api/projects'),
+  projects: () => req<{ projects: Project[]; summaries: ProjectSummary[]; groupOrder?: string[]; groupTotals?: Record<string, { totalMw: number; stations: number }> }>('/api/projects'),
   project: (id: string) => req<{ project: Project; activities: Activity[] }>(`/api/projects/${encodeURIComponent(id)}`),
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil, Site Execution & Construction) ──

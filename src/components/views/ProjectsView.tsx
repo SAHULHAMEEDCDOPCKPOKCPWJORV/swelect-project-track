@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { groupProgress } from '@/lib/groupTotals';
 import { Plus, MapPin, Zap, Pencil, Trash2, Copy, ExternalLink, Search, CalendarDays, Clock, Layers, TrendingUp, FolderOpen, X, Zap as Bolt, Lock, Tag, KeyRound, LayoutGrid, FileSpreadsheet } from 'lucide-react';
 import clsx from 'clsx';
 import { useApp, statusPill } from '../AppShell';
@@ -17,7 +18,7 @@ const STATUS_COL: Record<string, string> = { Planning: C.violet, 'In Progress': 
 const TYPE_LABEL: Record<string, string> = { 'Solar EPC': 'Solar EPC (Engineering, Procurement & Construction)', 'Solar IPP': 'Solar IPP (Independent Power Producer)', BESS: 'BESS (Battery Energy Storage System)', Rooftop: 'Rooftop (Rooftop Solar)' };
 
 export default function ProjectsView({ notice }: { notice?: string } = {}) {
-  const { projects, groupOrder, summaries, user, openProject, reloadProjects, toast, project: current, cal } = useApp();
+  const { projects, groupOrder, groupTotals, summaries, user, openProject, reloadProjects, toast, project: current, cal } = useApp();
   const [editing, setEditing] = useState<Project | null | 'new'>(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -75,9 +76,12 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   // Site-group columns side by side (e.g. Sirungattur | Naranapuram | MMD | U-SOLAR), in the saved order; projects with no group go last.
   const GROUP_COLS = ['#10b981', '#3b82f6', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
   const groupCols = projects.some((p) => p.siteGroup)
-    ? [...groupOrder.map((name, gi) => ({ name, color: GROUP_COLS[gi % GROUP_COLS.length], items: shown.filter((p) => p.siteGroup === name) })),
+    ? [...groupOrder.map((name, gi) => ({ name, color: GROUP_COLS[gi % GROUP_COLS.length], items: shown.filter((p) => p.siteGroup === name).sort((a, b) => (groupTotals[name] ? a.name.localeCompare(b.name, undefined, { numeric: true }) : 0)) })),
        { name: '', color: '#64748b', items: shown.filter((p) => !p.siteGroup || !groupOrder.includes(p.siteGroup)) }].filter((c) => c.items.length)
     : null;
+  // Combined groups (Rajasthan Station 1 + 2 + 3): total progress and each station's progress.
+  const gpOf = (name?: string) => (name && groupTotals[name] ? groupProgress(name, groupTotals[name], projects, (id) => summaries[id]?.progress ?? 0) : null);
+  const pctTxt = (v: number | null) => (v == null ? '🔒' : `${Math.round(v * 10) / 10}%`);
   // One project card (used by the plain grid and by the site-group columns).
   // narrow = inside a site-group column: the name gets 3 lines and the footer buttons wrap below the date.
   const card = (p: Project, narrow = false) => {
@@ -107,6 +111,23 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                   <div className="min-w-0 flex-1">
                     <h3 className={clsx('flex items-start gap-1.5 font-extrabold leading-snug', narrow ? 'text-[17px]' : 'text-[19px]')} style={{ ...WHITE, textShadow: '0 1px 3px rgba(0,0,0,0.9)' }} title={p.name}>{p.locked && <Lock className="mt-1 h-4 w-4 shrink-0" style={{ color: '#fcd34d' }} aria-label="Password protected" />}<span className={clsx(narrow ? 'line-clamp-3' : 'line-clamp-2', 'break-words')}>{p.name}</span></h3>
                     <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-semibold" style={{ background: 'rgba(16,185,129,0.16)', color: '#ecfdf5', border: '1px solid rgba(110,231,183,0.45)' }}><MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: '#6ee7b7' }} /><span className="truncate">{[p.village, p.district, p.state].filter(Boolean).join(', ') || '—'}</span></p>
+                    {(() => {
+                      const gp = gpOf(p.siteGroup);
+                      if (!gp) return null;
+                      return (
+                        <div className="mt-2 rounded-lg px-2 py-1.5" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(252,211,77,0.45)' }} data-testid="group-total">
+                          <div className="flex items-baseline justify-between gap-2 text-[12px] font-bold" style={{ color: '#fde68a' }}>
+                            <span className="truncate">{gp.name} total · {gp.totalMw} MW</span>
+                            <span className="font-mono text-[15px] font-extrabold" style={{ color: '#fff' }} title={gp.total == null ? 'Unlock every station to see the total' : 'Capacity-weighted progress of all stations'}>{pctTxt(gp.total)}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {gp.stations.map((st) => (
+                              <span key={st.id} className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold" style={st.id === p.id ? { background: '#f59e0b', color: '#111827' } : { background: 'rgba(255,255,255,0.1)', color: '#e2e8f0' }}>{st.label} {pctTxt(st.progress)}</span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -254,6 +275,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                   <header className="rounded-xl border px-3 py-2.5" style={{ borderColor: `${col.color}66`, background: `linear-gradient(90deg, ${col.color}33, transparent)` }}>
                     <h3 className="flex items-center gap-2 break-words text-base font-extrabold uppercase tracking-wide text-white"><MapPin className="h-4 w-4 shrink-0" style={{ color: col.color }} />{col.name || 'Other projects'}</h3>
                     <span className="mt-1.5 inline-block whitespace-nowrap rounded-md bg-dark-950/70 px-2 py-0.5 font-mono text-xs font-bold text-slate-200">{col.items.length} {col.items.length === 1 ? 'project' : 'projects'} · {+col.items.reduce((m, x) => m + (Number(x.capacityMw) || 0), 0).toFixed(2)} MW</span>
+                    {(() => { const gp = gpOf(col.name); return gp ? <span className="ml-1.5 mt-1.5 inline-block whitespace-nowrap rounded-md px-2 py-0.5 font-mono text-xs font-bold" style={{ background: '#f59e0b', color: '#111827' }} title="Capacity-weighted progress of all stations">Total {gp.totalMw} MW · {pctTxt(gp.total)}</span> : null; })()}
                   </header>
                   {col.items.map((p) => card(p, true))}
                 </section>

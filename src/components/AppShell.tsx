@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import {
   DatabaseBackup, Download, LayoutGrid, GanttChartSquare, FileSpreadsheet, AlertCircle, FolderOpen, CalendarDays, History, Users, LogOut, KeyRound, Menu, PanelLeftClose, PanelLeftOpen,
   CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Loader2, Home, HardHat, HandCoins, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
+  Layers3,
 } from 'lucide-react';
 import { api, ApiError, type LiveChange, type ProjectSummary } from '@/lib/api';
 import { useLiveUpdates } from '@/lib/live';
@@ -18,6 +19,7 @@ import { Button, Field, Input, Modal, SecretInput, Spinner } from './ui';
 import { Logo, SidebarLogo } from './Brand';
 import LoginView from './views/LoginView';
 import Dashboard from './views/Dashboard';
+import OverallDashboard from './views/OverallDashboard';
 import GanttView from './views/GanttView';
 import ScheduleSheet from './views/ScheduleSheet';
 import DelaysView from './views/DelaysView';
@@ -38,7 +40,7 @@ import BackupView from './views/BackupView';
 import ThemeToggle from './ThemeToggle';
 import { INSTALL_OPEN_EVENT, useInstallAvailable } from './InstallApp';
 
-export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'manpower' | 'contracts' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'access' | 'backup' | 'settings';
+export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'overall' | 'manpower' | 'contracts' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'access' | 'backup' | 'settings';
 
 export interface Model {
   cal: WorkCalendar;
@@ -58,6 +60,8 @@ interface Ctx {
   projects: Project[];
   /** Site groups (columns on Project Storage), left to right. */
   groupOrder: string[];
+  /** Groups shown as one combined project (Rajasthan): total MW and number of stations. */
+  groupTotals: Record<string, { totalMw: number; stations: number }>;
   summaries: Record<string, ProjectSummary>;
   project: Project | null;
   activities: Activity[];
@@ -96,6 +100,8 @@ const NAV: NavItem[] = [
   { view: 'schedule', label: 'Master Schedule', icon: <FileSpreadsheet className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'gantt', label: 'Gantt Chart', icon: <GanttChartSquare className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'dashboard', label: 'Project Dashboard', icon: <LayoutGrid className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
+  // Only for a project in a combined group (Rajasthan Station 1 / 2 / 3): all stations together.
+  { view: 'overall', label: 'Overall Dashboard', icon: <Layers3 className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'manpower', label: 'Manpower Management', icon: <HardHat className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'contracts', label: 'Contractor & Payments', icon: <HandCoins className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
   { view: 'delays', label: 'Delays & Hold Impact', icon: <AlertCircle className="h-[18px] w-[18px]" />, needsProject: true, group: 'Planning & Scheduling' },
@@ -119,7 +125,7 @@ const SECTION_STYLE: Record<string, { box: string; dot: string; text: string }> 
   'Planning & Scheduling': { box: 'border-emerald-500/30 bg-emerald-500/10', dot: 'bg-emerald-400', text: 'text-emerald-300' },
   MarCom: { box: 'border-sky-500/30 bg-sky-500/10', dot: 'bg-sky-400', text: 'text-sky-300' },
 };
-const PROJECT_VIEWS: View[] = ['projects', 'setup', 'schedule', 'gantt', 'dashboard', 'manpower', 'contracts', 'delays', 'calendar'];
+const PROJECT_VIEWS: View[] = ['projects', 'setup', 'schedule', 'gantt', 'dashboard', 'overall', 'manpower', 'contracts', 'delays', 'calendar'];
 /** Which access-control area each page belongs to (null = Home / admin-only pages). */
 const moduleOf = (v: View): ModuleKey | null =>
   v === 'manpower' ? 'manpower' : v === 'contracts' ? 'contracts' : PROJECT_VIEWS.includes(v) ? 'projects' : v === 'news' || v === 'reputation' || v === 'social' || v === 'leads' || v === 'users' || v === 'audit' ? v : null;
@@ -159,6 +165,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const [projects, setProjects] = useState<Project[]>([]);
   const [summaries, setSummaries] = useState<Record<string, ProjectSummary>>({});
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
+  const [groupTotals, setGroupTotals] = useState<Record<string, { totalMw: number; stations: number }>>({});
   const [project, setProject] = useState<Project | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -207,6 +214,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     const r = await api.projects();
     setProjects(r.projects);
     setGroupOrder(r.groupOrder ?? []);
+    setGroupTotals(r.groupTotals ?? {});
     setSummaries(Object.fromEntries(r.summaries.map((s) => [s.projectId, s])));
     // Keep the open project only while it still exists and is still open for this account. Nothing is opened automatically.
     setProjectId((cur) => (cur && r.projects.some((p) => p.id === cur && (!p.locked || p.unlocked)) ? cur : null));
@@ -314,7 +322,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const pageModule = allowed(user, view) ? moduleOf(view) : null;
   const viewUser = useMemo(() => (pageModule ? { ...user, canEdit: canEditModule(user, pageModule) } : user), [user, pageModule]);
   const ctx: Ctx = {
-    user: viewUser, storeKind, projects, groupOrder, summaries, project, activities: visible, holidays, model, cal, view, setView,
+    user: viewUser, storeKind, projects, groupOrder, groupTotals, summaries, project, activities: visible, holidays, model, cal, view, setView,
     selectProject: (id) => setProjectId(id),
     openProject: (id, v) => { setProjectId(id); setView(v ?? 'schedule'); },
     closeProject: () => { setProjectId(null); setView('projects'); api.lockProject('_all').then(() => reloadProjects()).catch(() => undefined); },
@@ -370,7 +378,9 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     }
   };
 
-  const navItems = NAV.filter((n) => allowed(user, n.view) && (SHOW_MARCOM || n.group !== 'MarCom') && (n.view !== 'setup' || (user.canEdit && !isActualsOnly(user)))); // view-only accounts cannot create projects
+  const openGroup = projects.find((p) => p.id === projectId)?.siteGroup ?? '';
+  const navItems = NAV.filter((n) => allowed(user, n.view) && (SHOW_MARCOM || n.group !== 'MarCom') && (n.view !== 'setup' || (user.canEdit && !isActualsOnly(user))) // view-only accounts cannot create projects
+    && (n.view !== 'overall' || (!!openGroup && !!groupTotals[openGroup]))); // Overall Dashboard: only inside a combined group (Rajasthan)
   const current = navItems.find((n) => n.view === view) ?? navItems.find((n) => n.view === 'projects') ?? navItems.find((n) => n.view === 'home') ?? navItems[0];
   const onProjectPage = PROJECT_VIEWS.includes(current.view);
   let body: ReactNode;
@@ -384,7 +394,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   else
     body = {
       home: <HomeView />, news: <NewsView />, reputation: <ReputationView />, social: <SocialView />, leads: <LeadsView />, settings: <SettingsView />, access: <AccessView />, backup: <BackupView />,
-      projects: <ProjectsView />, setup: <ProjectSetupPage />, schedule: <ScheduleSheet />, gantt: <GanttView />, dashboard: <Dashboard />,
+      projects: <ProjectsView />, setup: <ProjectSetupPage />, schedule: <ScheduleSheet />, gantt: <GanttView />, dashboard: <Dashboard />, overall: <OverallDashboard />,
       manpower: <ManpowerView />, contracts: <ContractsView />, delays: <DelaysView />, calendar: <CalendarView />, users: <UsersView />, audit: <AuditView />,
     }[current.view];
 
