@@ -112,7 +112,7 @@ function activityRow(a: Activity, x: ExportCtx) {
     a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
     m.critical ? 'Yes' : '', a.delayReason || '', a.remarks,
     // quantity columns only for a project with automatic progress (Rajasthan)
-    ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.completedQty ?? '', a.approvedOn ? 'Approved' : ''] : [])];
+    ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.qtyNa ? 'NA' : a.completedQty ?? '', a.approvedOn ? 'Approved' : ''] : [])];
 }
 const ACT_COLS: Col[] = [
   { h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Dept', w: 7, align: 'center' }, { h: 'Incharge', w: 16 },

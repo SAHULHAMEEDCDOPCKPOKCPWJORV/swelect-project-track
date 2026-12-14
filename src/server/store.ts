@@ -85,7 +85,7 @@ const activityToRow = (a: Activity) => ({
   actual_start_date: a.actualStartDate, actual_end_date: a.actualEndDate, progress_percent: a.progressPercent, weightage: a.weightage,
   is_milestone: a.isMilestone, delay_days: a.delayDays, delay_label: a.delayLabel, status: a.status, remarks: a.remarks ?? '', incharge: a.incharge ?? '', delay_reason: a.delayReason ?? '', incharge_perf: a.inchargePerf ?? null,
   quantity: a.quantity ?? null, uom: a.uom ?? '', bom_qty: a.bomQty ?? null, bom_uom: a.bomUom ?? '', scm_status: a.scmStatus ?? '',
-  completed_qty: a.completedQty ?? null, approved_on: a.approvedOn ?? null,
+  completed_qty: a.completedQty ?? null, qty_na: a.qtyNa ?? null, approved_on: a.approvedOn ?? null,
   updated_at: new Date().toISOString(), updated_by: a.updatedBy ?? 'system',
 });
 const rowToActivity = (r: Row): Activity => ({
@@ -97,7 +97,7 @@ const rowToActivity = (r: Row): Activity => ({
   delayDays: Number(r.delay_days ?? 0), delayLabel: r.delay_label ?? '0', status: r.status ?? 'Not Started', remarks: r.remarks ?? '', incharge: r.incharge ?? '', delayReason: r.delay_reason ?? '', inchargePerf: r.incharge_perf == null ? null : Number(r.incharge_perf),
   quantity: r.quantity == null ? null : Number(r.quantity), uom: r.uom ?? '',
   bomQty: r.bom_qty == null ? null : Number(r.bom_qty), bomUom: r.bom_uom ?? '', scmStatus: r.scm_status ?? '',
-  completedQty: r.completed_qty == null ? null : Number(r.completed_qty), approvedOn: r.approved_on ?? null,
+  completedQty: r.completed_qty == null ? null : Number(r.completed_qty), qtyNa: r.qty_na == null ? null : !!r.qty_na, approvedOn: r.approved_on ?? null,
   updatedAt: r.updated_at, updatedBy: r.updated_by,
 });
 const userToRow = (u: Partial<UserRecord>) => {

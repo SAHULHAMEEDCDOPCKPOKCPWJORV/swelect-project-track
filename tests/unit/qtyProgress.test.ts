@@ -22,6 +22,9 @@ test('activity progress from quantities and approvals', () => {
   assert.equal(isManualPct({ quantity: null }, 'quantity'), true);
   assert.equal(isManualPct({ quantity: 5 }, 'quantity'), false);
   assert.equal(isManualPct({ quantity: null }, 'milestone'), false); // approvals stay on the approval date
+  assert.equal(isManualPct({ quantity: 5, qtyNa: true }, 'quantity'), true); // Completed Qty NA
+  assert.equal(isManualPct({ quantity: 5, completedQty: 'na' as never }, 'quantity'), true);
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 10, completedQty: 5, qtyNa: true, progressPercent: 12 }), 'quantity'), 12);
   assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02'), 'milestone'), 0);
   assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02', { approvedOn: '2026-12-01' }), 'milestone'), 100);
 });

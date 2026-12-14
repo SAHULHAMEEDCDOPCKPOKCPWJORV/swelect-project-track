@@ -1,7 +1,7 @@
 // Automatic, quantity-based progress for a project that has a progress model (Rajasthan - BIKANER).
 // Every section is either
 //   quantity  : activity progress = completed qty / total qty × 100   (balance = total − completed)
-//               a row whose total quantity is NA (empty) is not quantity based: its Progress % is entered directly
+//               a row whose Total Qty or Completed Qty is NA is not quantity based: its Progress % is entered directly
 //   milestone : activity progress = 100 only once the official approval date is entered, else 0
 // Section progress = weighted average of its activities (quantity sections by planned duration, milestone
 // sections by milestone weight, 1 each unless set). Overall progress = Σ section progress × section weight.
@@ -24,14 +24,18 @@ export const sectionOf = (m: ProgressModel, section: string) => m.sections.find(
 /** Total quantity of an activity (null = not applicable yet). */
 export const totalQty = (a: Pick<Activity, 'quantity'>) => (a.quantity != null && Number(a.quantity) > 0 ? Number(a.quantity) : null);
 
-/** Quantity-section row with total quantity NA: Progress % is entered by the user, not calculated. */
-export const isManualPct = (a: Pick<Activity, 'quantity'>, mode: SectionMode | null | undefined) => mode === 'quantity' && totalQty(a) == null;
+/** "NA" typed in a quantity cell. */
+export const isNA = (v: unknown) => typeof v === 'string' && /^\s*n\s*\/?\s*a\s*$/i.test(v);
+
+/** Quantity-section row with Total Qty or Completed Qty NA: Progress % is entered by the user, not calculated. */
+export const isManualPct = (a: Pick<Activity, 'quantity'> & Partial<Pick<Activity, 'completedQty' | 'qtyNa'>>, mode: SectionMode | null | undefined) =>
+  mode === 'quantity' && (totalQty(a) == null || !!a.qtyNa || isNA(a.completedQty));
 
 /** Progress % of one activity under the model (NA rows of quantity sections: the entered Progress %). */
 export function activityPct(a: Activity, mode: SectionMode): number | null {
   if (mode === 'milestone') return a.approvedOn ? 100 : 0;
   const t = totalQty(a);
-  if (t == null) return r1(Math.min(100, Math.max(0, Number(a.progressPercent) || 0)));
+  if (t == null || isManualPct(a, mode)) return r1(Math.min(100, Math.max(0, Number(a.progressPercent) || 0)));
   return r1(Math.min(100, Math.max(0, (Number(a.completedQty) || 0) / t) * 100));
 }
 
@@ -80,7 +84,7 @@ export function sectionProgress(acts: Activity[], m: ProgressModel): { sections:
     const byUom = new Map<string, UomTotals>();
     if (sec.mode === 'quantity') for (const a of list) {
       const tot = totalQty(a);
-      if (tot == null) continue;
+      if (tot == null || isManualPct(a, sec.mode)) continue; // NA rows are not quantity based
       const u = (a.uom || '—').trim();
       const x = byUom.get(u) ?? { uom: u, total: 0, completed: 0, balance: 0 };
       x.total += tot; x.completed += Math.min(tot, Number(a.completedQty) || 0); x.balance = x.total - x.completed;

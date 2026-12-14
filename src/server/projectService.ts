@@ -6,7 +6,7 @@ import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting } from './db';
-import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isManualPct, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
+import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isManualPct, isNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
 
@@ -319,12 +319,23 @@ export async function updateActivities(
       if (pm && k === 'progressPercent') {
         // NA rows (quantity section, no total quantity — also after this patch) take the Progress % as entered.
         const q = 'quantity' in p ? cleanField('quantity', p.quantity) : a.quantity;
-        const manual = isManualPct({ quantity: q as number | null }, sectionOf(pm, String('section' in p ? p.section : a.section))?.mode);
+        const cna = 'completedQty' in p ? isNA(p.completedQty) : !!a.qtyNa;
+        const manual = isManualPct({ quantity: q as number | null, qtyNa: cna }, sectionOf(pm, String('section' in p ? p.section : a.section))?.mode);
         if (!manual) {
           if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
           if (Number(p[k]) !== Number(a.progressPercent)) throw new HttpError(400, `${aid}: ${PM_MSG}`);
           continue;
         }
+      }
+      if (pm && k === 'completedQty') {
+        // "NA" in Completed Qty: the row is not quantity based any more (Progress % entered directly); a number undoes it.
+        const na = isNA(p[k]);
+        if (na !== !!a.qtyNa) {
+          logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'completedQty', oldValue: a.qtyNa ? 'NA' : a.completedQty == null ? null : String(a.completedQty), newValue: na ? 'NA' : String(p[k] ?? '') }));
+          a.qtyNa = na;
+          touched.add(aid);
+        }
+        if (na) { if (a.completedQty != null) a.completedQty = null; continue; }
       }
       const nv = cleanField(k, p[k]);
       if (pm && k === 'quantity' && String(nv ?? '') !== String(a.quantity ?? '') && !canRevise) throw new HttpError(403, `${aid}: only Planning, Commissioning or an approver can revise the total quantity`);

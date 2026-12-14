@@ -79,6 +79,7 @@ export interface Activity {
   uom?: string; // unit of measure of the quantity: Nos, Meters, Set, LS, Acres…
   bomQty?: number | null; // material quantity from the SCM report, column "Qty (BoM/PR)": the total to be supplied, not a delivered quantity
   bomUom?: string; // unit of the BoM quantity
+  qtyNa?: boolean | null; // Completed Qty marked NA: not quantity based, Progress % entered directly
   completedQty?: number | null; // quantity completed / received and accepted (progress = completed ÷ quantity, projects with a progress model)
   approvedOn?: string | null; // date the final approval was officially received (approval milestones)
   scmStatus?: string; // supply status from the SCM report, e.g. "Dispatched (in transit)" or "Manufacturing ×4 · Ready / inspection ×2"
