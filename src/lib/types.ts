@@ -75,6 +75,9 @@ export interface Activity {
   inchargePerf?: number | null; // manual incharge performance % (overrides the automatic 100/0)
   quantity?: number | null; // scope quantity, e.g. 39872 (modules), 2384 (metres of fencing)
   uom?: string; // unit of measure of the quantity: Nos, Meters, Set, LS, Acres…
+  bomQty?: number | null; // material quantity from the SCM report, column "Qty (BoM/PR)": the total to be supplied, not a delivered quantity
+  bomUom?: string; // unit of the BoM quantity
+  scmStatus?: string; // supply status from the SCM report, e.g. "Dispatched (in transit)" or "Manufacturing ×4 · Ready / inspection ×2"
   updatedAt?: string;
   updatedBy?: string;
 }

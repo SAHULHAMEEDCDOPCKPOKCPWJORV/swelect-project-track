@@ -84,7 +84,7 @@ const activityToRow = (a: Activity) => ({
   baseline_start_date: a.baselineStartDate, baseline_end_date: a.baselineEndDate, actual_duration: a.actualDuration,
   actual_start_date: a.actualStartDate, actual_end_date: a.actualEndDate, progress_percent: a.progressPercent, weightage: a.weightage,
   is_milestone: a.isMilestone, delay_days: a.delayDays, delay_label: a.delayLabel, status: a.status, remarks: a.remarks ?? '', incharge: a.incharge ?? '', delay_reason: a.delayReason ?? '', incharge_perf: a.inchargePerf ?? null,
-  quantity: a.quantity ?? null, uom: a.uom ?? '',
+  quantity: a.quantity ?? null, uom: a.uom ?? '', bom_qty: a.bomQty ?? null, bom_uom: a.bomUom ?? '', scm_status: a.scmStatus ?? '',
   updated_at: new Date().toISOString(), updated_by: a.updatedBy ?? 'system',
 });
 const rowToActivity = (r: Row): Activity => ({
@@ -95,6 +95,7 @@ const rowToActivity = (r: Row): Activity => ({
   progressPercent: Number(r.progress_percent ?? 0), weightage: Number(r.weightage ?? 0), isMilestone: !!r.is_milestone,
   delayDays: Number(r.delay_days ?? 0), delayLabel: r.delay_label ?? '0', status: r.status ?? 'Not Started', remarks: r.remarks ?? '', incharge: r.incharge ?? '', delayReason: r.delay_reason ?? '', inchargePerf: r.incharge_perf == null ? null : Number(r.incharge_perf),
   quantity: r.quantity == null ? null : Number(r.quantity), uom: r.uom ?? '',
+  bomQty: r.bom_qty == null ? null : Number(r.bom_qty), bomUom: r.bom_uom ?? '', scmStatus: r.scm_status ?? '',
   updatedAt: r.updated_at, updatedBy: r.updated_by,
 });
 const userToRow = (u: Partial<UserRecord>) => {

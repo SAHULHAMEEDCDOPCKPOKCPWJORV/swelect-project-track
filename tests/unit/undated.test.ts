@@ -56,3 +56,23 @@ test('an activity whose dates are cleared stops counting until it is dated again
   const idx = new WorkIndex(cal, '2026-09-30', '2026-12-31');
   assert.ok(Math.abs(plannedPctAt(acts, idx, '2026-12-31') - 100) < 1e-9);
 });
+
+test('SCM stages: report statuses map to progress', async () => {
+  const { scmLineStage, scmStagePct } = await import('../../src/lib/scm');
+  const p = (o: string, d: string) => scmLineStage(o, d).pct;
+  assert.equal(p('PO/OLA Issued', 'Dispatched (In- Transit)'), 90);
+  assert.equal(p('PO/OLA Issued', 'MDCC Issued & Ready for Dispatch'), 75);
+  assert.equal(p('PO/OLA Issued', 'Materails Ready & Inspection Call Awaited'), 60);
+  assert.equal(p('In-house Production', 'Materails Ready & Inspection Call Awaited'), 60);
+  assert.equal(p('PO/OLA Issued', 'Inspection Call recd & Inspection Scheduled'), 60);
+  assert.equal(p('PO/OLA Issued', 'Manufacturing in Progress'), 30);
+  assert.equal(p('PO/OLA Issued', 'Manufacturing Clreance Awaited'), 10);
+  assert.equal(p('PO/OLA Issued', '0'), 10);
+  assert.equal(p('PO/OLA Issued', 'Delivered (100%)'), 100);
+  assert.equal(p('Material In-Stock', 'In-Stock at HO Store'), 100);
+  assert.equal(p('Under Technical Evaluation', 'Drawings Submitted Under Approval'), 0);
+  assert.equal(p('PO Creation / Under Approval', '0'), 0);
+  assert.equal(p('Hold', '0'), 0);
+  assert.equal(scmStagePct('Dispatched (in transit)'), 90);
+  assert.equal(scmStagePct('Manufacturing ×4 · Ready / inspection ×2'), null);
+});

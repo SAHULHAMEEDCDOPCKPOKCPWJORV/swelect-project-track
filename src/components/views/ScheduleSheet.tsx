@@ -14,6 +14,7 @@ import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, type WorkCalendar } from '@/lib/calendar';
 import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
+import { SCM_STAGES, scmStagePct } from '@/lib/scm';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
 import { AlertTriangle, UserRound } from 'lucide-react';
@@ -49,6 +50,11 @@ function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch 
       return { [k]: v ? (v as string) : null };
     case 'progressPercent':
       return { progressPercent: Math.min(100, Math.max(0, Number(v) || 0)) };
+    case 'scmStatus': {
+      // Picking a supply stage sets the progress % of that stage (e.g. Dispatched = 90%).
+      const pct = scmStagePct(v as string);
+      return pct == null ? { scmStatus: v as string } : { scmStatus: v as string, progressPercent: pct };
+    }
     default:
       return { [k]: v } as Patch;
   }
@@ -167,6 +173,8 @@ export default function ScheduleSheet() {
   const sectionNo = new Map([...allSections].sort((x, y) => (ORDER.indexOf(x) + 1 || 99) - (ORDER.indexOf(y) + 1 || 99)).map((x, i) => [x, i + 1]));
   const secColors = sectionColorMap(allSections);
   const inchargeNames = [...new Set(activities.map((a) => a.incharge).filter(Boolean))].sort();
+  // Material supply columns (SCM weekly report): shown once any activity has a BoM quantity or a supply status.
+  const showScm = activities.some((a) => a.bomQty != null || !!a.scmStatus);
   const wd = cal.countWorking(project!.plannedStartDate, project!.plannedEndDate);
   const toggle = (s: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(s)) n.delete(s); else n.add(s); return n; });
 
@@ -219,6 +227,8 @@ export default function ScheduleSheet() {
                 <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
                 <th className={clsx(th, 'text-right text-sky-300')}>Quantity{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
                 <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
+                {showScm && <th className={clsx(th, 'text-right text-amber-300')} title="Material quantity from the SCM report: the total to be supplied (Qty BoM/PR), not a delivered quantity">Qty (BoM/PR)</th>}
+                {showScm && <th className={clsx(th, 'text-amber-300')} title="Supply status from the SCM report. Picking a stage sets the progress %.">SCM status</th>}
                 {[['Planned Duration', 'text-solar-gold'], ['Planned Start Date', 'text-solar-gold'], ['Planned End Date', 'text-solar-gold'], ['Actual Duration', 'text-cyan-300'], ['Actual Start Date', 'text-cyan-300'], ['Actual End Date', 'text-cyan-300'], ['Progress %', 'text-emerald-300'], ['Status', 'text-slate-300']].map(([h, c]) => (
                   <th key={h} className={clsx(th, 'text-center', c)}>{h}{colEdit && h !== 'Status' && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
                 ))}
@@ -282,6 +292,22 @@ export default function ScheduleSheet() {
                               {vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' })}
                             </>
                           )}
+                          {showScm && vc(a, 'bomQty', 'number', r.bomQty != null ? <span>{Number(r.bomQty).toLocaleString('en-IN')} <span className="text-amber-200/70">{r.bomUom}</span></span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-amber-100', { min: 0, step: 'any' })}
+                          {showScm && (cell && cell.id === a.activityId && cell.k === 'scmStatus' ? (
+                            <td className="border-b border-solar-amber bg-solar-amber/10 p-0 ring-2 ring-inset ring-solar-amber">
+                              <select autoFocus className="sheet-input min-w-[200px]" value={scmStagePct(r.scmStatus) == null ? '' : r.scmStatus}
+                                onChange={(e) => { const el = e.currentTarget; change(a, 'scmStatus', e.target.value); setTimeout(() => el.blur(), 60); }}
+                                onBlur={() => commit(a.activityId)} onKeyDown={(e) => { if (e.key === 'Escape') { cancelRef.current = true; (e.target as HTMLSelectElement).blur(); } }}>
+                                <option value="" disabled>{r.scmStatus ? `${r.scmStatus} — pick one stage` : 'Pick a stage'}</option>
+                                {SCM_STAGES.map((x) => <option key={x.label} value={x.label}>{x.label} ({x.pct}%)</option>)}
+                              </select>
+                            </td>
+                          ) : (
+                            <td className={clsx('min-w-[230px] max-w-[300px] border-b border-dark-800 px-3 text-xs', canField('scmStatus') && 'cursor-cell hover:bg-solar-amber/10')} title={canField('scmStatus') ? `${r.scmStatus || ''}\nDouble-click to pick a supply stage (sets the progress %)` : r.scmStatus}
+                              onDoubleClick={() => canField('scmStatus') && setCell({ id: a.activityId, k: 'scmStatus' })}>
+                              {r.scmStatus ? <span className="line-clamp-2 text-amber-100">{r.scmStatus}</span> : <span className="text-slate-600">—</span>}
+                            </td>
+                          ))}
                           {colEdit && canEdit ? (
                             <>
                               {cellIn(a, 'plannedDuration', 'number', { min: 0 })}
@@ -367,7 +393,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const ad = actualDur(cal, r);
   const save = async () => {
     const p: Record<string, unknown> = {};
-    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom'] as const)
+    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus'] as const)
       if (String(r[k] ?? '') !== String(act[k] ?? '')) p[k] = r[k];
     if (!Object.keys(p).length) return onClose();
     setBusy('save');
@@ -403,6 +429,12 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>
         <Field label="Quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
+        <Field label="Qty (BoM/PR) — SCM total"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.bomQty ?? ''} placeholder="—" onChange={(e) => set('bomQty', e.target.value === '' ? null : e.target.value)} /></Field>
+        <Field label="BoM unit"><Input className="w-full" list="uom-list" disabled={lock} value={r.bomUom ?? ''} placeholder="Nos, Meters…" onChange={(e) => set('bomUom', e.target.value)} /></Field>
+        <Field label="SCM status (sets progress %)"><Select disabled={lock} value={scmStagePct(r.scmStatus) == null ? '' : r.scmStatus} onChange={(e) => set('scmStatus', e.target.value)}>
+          <option value="">{r.scmStatus && scmStagePct(r.scmStatus) == null ? r.scmStatus.slice(0, 60) : '—'}</option>
+          {SCM_STAGES.map((x) => <option key={x.label} value={x.label}>{x.label} ({x.pct}%)</option>)}
+        </Select></Field>
       </div>
       <div className="mt-4 grid gap-3 rounded-xl border border-dark-700 bg-dark-950/50 p-3 md:grid-cols-3">
         <Field label="Planned duration (working days)"><Input className="w-full" type="number" min={0} disabled={lock || r.isMilestone} value={r.plannedDuration} onChange={(e) => set('plannedDuration', e.target.value)} /></Field>

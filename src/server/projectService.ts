@@ -190,7 +190,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
 
 const EDITABLE = [
   'activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate',
-  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom',
+  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus',
 ] as const;
 type Editable = (typeof EDITABLE)[number];
 
@@ -222,6 +222,7 @@ function cleanField(k: Editable, v: unknown): unknown {
       if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'Incharge performance must be 0–100');
       return n;
     }
+    case 'bomQty':
     case 'quantity': {
       if (v == null || v === '') return null; // no quantity
       const n = Number(String(v).replace(/,/g, ''));
@@ -229,7 +230,10 @@ function cleanField(k: Editable, v: unknown): unknown {
       return Math.round(n * 1000) / 1000;
     }
     case 'uom':
+    case 'bomUom':
       return str(v, 20);
+    case 'scmStatus':
+      return str(v, 200);
     case 'isMilestone':
       return !!v;
     case 'status':
