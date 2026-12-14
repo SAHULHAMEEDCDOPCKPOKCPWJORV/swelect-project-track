@@ -135,17 +135,16 @@ function ContractorCard({ c, n, anchor }: { c: MatrixContractor; n: number; anch
 
 /* ---------------- detail table ---------------- */
 
-const COLS = ['Contractor › heading › PO', 'Scope of work', 'PO value', 'Actual progress', 'Work done value', 'Invoiced', 'Paid', 'Balance to invoice', 'Balance to pay', 'Payable as per work'];
+const COLS = ['Heading › PO · scope of work', 'PO value', 'Actual progress', 'Work done value', 'Invoiced', 'Paid', 'Balance to invoice', 'Balance to pay', 'Payable as per work'];
 
 function MoneyCells({ m, invoices, strong }: { m: Money; invoices?: number; strong?: boolean }) {
-  const cls = clsx(td, num, strong && 'font-extrabold');
+  const cls = clsx(td, num, '!px-2 !text-[13px]', strong && 'font-extrabold');
   return (
     <>
       <td className={cls}>{full(m.value)}</td>
       <td className={clsx(cls, 'text-emerald-400')}>
-        <div className="flex items-center justify-end gap-2">
-          <span className="hidden h-1.5 w-14 overflow-hidden rounded bg-dark-700 sm:block"><span className="block h-full bg-emerald-500" style={{ width: `${Math.min(100, m.progress ?? 0)}%` }} /></span>{pc(m.progress)}
-        </div>
+        {pc(m.progress)}
+        <span className="mt-1 ml-auto block h-1.5 w-full max-w-[72px] overflow-hidden rounded bg-dark-700"><span className="block h-full bg-emerald-500" style={{ width: `${Math.min(100, m.progress ?? 0)}%` }} /></span>
       </td>
       <td className={cls}>{full(m.workDone)}</td>
       <td className={clsx(cls, 'text-amber-300')}>{full(m.invoiced)}{invoices != null && <span className="block text-xs font-normal text-slate-400">{invoices} invoice{invoices === 1 ? '' : 's'}</span>}</td>
@@ -157,57 +156,74 @@ function MoneyCells({ m, invoices, strong }: { m: Money; invoices?: number; stro
   );
 }
 
+// Same column widths in every contractor table, so the figures line up from one table to the next.
+const COL_W = ['19%', '11.5%', '8%', '10.5%', '10.5%', '10%', '10%', '10.5%', '10%'];
+const Cols = () => <colgroup>{COL_W.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>;
+const Head = () => <thead><tr>{COLS.map((h, i) => <th key={h} className={clsx(th, '!px-2 !text-xs', i >= 1 && 'text-right')}>{h}</th>)}</tr></thead>;
+
+/** One table per contractor (its headings and POs, then its own total), with a gap before the next contractor. */
 function DetailTable({ mx }: { mx: Matrix }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const toggle = (k: string) => setClosed((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   return (
-    <div className="overflow-x-auto">
-      <table className={clsx(tableCls, 'min-w-[1240px]')}>
-        <thead><tr>{COLS.map((h, i) => <th key={h} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>)}</tr></thead>
-        <tbody>
-          {mx.contractors.map((c, ci) => {
-            const open = !closed.has(c.vendor);
-            return (
-              <Fragment key={c.vendor}>
-                <tr className="bg-dark-750/80">
-                  <td className={clsx(td, 'min-w-[260px] whitespace-normal')} colSpan={2}>
-                    <button onClick={() => toggle(c.vendor)} className="flex items-center gap-1.5 text-left font-extrabold text-white hover:text-solar-gold">
-                      {open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
-                      <span className="mr-1 text-slate-500">#{ci + 1}</span>{c.vendor}
-                    </button>
-                    <div className="ml-6 text-sm font-semibold text-solar-gold">{c.headings.map((h) => h.heading).join(' · ')} · {c.pos} contract{c.pos === 1 ? '' : 's'}</div>
-                  </td>
-                  <MoneyCells m={c} strong />
-                </tr>
-                {open && c.headings.map((h) => (
-                  <Fragment key={h.heading}>
-                    <tr className="bg-dark-850">
-                      <td className={clsx(td, 'whitespace-normal pl-8 font-bold text-solar-gold')} colSpan={2}>{h.heading}</td>
-                      <MoneyCells m={h} />
-                    </tr>
-                    {h.parts.map((p) => (
-                      <tr key={`${p.po.poNo}|${p.heading}`} className="hover:bg-dark-800/60">
-                        <td className={clsx(td, 'whitespace-nowrap pl-12 font-mono text-sm text-slate-200')}>
-                          {poText(p.po.poNo)}{p.po.poDate && <span className="block text-xs text-slate-400">{p.po.poDate.split('-').reverse().join('-')}</span>}
-                        </td>
-                        <td className={clsx(td, 'min-w-[200px] max-w-[300px] whitespace-normal text-sm text-slate-200')}>
-                          {p.po.scope || '—'}
-                          <span className="block text-xs text-slate-400">{p.share < 1 ? `${(p.share * 100).toFixed(0)}% of this PO · ` : ''}{p.activities ? `${p.activities} Master Schedule activit${p.activities === 1 ? 'y' : 'ies'}` : p.po.progressFrom === 'heading' ? `Master Schedule · all ${p.po.headingActs} ${p.po.progressHeading} activit${p.po.headingActs === 1 ? 'y' : 'ies'}` : 'no Master Schedule activities for this heading'}</span>
-                        </td>
-                        <MoneyCells m={p} invoices={p.share === 1 ? p.invoices : undefined} />
-                      </tr>
+    <div className="space-y-8">
+      {mx.contractors.map((c, ci) => {
+        const open = !closed.has(c.vendor);
+        return (
+          <div key={c.vendor} className="overflow-hidden rounded-xl border border-dark-600 bg-dark-900/40">
+            <button onClick={() => toggle(c.vendor)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-dark-600 bg-dark-750 px-4 py-3 text-left hover:bg-dark-700">
+              {open ? <ChevronDown className="h-5 w-5 shrink-0 text-slate-300" /> : <ChevronRight className="h-5 w-5 shrink-0 text-slate-300" />}
+              <span className="text-lg font-extrabold text-white"><span className="mr-2 text-slate-500">#{ci + 1}</span>{c.vendor}</span>
+              <span className="text-sm font-semibold text-solar-gold">{c.headings.map((h) => h.heading).join(' · ')} · {c.pos} contract{c.pos === 1 ? '' : 's'}</span>
+              <span className="ml-auto font-mono text-sm text-slate-300">PO {full(c.value)} · {pc(c.progress)} done · balance to pay <span className="font-bold text-rose-300">{full(c.balanceToPay)}</span></span>
+            </button>
+            {open && (
+              <div className="overflow-x-auto">
+                <table className={clsx(tableCls, 'w-full min-w-[1020px] table-fixed')}>
+                  <Cols /><Head />
+                  <tbody>
+                    {c.headings.map((h) => (
+                      <Fragment key={h.heading}>
+                        <tr className="bg-dark-850">
+                          <td className={clsx(td, 'whitespace-normal font-bold text-solar-gold')}>{h.heading}</td>
+                          <MoneyCells m={h} />
+                        </tr>
+                        {h.parts.map((p) => (
+                          <tr key={`${p.po.poNo}|${p.heading}`} className="hover:bg-dark-800/60">
+                            <td className={clsx(td, 'whitespace-normal pl-7 text-sm text-slate-200')}>
+                              <span className="font-mono font-semibold text-white">{poText(p.po.poNo)}</span>{p.po.poDate && <span className="ml-2 whitespace-nowrap font-mono text-xs text-slate-400">{p.po.poDate.split('-').reverse().join('-')}</span>}
+                              <span className="block">{p.po.scope || '—'}</span>
+                              <span className="block text-xs text-slate-400">{p.share < 1 ? `${(p.share * 100).toFixed(0)}% of this PO · ` : ''}{p.activities ? `${p.activities} Master Schedule activit${p.activities === 1 ? 'y' : 'ies'}` : p.po.progressFrom === 'heading' ? `Master Schedule · all ${p.po.headingActs} ${p.po.progressHeading} activit${p.po.headingActs === 1 ? 'y' : 'ies'}` : 'no Master Schedule activities for this heading'}</span>
+                            </td>
+                            <MoneyCells m={p} invoices={p.share === 1 ? p.invoices : undefined} />
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
-                  </Fragment>
-                ))}
-              </Fragment>
-            );
-          })}
-          <tr className={totalRow}>
-            <td className={td} colSpan={2}>Total · {mx.contractors.length} contractors · {mx.pos} contracts</td>
-            <MoneyCells m={mx} strong />
-          </tr>
-        </tbody>
-      </table>
+                    <tr className={totalRow}>
+                      <td className={clsx(td, 'whitespace-normal')}>Total · {c.vendor} · {c.pos} contract{c.pos === 1 ? '' : 's'}</td>
+                      <MoneyCells m={c} strong />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="overflow-hidden rounded-xl border-2 border-solar-gold/50">
+        <div className="overflow-x-auto">
+          <table className={clsx(tableCls, 'w-full min-w-[1020px] table-fixed')}>
+            <Cols /><Head />
+            <tbody>
+              <tr className={totalRow}>
+                <td className={clsx(td, 'whitespace-normal')}>Grand total · {mx.contractors.length} contractors · {mx.pos} contracts</td>
+                <MoneyCells m={mx} strong />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
@@ -272,9 +288,9 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
       <section className="rounded-2xl border border-dark-700 bg-dark-850">
         <header className="border-b border-dark-700/70 px-5 py-3.5">
           <h3 className="text-xl font-bold text-white">Contract-wise detail — contractor › heading › PO</h3>
-          <p className="mt-0.5 text-sm text-slate-300">Click a contractor to fold it. A PO that covers several headings is shown under each, with its share. Payable as per work = work done − paid (negative = paid ahead of the work). Invoices and editing: contractor tables below.</p>
+          <p className="mt-0.5 text-sm text-slate-300">Each contractor has its own table; click its name to fold it. A PO that covers several headings is shown under each, with its share. Payable as per work = work done − paid (negative = paid ahead of the work). Invoices and editing: contractor tables below.</p>
         </header>
-        <DetailTable mx={mx} />
+        <div className="p-4"><DetailTable mx={mx} /></div>
       </section>
     </div>
   );
