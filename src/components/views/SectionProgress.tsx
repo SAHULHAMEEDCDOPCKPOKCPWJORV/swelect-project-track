@@ -73,7 +73,7 @@ export default function SectionProgress({ pm }: { pm: ProgressModel }) {
                   </>
                 ) : (
                   <>
-                    <div>{s.complete} of {s.applicable} activities complete{s.manual ? <span className="text-amber-300" title="Total Qty is NA: Progress % entered directly"> · {s.manual} NA (manual %)</span> : null}</div>
+                    <div>{s.complete} of {s.applicable} activities complete{s.manual ? <span className="text-amber-300" title="Progress % typed directly (quantity NA or manual override)"> · {s.manual} manual %</span> : null}</div>
                     {s.quantities.slice(0, 4).map((q) => (
                       <div key={q.uom} className="font-mono">{q.uom}: <span className="text-emerald-300">{n(q.completed)}</span> / {n(q.total)} · balance <span className="text-rose-300">{n(q.balance)}</span></div>
                     ))}

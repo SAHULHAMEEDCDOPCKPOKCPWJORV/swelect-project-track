@@ -14,7 +14,7 @@ import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
 import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
-import { activityPct, isManualPct, isNA, sectionOf, totalQty } from '@/lib/qtyProgress';
+import { activityPct, isManualPct, isNA, isQtyNA, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
@@ -75,14 +75,14 @@ export default function ScheduleSheet() {
   // Automatic progress (progress model): Progress % is never typed; the total quantity is revised only by Planning / approvers.
   const pm = project?.progressModel ?? null;
   const canRevise = hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
-  const canField = (k: string, a?: Activity) => canEdit && !(pm && k === 'progressPercent' && !(a && isManualPct(merged(a), modeOf(merged(a).section)))) && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
+  const canField = (k: string, a?: Activity) => canEdit && !(pm && k === 'progressPercent' && !(a && modeOf(merged(a).section) === 'quantity')) && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
   const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
   /** Progress shown for a row: calculated live from the (unsaved) quantities when the project has a progress model. */
   const pctOf = (r: Activity): number | null => { const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
   const canPlan = canEdit && !actualsOnly;
   const dirty = Object.keys(draft).length;
   const byId = useMemo(() => new Map(activities.map((a) => [a.activityId, a])), [activities]);
-  const merged = (a: Activity): Activity => { const d = draft[a.activityId] as Record<string, unknown> | undefined; return ({ ...a, ...(d ?? {}), ...(d && 'completedQty' in d ? { qtyNa: isNA(d.completedQty) } : {}) }) as Activity; };
+  const merged = (a: Activity): Activity => { const d = draft[a.activityId] as Record<string, unknown> | undefined; return ({ ...a, ...(d ?? {}), ...(d && 'completedQty' in d ? { qtyNa: isNA(d.completedQty) } : {}), ...(d && 'progressPercent' in d ? { pctManual: true } : d && 'completedQty' in d ? { pctManual: false } : {}) }) as Activity; };
 
   const change = (a: Activity, k: string, v: unknown) =>
     setDraft((d) => {
@@ -307,13 +307,13 @@ export default function ScheduleSheet() {
                                 ) : r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved</span> : <span className="text-slate-500">Not approved</span>}
                               </td>
                             : modeOf(a.section) === 'quantity'
-                              ? vc(a, 'completedQty', 'text', isManualPct(r, 'quantity') ? <span className="font-sans text-xs text-amber-300/80" title="NA: not quantity based — enter Progress % directly (type a number here to calculate again)">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
+                              ? vc(a, 'completedQty', 'text', isQtyNA(r) ? <span className="font-sans text-xs text-amber-300/80" title="NA: not quantity based — enter Progress % directly (type a number here to calculate again)">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
                               : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>)}
                           {pm && (() => {
                             const mode = modeOf(a.section);
                             const t = r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity) : null;
-                            const txt = mode === 'milestone' ? (r.approvedOn ? '0' : '1 pending') : mode === 'quantity' && t != null && !isManualPct(r, mode) ? Math.max(0, t - (Number(r.completedQty) || 0)).toLocaleString('en-IN') : '—';
-                            return <td className={clsx('whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', txt === '0' ? 'text-emerald-300' : 'text-rose-200')}>{txt}{mode === 'quantity' && t != null && !isManualPct(r, mode) && r.uom ? <span className="ml-1 text-xs text-slate-400">{r.uom}</span> : null}</td>;
+                            const txt = mode === 'milestone' ? (r.approvedOn ? '0' : '1 pending') : mode === 'quantity' && t != null && !isQtyNA(r) ? Math.max(0, t - (Number(r.completedQty) || 0)).toLocaleString('en-IN') : '—';
+                            return <td className={clsx('whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', txt === '0' ? 'text-emerald-300' : 'text-rose-200')}>{txt}{mode === 'quantity' && t != null && !isQtyNA(r) && r.uom ? <span className="ml-1 text-xs text-slate-400">{r.uom}</span> : null}</td>;
                           })()}
                           {colEdit && canEdit ? (
                             <>
@@ -333,7 +333,7 @@ export default function ScheduleSheet() {
                               {vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 })}
                               {vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
                               {vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : isManualPct(r, modeOf(r.section)) ? 'Total Qty NA: entered directly (double-click to edit)' : 'Calculated automatically from the quantities / approval date'}>{pc}%</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
+                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : modeOf(r.section) !== 'quantity' ? 'Follows Approved / Not approved' : isQtyNA(r) ? 'Quantity NA: entered directly (double-click to edit)' : r.pctManual ? 'Typed directly (double-click to change). Enter a completed qty to calculate from quantity again.' : 'From completed ÷ total qty — or double-click to type a % directly'}>{pc}%{pm && r.pctManual && !isQtyNA(r) && modeOf(r.section) === 'quantity' ? <span className="ml-1 rounded bg-amber-500/15 px-1 font-sans text-[9px] font-bold uppercase text-amber-300">manual</span> : null}</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
                             </>
                           )}
                           <td className="border-b border-dark-800 px-2 text-center">
@@ -396,7 +396,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const [init] = useState<Activity>(() => (act.qtyNa ? ({ ...act, completedQty: 'NA' as unknown as number }) : act));
   const [r, setR] = useState<Activity>(init);
   const [busy, setBusy] = useState('');
-  const set = (k: string, v: unknown) => setR((cur) => ({ ...cur, ...derive(cal, cur, k, v), ...(k === 'completedQty' ? { qtyNa: isNA(v) } : {}) }) as Activity);
+  const set = (k: string, v: unknown) => setR((cur) => ({ ...cur, ...derive(cal, cur, k, v), ...(k === 'completedQty' ? { qtyNa: isNA(v), pctManual: false } : {}), ...(k === 'progressPercent' ? { pctManual: true } : {}) }) as Activity);
   const custom = act.activityId.startsWith('CUS-');
   const lock = isActualsOnly(user); // user@: planned fields, name, section, department and remarks are read-only
   const ad = actualDur(cal, r);
@@ -405,7 +405,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const canReviseQty = !project?.progressModel || hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
   const save = async () => {
     const p: Record<string, unknown> = {};
-    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'completedQty', 'approvedOn'] as const)
+    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'completedQty', 'approvedOn', 'pctManual'] as const)
       if (String(r[k] ?? '') !== String(init[k] ?? '')) p[k] = r[k];
     if (!Object.keys(p).length) return onClose();
     setBusy('save');
@@ -438,8 +438,13 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         <div className="md:col-span-3"><Field label="Activity name"><Input className="w-full" disabled={lock} value={r.activityName} onChange={(e) => set('activityName', e.target.value)} /></Field></div>
         <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...ORDER])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
         <Field label="Department"><Select disabled={lock} value={String(r.department)} onChange={(e) => set('department', e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
-        {pmMode && isManualPct(r, pmMode) ? (
-          <Field label="Progress % (NA — enter directly)"><Input className="w-full" type="number" min={0} max={100} step="any" value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>
+        {pmMode === 'quantity' ? (
+          <Field label={isQtyNA(r) ? 'Progress % (NA — enter directly)' : r.pctManual ? 'Progress % (typed directly)' : 'Progress % (from quantity — or type to set directly)'}>
+            <div className="flex gap-2">
+              <Input className="w-full" type="number" min={0} max={100} step="any" value={isManualPct(r, pmMode) ? r.progressPercent : pmPct ?? 0} onChange={(e) => set('progressPercent', e.target.value)} />
+              {r.pctManual && !isQtyNA(r) && <Button variant="outline" title="Calculate from completed ÷ total quantity again" onClick={() => setR((cur) => ({ ...cur, pctManual: false, progressPercent: act.progressPercent }) as Activity)}>Use qty</Button>}
+            </div>
+          </Field>
         ) : pmMode ? (
           <Field label="Progress % (automatic)"><Input className="w-full" disabled value={pmPct == null ? 'N/A – no total quantity' : `${pmPct}%`} title="Calculated from the quantities / approval date" /></Field>
         ) : <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>}

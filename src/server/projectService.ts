@@ -6,7 +6,7 @@ import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting } from './db';
-import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isManualPct, isNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
+import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
 
@@ -266,7 +266,7 @@ export async function updateActivities(
   const [project, cal, current, pm] = await Promise.all([store.getProject(projectId), calendar(), store.listActivities(projectId), getSetting<ProgressModel | null>(PROGRESS_MODEL_KEY(projectId), null)]);
   if (!project) throw new HttpError(404, 'Project not found');
   // Automatic progress (progress model): Progress % comes only from completed ÷ total quantity or the approval date.
-  const PM_MSG = 'Progress % of this activity is calculated automatically: enter the completed quantity (or, for an approval milestone, mark it Approved). Progress % can be entered directly only where the Total Qty is NA.';
+  const PM_MSG = 'Progress % of this activity is set automatically: approval milestones follow Approved / Not approved.';
   const canRevise = hasFullAccess(u) || u.role === 'Admin' || !!u.canApprove;
   const today = todayIso();
   const byId = new Map(current.map((a) => [a.activityId, { ...a }]));
@@ -305,6 +305,7 @@ export async function updateActivities(
       logs.push(audit(u, { action: 'ACTIVITY_ADDED', projectId, projectName: project.name, activityId: aid, activityName: name, section: a.section, newValue: `${a.plannedStartDate} → ${a.plannedEndDate}` }));
     }
     const wasApproved = a.approvedOn ?? null;
+    const pctBefore = Number(a.progressPercent);
     for (const k of EDITABLE) {
       if (!(k in p) || k === ('activityId' as string)) continue;
       if (actualsOnly && !(ACTUAL_FIELDS as readonly string[]).includes(k)) {
@@ -317,11 +318,9 @@ export async function updateActivities(
       }
       if (!full && k === 'department') continue; // department staff cannot move activities to another department
       if (pm && k === 'progressPercent') {
-        // NA rows (quantity section, no total quantity — also after this patch) take the Progress % as entered.
-        const q = 'quantity' in p ? cleanField('quantity', p.quantity) : a.quantity;
-        const cna = 'completedQty' in p ? isNA(p.completedQty) : !!a.qtyNa;
-        const manual = isManualPct({ quantity: q as number | null, qtyNa: cna }, sectionOf(pm, String('section' in p ? p.section : a.section))?.mode);
-        if (!manual) {
+        // Quantity sections take a typed Progress % too (NA rows always; rows with quantities as a manual override).
+        // Approval milestones only follow Approved / Not approved.
+        if (sectionOf(pm, String('section' in p ? p.section : a.section))?.mode !== 'quantity') {
           if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
           if (Number(p[k]) !== Number(a.progressPercent)) throw new HttpError(400, `${aid}: ${PM_MSG}`);
           continue;
@@ -360,6 +359,17 @@ export async function updateActivities(
     }
     if (pm) {
       const sec = sectionOf(pm, a.section);
+      if (sec?.mode === 'quantity') {
+        // Both ways for a row with quantities: a typed Progress % overrides (manual) until a completed qty is entered again.
+        const typed = 'progressPercent' in p && Number(a.progressPercent) !== pctBefore;
+        const wasManual = !!a.pctManual;
+        if (typed && !isQtyNA(a)) a.pctManual = true;
+        else if (!typed && (('completedQty' in p && !isNA(p.completedQty)) || (p as Record<string, unknown>).pctManual === false)) a.pctManual = false;
+        if (!!a.pctManual !== wasManual) {
+          logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'progressMode', oldValue: wasManual ? 'manual %' : 'from quantity', newValue: a.pctManual ? 'manual %' : 'from quantity' }));
+          touched.add(aid);
+        }
+      }
       if (sec?.mode === 'quantity' && a.completedQty != null && Number(a.completedQty) > 0) {
         const t = totalQty(a);
         if (t == null) throw new HttpError(400, `${aid}: enter the total quantity before the completed quantity`);
