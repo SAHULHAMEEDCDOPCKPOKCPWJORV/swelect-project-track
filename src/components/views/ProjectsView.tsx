@@ -116,10 +116,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                       if (!gp) return null;
                       return (
                         <div className="mt-2 rounded-lg px-2 py-1.5" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(252,211,77,0.45)' }} data-testid="group-total">
-                          <div className="flex items-baseline justify-between gap-2 text-[12px] font-bold" style={{ color: '#fde68a' }}>
-                            <span className="truncate">{gp.name} total · {gp.totalMw} MW</span>
-                            <span className="font-mono text-[15px] font-extrabold" style={{ color: '#fff' }} title={gp.total == null ? 'Unlock every station to see the total' : 'Capacity-weighted progress of all stations'}>{pctTxt(gp.total)}</span>
-                          </div>
+                          <div className="truncate text-[12px] font-bold" style={{ color: '#fde68a' }}>{gp.name} · {gp.totalMw} MW</div>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {gp.stations.map((st) => (
                               <span key={st.id} className="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold" style={st.id === p.id ? { background: '#f59e0b', color: '#111827' } : { background: 'rgba(255,255,255,0.1)', color: '#e2e8f0' }}>{st.label} {pctTxt(st.progress)}</span>
