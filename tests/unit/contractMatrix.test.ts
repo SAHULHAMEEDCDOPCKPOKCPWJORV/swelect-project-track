@@ -54,3 +54,19 @@ test('value bar: paid + invoiced-not-paid + done-not-invoiced + not done = PO va
   assert.equal(ahead.invoicedAhead, 300);
   assert.equal(ahead.parts.reduce((t, p) => t + p.amount, 0), 1000);
 });
+
+test('PO with no linked activities takes the Master Schedule progress of its work heading', () => {
+  const v = poByVendor([line({ vendor: 'VOLT', poNo: 'PO9', scope: 'DC WORKS', poValue: 800_000, invoiceNo: 'V1', invoiceValue: 200_000, status: 'PAYMENT DONE' })], {}, acts);
+  const p = v[0].pos[0];
+  // DC works activities in the schedule: module mounting 100, MMS 50 → 75% (inverter erection is AC works)
+  assert.equal(p.progressFrom, 'heading');
+  assert.equal(p.progressHeading, 'DC works');
+  assert.equal(p.headingActs, 2);
+  assert.equal(p.progress, 75);
+  assert.equal(p.workDone, 600_000);
+  assert.equal(p.payable, 400_000);
+  // a typed work heading wins; a heading with no activities in the schedule stays without progress
+  const w = poByVendor([line({ vendor: 'VOLT', poNo: 'PO9', scope: 'DC WORKS' })], { PO9: { activityIds: [], workHeading: 'Switchyard works' } }, acts);
+  assert.equal(w[0].pos[0].progress, null);
+  assert.equal(w[0].pos[0].progressFrom, null);
+});

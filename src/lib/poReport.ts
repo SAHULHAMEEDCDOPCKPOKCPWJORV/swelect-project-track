@@ -1,6 +1,7 @@
 // Purchase orders & invoices from the company "Project-wise PO report" Excel, shown per contractor on the
 // Contractor & Payments page. Rows are matched to a project by its company Project ID (e.g. S001PR0195).
 // One line = one invoice row of the report; a PO's base value repeats on every invoice row, so it is counted once.
+import { poScopeHeading, workHeadingOf } from './workHeading';
 
 export interface PoLine {
   id: string;
@@ -142,7 +143,9 @@ interface ActLike { activityId: string; sNo: number | string; activityName: stri
 export interface PoGroup {
   poNo: string; poDate: string; scope: string; poValue: number; lines: PoLine[];
   activities: ActLike[]; // linked activities, by S.No
-  progressFrom: 'activities' | 'entered' | null;
+  progressFrom: 'activities' | 'entered' | 'heading' | null;
+  /** when the PO has no linked activities: the work heading whose Master Schedule activities give its progress, and how many */
+  progressHeading?: string; headingActs?: number;
   progress: number | null; // % (average of the linked activities, or entered)
   workDone: number | null; // PO value × progress %
   invoiced: number; // invoice basic value
@@ -176,10 +179,16 @@ export interface VendorSummary {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const pctOf = (a: number, b: number) => (b > 0 ? r2((a / b) * 100) : null);
+const avgPct = (as: ActLike[]) => r2(as.reduce((s, a) => s + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / as.length);
 
 /** Lines grouped by contractor, then by PO (PO value counted once), biggest PO value first. */
 export function poByVendor(lines: PoLine[], links: PoLinks = {}, acts: ActLike[] = []): VendorSummary[] {
   const actById = new Map(acts.map((a) => [a.activityId, a]));
+  let byHeading: Map<string, ActLike[]> | null = null;
+  const actsByHeading = () => {
+    if (!byHeading) { byHeading = new Map(); for (const a of acts) { const h = workHeadingOf(a); byHeading.set(h, [...(byHeading.get(h) ?? []), a]); } }
+    return byHeading;
+  };
   const byV = new Map<string, PoLine[]>();
   for (const l of lines) byV.set(l.vendor, [...(byV.get(l.vendor) ?? []), l]);
   const out: VendorSummary[] = [];
@@ -191,14 +200,18 @@ export function poByVendor(lines: PoLine[], links: PoLinks = {}, acts: ActLike[]
       const link = links[poNo];
       const activities = (link?.activityIds ?? []).map((id) => actById.get(id)).filter((a): a is ActLike => !!a).sort((a, b) => Number(a.sNo) - Number(b.sNo));
       const manual = link?.manualPct != null && Number.isFinite(Number(link.manualPct)) ? Math.max(0, Math.min(100, Number(link.manualPct))) : null;
-      const progressFrom = manual != null ? 'entered' : activities.length ? 'activities' : null;
-      const progress = manual ?? (activities.length ? r2(activities.reduce((s, a) => s + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / activities.length) : null);
+      const scope = pl.find((x) => x.scope)?.scope ?? '';
+      // No linked activities: take the Master Schedule progress of the PO's work heading (all its activities in the project).
+      const progressHeading = manual == null && !activities.length ? poScopeHeading({ scope, poNo }, links) : undefined;
+      const hActs = progressHeading ? (actsByHeading().get(progressHeading) ?? []) : [];
+      const progressFrom = manual != null ? 'entered' : activities.length ? 'activities' : hActs.length ? 'heading' : null;
+      const progress = manual ?? (activities.length ? avgPct(activities) : hActs.length ? avgPct(hActs) : null);
       const invoiced = r2(pl.reduce((s, x) => s + (x.invoiceValue ?? 0), 0));
       const paid = pl.filter((x) => isPaid(x.status));
       const paidBasic = r2(paid.reduce((s, x) => s + (x.invoiceValue ?? 0), 0));
       const workDone = progress == null ? null : r2((poValue * progress) / 100);
       return {
-        poNo, poDate: pl[0].poDate, scope: pl.find((x) => x.scope)?.scope ?? '', poValue, lines: pl.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.lineNo - b.lineNo),
+        poNo, poDate: pl[0].poDate, scope, poValue, ...(progressFrom === 'heading' ? { progressHeading, headingActs: hActs.length } : {}), lines: pl.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate) || a.lineNo - b.lineNo),
         activities, progressFrom, progress, workDone, invoiced, paidBasic, paidAmount: r2(paid.reduce((s, x) => s + (x.paymentValue ?? 0), 0)),
         payable: workDone == null ? null : r2(workDone - paidBasic), toBill: workDone == null ? null : r2(workDone - invoiced), balance: r2(poValue - invoiced),
         invoicedPct: pctOf(invoiced, poValue), paidPct: pctOf(paidBasic, poValue), pendingPct: workDone == null ? null : pctOf(Math.max(0, workDone - paidBasic), poValue),

@@ -72,7 +72,7 @@ export default function PoContractors({ project, activities, lines, links, info,
         <div className="min-w-[16rem] flex-1">
           From the <b>Project-wise PO report</b>, rows with Project ID <b className="font-mono text-solar-gold">{code || 'not set'}</b>.
           {info && <span className="text-slate-300"> Imported from “{info.fileName}” on {day(info.importedAt.slice(0, 10))} by {info.importedBy}.</span>}
-          <div className="mt-0.5 text-sm text-slate-300">Work done value = PO value × work progress %. Payable as per work progress = work done value − paid (invoice basic value). Work progress comes live from the Master Schedule activities linked to each PO.</div>
+          <div className="mt-0.5 text-sm text-slate-300">Work done value = PO value × work progress %. Payable as per work progress = work done value − paid (invoice basic value). Work progress comes live from the Master Schedule: the activities linked to each PO, or, when none are linked, all activities of the PO's work heading.</div>
         </div>
         <div className="flex flex-wrap gap-2">{importBtn}{addBtn}</div>
       </div>
@@ -190,7 +190,8 @@ function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine
                       </td>
                       <td className={clsx(td, 'min-w-[190px] max-w-[240px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
                         <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: link S.No' : 'Not linked'}
-                          display={snos.length ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.activities.length === 1 ? '1 activity' : `${p.activities.length} activities`}</span></span> : undefined}
+                          display={snos.length ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.activities.length === 1 ? '1 activity' : `${p.activities.length} activities`}</span></span>
+                            : p.progressFrom === 'heading' && p.progress != null ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.progress)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.progressHeading} ({p.headingActs === 1 ? '1 activity' : `${p.headingActs} activities`}){canEdit ? ' · double-click to link S.No' : ''}</span></span> : undefined}
                           onCommit={(val) => {
                             const txt = String(val ?? '').trim();
                             const list = txt ? parseSnoList(txt) : [];

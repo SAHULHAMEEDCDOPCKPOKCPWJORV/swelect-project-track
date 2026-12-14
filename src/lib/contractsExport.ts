@@ -63,7 +63,7 @@ export async function exportContracts(project: Project, acts: Activity[], packag
       style(pw.addRow(cols), true, 'FFDCE6F1');
       for (const p of v.pos) {
         const first = pw.rowCount + 1;
-        const from = p.progressFrom === 'entered' ? 'entered' : p.activities.length ? `S.No ${snoListText(p.activities.map((a) => Number(a.sNo)))}` : 'not linked';
+        const from = p.progressFrom === 'entered' ? 'entered' : p.activities.length ? `S.No ${snoListText(p.activities.map((a) => Number(a.sNo)))}` : p.progressFrom === 'heading' ? `${p.progressHeading} (${p.headingActs} activities)` : 'not linked';
         for (const l of p.lines) {
           const r = pw.addRow([p.poNo.startsWith('NOPO-') ? 'PO not issued' : p.poNo, day(p.poDate), p.scope, from, p.progress, p.poValue, p.workDone, l.invoiceNo, day(l.invoiceDate), l.invoiceValue, l.paymentValue, day(l.paymentDate), isPaid(l.status) ? 'Payment done' : `Not paid${l.status ? ` (${l.status})` : ''}`]);
           style(r);

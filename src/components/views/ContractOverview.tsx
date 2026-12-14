@@ -32,7 +32,7 @@ function MoneyBars({ rows, height }: { rows: { name: string; m: Money }[]; heigh
   const h = height ?? Math.max(220, rows.length * 118 + 40);
   const bar = (key: keyof typeof MC, name: string) => (
     <Bar dataKey={key} name={name} fill={MC[key]} barSize={14} radius={[0, 4, 4, 0]} isAnimationActive={anim} animationDuration={900}>
-      <LabelList dataKey={key} position="right" formatter={(v: unknown) => (Number(v) > 0 ? inr(Number(v)) : '')} style={{ fill: 'rgb(var(--sl-200))', fontSize: 11, fontWeight: 600 }} />
+      <LabelList dataKey={key} position="right" formatter={(v: unknown) => (Number(v) > 0 ? inr(Number(v)) : '')} style={{ fill: 'rgb(var(--sl-100))', fontSize: 12, fontWeight: 700, stroke: 'rgb(var(--dk-950))', strokeWidth: 3, paintOrder: 'stroke', strokeLinejoin: 'round' }} />
     </Bar>
   );
   const Tick = ({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) => {
@@ -53,7 +53,7 @@ function MoneyBars({ rows, height }: { rows: { name: string; m: Money }[]; heigh
         <CartesianGrid stroke={C.grid} strokeDasharray="3 3" horizontal={false} />
         <XAxis type="number" stroke={C.axis} fontSize={11} tickFormatter={(v) => inr(Number(v))} tickLine={false} />
         <YAxis type="category" dataKey="name" width={176} tick={Tick as never} tickLine={false} axisLine={false} interval={0} />
-        <Tooltip {...tooltipStyle} formatter={(v, n) => [full(Number(v)), n]} />
+        <Tooltip {...tooltipStyle} cursor={{ fill: 'rgba(148, 163, 184, 0.10)' }} formatter={(v, n) => [full(Number(v)), n]} />
         {bar('po', 'PO value')}
         {bar('done', 'Actual work done')}
         {bar('invoiced', 'Invoiced')}
@@ -90,7 +90,7 @@ function SplitLegend() {
 function Figures({ m, small }: { m: Money; small?: boolean }) {
   const f: [string, string, string, string?][] = [
     ['PO value', inr(m.value), MC.po],
-    ['Actual progress', pc(m.progress), MC.done, m.workDone == null ? 'not linked to the Master Schedule' : `${inr(m.workDone)} done${m.noProgressCount ? ` · excl. ${m.noProgressCount} unlinked` : ''}`],
+    ['Actual progress', pc(m.progress), MC.done, m.workDone == null ? 'no Master Schedule activities' : `${inr(m.workDone)} done${m.noProgressCount ? ` · excl. ${m.noProgressCount} unlinked` : ''}`],
     ['Invoiced', inr(m.invoiced), MC.invoiced, m.value ? `${((m.invoiced / m.value) * 100).toFixed(1)}%` : undefined],
     ['Paid', inr(m.paid), MC.paid, m.value ? `${((m.paid / m.value) * 100).toFixed(1)}%` : undefined],
     ['Balance to pay', inr(m.balanceToPay), MC.balance, m.payable == null ? undefined : m.payable >= 0 ? `${inr(m.payable)} due for work done` : `paid ${inr(-m.payable)} ahead`],
@@ -192,7 +192,7 @@ function DetailTable({ mx }: { mx: Matrix }) {
                         </td>
                         <td className={clsx(td, 'min-w-[200px] max-w-[300px] whitespace-normal text-sm text-slate-200')}>
                           {p.po.scope || '—'}
-                          <span className="block text-xs text-slate-400">{p.share < 1 ? `${(p.share * 100).toFixed(0)}% of this PO · ` : ''}{p.activities ? `${p.activities} Master Schedule activit${p.activities === 1 ? 'y' : 'ies'}` : 'not linked to the Master Schedule'}</span>
+                          <span className="block text-xs text-slate-400">{p.share < 1 ? `${(p.share * 100).toFixed(0)}% of this PO · ` : ''}{p.activities ? `${p.activities} Master Schedule activit${p.activities === 1 ? 'y' : 'ies'}` : p.po.progressFrom === 'heading' ? `Master Schedule · all ${p.po.headingActs} ${p.po.progressHeading} activit${p.po.headingActs === 1 ? 'y' : 'ies'}` : 'no Master Schedule activities for this heading'}</span>
                         </td>
                         <MoneyCells m={p} invoices={p.share === 1 ? p.invoices : undefined} />
                       </tr>
@@ -225,7 +225,7 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
           <div>
             <h3 className="text-xl font-extrabold text-white">All contracts at a glance</h3>
             <p className="text-sm text-slate-300">{mx.contractors.length} contractors · {mx.headings.length} work headings · {mx.pos} contracts. Actual progress from the Master Schedule. Amounts on invoice basic value.</p>
-            {mx.noProgressCount > 0 && <p className="mt-1 text-sm font-semibold text-amber-300">{mx.noProgressCount} contract part{mx.noProgressCount === 1 ? '' : 's'} ({inr(mx.noProgressValue)}) {mx.noProgressCount === 1 ? 'is' : 'are'} not linked to Master Schedule activities, so {mx.noProgressCount === 1 ? 'it is' : 'they are'} left out of actual progress and payable. Link them in the contract tables below.</p>}
+            {mx.noProgressCount > 0 && <p className="mt-1 text-sm font-semibold text-amber-300">{mx.noProgressCount} contract part{mx.noProgressCount === 1 ? '' : 's'} ({inr(mx.noProgressValue)}) {mx.noProgressCount === 1 ? 'has' : 'have'} no Master Schedule activities (none linked and none under {mx.noProgressCount === 1 ? 'its' : 'their'} work heading), so {mx.noProgressCount === 1 ? 'it is' : 'they are'} left out of actual progress and payable. Link S.No in the contract tables below.</p>}
           </div>
           <SplitLegend />
         </div>

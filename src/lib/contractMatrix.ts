@@ -1,7 +1,8 @@
 // Contractor × work heading view of the contracts (management overview of Contractor & Payments).
 // Every PO is split into its work headings (DC works, AC works, …) by its linked Master Schedule activities;
 // the PO value, invoices and payments are shared by number of activities, the same rule as the S-curves.
-//   work done          = value × actual progress % (average of the heading's activities in that PO)
+//   work done          = value × actual progress % (average of the heading's activities in that PO; a PO with no
+//                        linked activities takes the average of all Master Schedule activities of its work heading)
 //   balance to invoice = value − invoiced
 //   balance to pay     = value − paid               (what is still to be paid on the contract)
 //   payable as per work= work done − paid           (due now for the work done; negative = paid ahead)
@@ -12,7 +13,7 @@ import { headingFor, poScopeHeading } from './workHeading';
 export interface Money {
   value: number; workDone: number | null; invoiced: number; paid: number;
   progress: number | null; balanceToInvoice: number; balanceToPay: number; payable: number | null; invoicedNotPaid: number;
-  /** PO value of contracts with no actual progress (not linked to the Master Schedule); left out of progress and payable */
+  /** PO value of contracts with no Master Schedule progress (none linked, none under its heading); left out of progress and payable */
   noProgressValue: number; noProgressCount: number;
 }
 export interface MatrixPart extends Money { po: PoGroup; heading: string; share: number; activities: number; invoices: number }
