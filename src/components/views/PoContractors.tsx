@@ -7,13 +7,13 @@
 import { useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { FileUp, Info, Plus, ReceiptText, Trash2 } from 'lucide-react';
-import { Button, Empty, Field, Input, Modal, Progress } from '../ui';
+import { Button, Empty, Field, Input, Modal } from '../ui';
 import type { Activity, Project } from '@/lib/types';
-import { contractWorkLabel, contractorWork, headingFor, poScopeHeading } from '@/lib/workHeading';
-import { NO_PO_PREFIX, bundlesOf, hasInvoice, isPaid, poByVendor, poTotals, readPoReport, type PoGroup, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
-import { lakhs, parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
-import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
-import { WorkPayBars } from '../charts';
+import { contractWorkLabel, contractorWork } from '@/lib/workHeading';
+import { NO_PO_PREFIX, hasInvoice, isPaid, poByVendor, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
+import { parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
+import { Editable, num, tableCls, td, th, totalRow } from './contractsUi';
+import ContractOverview from './ContractOverview';
 
 const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '—');
 const money = (n: number | null | undefined) => (n == null ? '—' : rupees(n));
@@ -23,11 +23,8 @@ export type LineField = 'invoiceNo' | 'invoiceDate' | 'invoiceValue' | 'paymentV
 type EditPo = (vendor: string, poNo: string, field: PoField, value: string | number | null) => Promise<boolean>;
 type EditLine = (lineId: string, field: LineField, value: string | number | null) => Promise<boolean>;
 
-const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim()}…` : s);
-const vendorShort = (v: string) => v.split(/\s+/).slice(0, 2).join(' ');
 /** "PO 4500018382", or "PO not issued" for a contract entered without a PO number. */
 export const poLabel = (poNo: string) => (poNo.startsWith(NO_PO_PREFIX) ? 'PO not issued' : `PO ${poNo}`);
-const pctBar = (p: PoGroup) => ({ work: p.progress, invoiced: p.invoicedPct ?? 0, paid: p.paidPct ?? 0, pending: p.pendingPct });
 
 export interface ContractInput { vendor: string; poNo?: string; poDate?: string; scope: string; poValue?: number | null; sNos?: number[]; sections?: string[] }
 
@@ -44,7 +41,6 @@ export default function PoContractors({ project, activities, lines, links, info,
   toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
   const vendors = useMemo(() => poByVendor(lines, links, activities), [lines, links, activities]);
-  const t = useMemo(() => poTotals(vendors), [vendors]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ fileName: string; sheet: string; lines: PoLineInput[]; totalRows: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,71 +82,14 @@ export default function PoContractors({ project, activities, lines, links, info,
 
       {lines.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Tile label="PO value" value={lakhs(t.poValue)} sub={`${t.pos} POs · ${t.contractors} contractors`} />
-            <Tile label="Work progress" value={pct(t.progress)} sub={t.unlinkedPos ? `${t.unlinkedPos} PO(s) without work progress` : 'work done ÷ PO value'} tone="sky" />
-            <Tile label="Work done value" value={t.workDone == null ? '—' : lakhs(t.workDone)} sub="PO value × work progress %" tone="sky" />
-            <Tile label="Invoiced" value={lakhs(t.invoiced)} sub={`${pct(t.invoicedPct)} of PO value`} />
-            <Tile label="Paid" value={lakhs(t.paidBasic)} sub={`${pct(t.paidPct)} of PO value (basic)`} tone="emerald" />
-            <Tile label="Payable as per work progress" value={t.payable == null ? '—' : lakhs(t.payable)} sub="work done − paid" tone={t.payable != null && t.payable < 0 ? 'rose' : 'amber'} />
+          <ContractOverview vendors={vendors} links={links} />
+
+          <div className="flex flex-wrap items-end justify-between gap-2 border-t border-dark-700 pt-5">
+            <div>
+              <h3 className="text-xl font-extrabold text-white">Contract tables — POs, invoices and payments</h3>
+              <p className="text-sm text-slate-300">One table per contractor. Double-click a cell to edit; link a PO to its Master Schedule S.No for the actual progress.</p>
+            </div>
           </div>
-
-          {/* graph: actual work progress vs invoiced vs paid, every contractor */}
-          <section id="po-graphs" className="scroll-mt-24 rounded-2xl border border-dark-700 bg-dark-850">
-            <header className="border-b border-dark-700/70 px-5 py-3.5">
-              <h3 className="text-xl font-bold text-white">Actual work progress vs invoiced vs paid vs pending — every contract</h3>
-              <p className="mt-0.5 text-sm text-slate-300">One group per contract (PO), % of that contract&apos;s PO value. Work progress from the Master Schedule. Pending payment = work done − paid. A Paid bar taller than the Work progress bar means payment is ahead of the work.</p>
-            </header>
-            <div className="p-4">
-              <WorkPayBars data={vendors.flatMap((v) => v.pos.map((p) => ({ name: `${vendorShort(v.vendor)}\n${short(p.activities.length ? contractWorkLabel(contractorWork([p], links, new Map())) : poScopeHeading(p, links), 28)}\n${poLabel(p.poNo)}`, ...pctBar(p) })))} />
-              <div className="mt-5 text-base font-bold uppercase tracking-wide text-slate-100">Each contract — work progress by activity bundle (Master Schedule)</div>
-              <div className="mt-2 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                {vendors.flatMap((v, vi) => v.pos.map((p, pi) => <ContractBox key={`${v.vendor}|${p.poNo}`} vendor={v.vendor} anchor={`po-${vi}`} n={v.pos.length > 1 ? pi + 1 : null} p={p} links={links} />))}
-              </div>
-            </div>
-          </section>
-
-          {/* summary of all contractors */}
-          <section className="rounded-2xl border border-dark-700 bg-dark-850">
-            <header className="border-b border-dark-700/70 px-5 py-3.5">
-              <h3 className="text-xl font-bold text-white">Summary — work progress based payment, all contractors</h3>
-              <p className="mt-0.5 text-sm text-slate-300">Paid and payable are on invoice basic value. Payment value (with tax, after deductions) is shown in each contractor&apos;s invoice table.</p>
-            </header>
-            <div className="overflow-x-auto">
-              <table className={tableCls}>
-                <thead>
-                  <tr>{['#', 'Contractor', 'PO value', 'Work progress %', 'Work done value', 'Invoiced', 'Paid', 'Payable as per work progress', 'Invoices not yet paid'].map((h, i) => <th key={h} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {vendors.map((v, i) => (
-                    <tr key={v.vendor} className="hover:bg-dark-800/60">
-                      <td className={td}>{i + 1}</td>
-                      <td className={clsx(td, 'min-w-[200px] whitespace-normal font-semibold text-white')}><a href={`#po-${i}`} className="hover:text-solar-gold">{v.vendor}</a><span className="block text-sm font-normal text-slate-300">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'}</span></td>
-                      <td className={clsx(td, num)}>{rupees(v.poValue)}</td>
-                      <td className={clsx(td, num, 'text-sky-300')}>{pct(v.progress)}</td>
-                      <td className={clsx(td, num)}>{money(v.workDone)}</td>
-                      <td className={clsx(td, num)}>{rupees(v.invoiced)}</td>
-                      <td className={clsx(td, num, 'text-emerald-300')}>{rupees(v.paidBasic)}<span className="block text-sm font-normal text-slate-300">{pct(v.paidPct)}</span></td>
-                      <PayableCell value={v.payable} />
-                      <td className={clsx(td, num, v.notPaidValue > 0 && 'text-amber-300')}>{v.notPaidInvoices ? <>{rupees(v.notPaidValue)}<span className="block text-sm font-normal text-slate-300">{v.notPaidInvoices} invoice{v.notPaidInvoices === 1 ? '' : 's'}</span></> : '—'}</td>
-                    </tr>
-                  ))}
-                  <tr className={totalRow}>
-                    <td className={td} />
-                    <td className={td}>Total · {t.pos} POs</td>
-                    <td className={clsx(td, num)}>{rupees(t.poValue)}</td>
-                    <td className={clsx(td, num, 'text-sky-300')}>{pct(t.progress)}</td>
-                    <td className={clsx(td, num)}>{money(t.workDone)}</td>
-                    <td className={clsx(td, num)}>{rupees(t.invoiced)}</td>
-                    <td className={clsx(td, num, 'text-emerald-300')}>{rupees(t.paidBasic)}<span className="block text-sm font-normal text-slate-300">{pct(t.paidPct)}</span></td>
-                    <PayableCell value={t.payable} />
-                    <td className={clsx(td, num, t.notPaidValue > 0 && 'text-amber-300')}>{t.notPaidInvoices ? <>{rupees(t.notPaidValue)}<span className="block text-sm font-normal text-slate-300">{t.notPaidInvoices} invoices</span></> : '—'}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
           {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} onEditPo={onEditPo} onEditLine={onEditLine} toast={toast} packageOf={packageOf} onAddInvoice={onAddInvoice} onDeleteLine={onDeleteLine} />)}
         </>
       )}
@@ -339,42 +278,6 @@ function Status({ s }: { s: string }) {
 
 
 /** One contract: its four figures and its work progress by activity bundle (contractor package, else Master Schedule section). */
-function ContractBox({ vendor, anchor, n, p, links }: { vendor: string; anchor: string; n: number | null; p: PoGroup; links: PoLinks }) {
-  const headingOf = (a: { activityId: string; section?: string; activityName?: string }) => headingFor(links, p, a);
-  const bundles = bundlesOf(p, headingOf);
-  const work = p.activities.length ? contractWorkLabel(contractorWork([p], links, new Map())) : poScopeHeading(p, links);
-  return (
-    <div className="rounded-lg border border-dark-600 bg-dark-900/40 p-3">
-      <a href={`#${anchor}`} className="text-sm font-bold uppercase tracking-wide text-solar-gold hover:underline">{vendor}</a>
-      {p.lines[0]?.source === 'package' && <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-300">from Contractor packages · PO not issued</span>}
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h5 className="text-base font-bold text-white">{n ? `Contract ${n}: ` : ''}<span className="text-solar-gold">{work}</span>{p.scope ? <span className="block text-sm font-semibold text-slate-300">{p.scope}</span> : null}</h5>
-        <span className="font-mono text-sm text-slate-300">{poLabel(p.poNo)} · {p.poValue ? rupees(p.poValue) : 'PO value not entered'}</span>
-      </div>
-      <div className="mt-1.5 grid grid-cols-4 gap-2 text-center text-sm">
-        {([['Work progress', p.progress, 'text-sky-300'], ['Invoiced', p.invoicedPct, 'text-amber-300'], ['Paid', p.paidPct, 'text-emerald-300'], ['Pending', p.pendingPct, 'text-rose-300']] as const).map(([l, val, c]) => (
-          <div key={l} className="rounded-md bg-dark-900/70 px-1 py-1.5"><div className="text-xs font-bold uppercase text-slate-300">{l}</div><div className={clsx('font-mono text-lg font-bold', c)}>{pct(val)}</div></div>
-        ))}
-      </div>
-      {bundles.length ? (
-        <div className="mt-2.5 space-y-2">
-          {bundles.map((b) => (
-            <div key={b.heading} title={b.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
-              <div className="flex justify-between gap-2 text-sm text-slate-100">
-                <span className="min-w-0 truncate font-semibold">{b.heading} <span className="font-mono font-normal text-slate-300">· S.No {snoListText(b.activities.map((a) => Number(a.sNo)))}</span></span>
-                <span className="font-mono font-bold text-sky-300">{pct(b.progress)}</span>
-              </div>
-              <Progress value={b.progress} color="#38bdf8" height={8} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="mt-2 text-sm italic text-slate-300">{p.progressFrom === 'entered' ? `Work progress entered: ${pct(p.progress)} (no activities linked)` : 'Not linked to Master Schedule activities — double-click “Work progress from” in this contractor’s table.'}</p>
-      )}
-    </div>
-  );
-}
-
 function AddContract({ sections, onClose, onSave, busy, toast }: { sections: string[]; onClose: () => void; onSave: (c: ContractInput) => void; busy: boolean; toast: (m: string, kind?: 'ok' | 'err') => void }) {
   const [vendor, setVendor] = useState('');
   const [scope, setScope] = useState('');

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // End-to-end tests for Manpower Management (Civil, Site Execution & Construction), against a demo server with throwaway data.
 const BASE = process.env.TEST_BASE_URL || 'http://localhost:3111';
 const RUN = Math.floor(Math.random() * 250);
@@ -124,7 +125,10 @@ check('non-admin cannot approve holidays (403)', (await site.call('PATCH', '/api
   ry = await admin.call('PUT', `/api/projects/${P}/activities`, { activities: [{ activityId: Y, actualStartDate: lastSun, actualEndDate: lastSun, progressPercent: 100 }] });
   ay = (ry.data.activities ?? []).find((x) => x.activityId === Y);
   check('actual on a Sunday only: duration 1 day', ry.status === 200 && ay?.actualDuration === 1, JSON.stringify(ay && [ay.actualStartDate, ay.actualEndDate, ay.actualDuration]));
-  ry = await admin.call('PUT', `/api/projects/${P}/activities`, { action: 'import', activities: [{ activityId: Y, plannedStartDate: sat, plannedEndDate: add(sat, 6), plannedDuration: 5 }] });
+  // a Saturday whose week has no public holiday (holidays are not counted as working days)
+  const hol = new Set([...readFileSync(new URL('../../src/lib/calendar.ts', import.meta.url), 'utf8').matchAll(/\d{4}-\d{2}-\d{2}/g)].map((m) => m[0]).concat([...readFileSync(new URL('../../src/lib/tnHolidays.ts', import.meta.url), 'utf8').matchAll(/\d{4}-\d{2}-\d{2}/g)].map((m) => m[0])));
+  let wk = sat; while ([0, 1, 2, 3, 4, 5, 6].some((i) => hol.has(add(wk, i)))) wk = add(wk, 7);
+  ry = await admin.call('PUT', `/api/projects/${P}/activities`, { action: 'import', activities: [{ activityId: Y, plannedStartDate: wk, plannedEndDate: add(wk, 6), plannedDuration: 5 }] });
   ay = (ry.data.activities ?? []).find((x) => x.activityId === Y);
   check('import: duration comes from the dates (7 days), not the sheet number', ry.status === 200 && ay?.plannedDuration === 7, JSON.stringify(ay && [ay.plannedDuration]));
   const X = civ[3].activityId;
