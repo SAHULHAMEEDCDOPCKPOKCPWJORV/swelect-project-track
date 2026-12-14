@@ -18,8 +18,10 @@ export interface Money {
 }
 export interface MatrixPart extends Money { po: PoGroup; heading: string; share: number; activities: number; invoices: number }
 export interface MatrixHeading extends Money { heading: string; parts: MatrixPart[] }
-export interface MatrixContractor extends Money { vendor: string; headings: MatrixHeading[]; pos: number }
-export interface Matrix extends Money { contractors: MatrixContractor[]; headings: MatrixHeading[]; pos: number }
+/** One contract (PO) of a contractor, split into its work headings. */
+export interface MatrixContract extends Money { vendor: string; po: PoGroup; headings: MatrixHeading[]; invoices: number }
+export interface MatrixContractor extends Money { vendor: string; headings: MatrixHeading[]; contracts: MatrixContract[]; pos: number }
+export interface Matrix extends Money { contractors: MatrixContractor[]; contracts: MatrixContract[]; headings: MatrixHeading[]; pos: number }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -64,17 +66,22 @@ export function splitPo(p: PoGroup, links: PoLinks): MatrixPart[] {
 
 export function contractMatrix(vendors: VendorSummary[], links: PoLinks): Matrix {
   const contractors: MatrixContractor[] = vendors.map((v) => {
-    const parts = v.pos.flatMap((p) => splitPo(p, links));
+    const contracts: MatrixContract[] = v.pos.map((po) => {
+      const ps = splitPo(po, links);
+      const hs = ps.map((x) => ({ ...sum([x]), heading: x.heading, parts: [x] })).sort((a, b) => b.value - a.value || a.heading.localeCompare(b.heading));
+      return { ...sum(ps), vendor: v.vendor, po, headings: hs, invoices: ps[0]?.invoices ?? 0 };
+    });
+    const parts = contracts.flatMap((c) => c.headings.flatMap((h) => h.parts));
     const byHeading = new Map<string, MatrixPart[]>();
     for (const x of parts) byHeading.set(x.heading, [...(byHeading.get(x.heading) ?? []), x]);
     const headings = [...byHeading].map(([heading, ps]) => ({ ...sum(ps), heading, parts: ps })).sort((a, b) => b.value - a.value || a.heading.localeCompare(b.heading));
-    return { ...sum(parts), vendor: v.vendor, headings, pos: v.pos.length };
+    return { ...sum(parts), vendor: v.vendor, headings, contracts, pos: v.pos.length };
   });
   const all = contractors.flatMap((c) => c.headings.flatMap((h) => h.parts));
   const byHeading = new Map<string, MatrixPart[]>();
   for (const x of all) byHeading.set(x.heading, [...(byHeading.get(x.heading) ?? []), x]);
   const headings = [...byHeading].map(([heading, ps]) => ({ ...sum(ps), heading, parts: ps })).sort((a, b) => b.value - a.value || a.heading.localeCompare(b.heading));
-  return { ...sum(all), contractors, headings, pos: vendors.reduce((s, v) => s + v.pos.length, 0) };
+  return { ...sum(all), contractors, contracts: contractors.flatMap((c) => c.contracts), headings, pos: vendors.reduce((s, v) => s + v.pos.length, 0) };
 }
 
 /** PO value split into what was paid, invoiced but unpaid, done but not invoiced, and not yet done (for the bar). */

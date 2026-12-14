@@ -70,3 +70,20 @@ test('PO with no linked activities takes the Master Schedule progress of its wor
   assert.equal(w[0].pos[0].progress, null);
   assert.equal(w[0].pos[0].progressFrom, null);
 });
+
+test('a contractor with several contracts keeps each contract apart', () => {
+  const lines = [
+    line({ vendor: 'NIHIL', poNo: 'N1', poValue: 400_000, scope: 'CIVIL WORKS', invoiceNo: 'a', invoiceValue: 100_000, status: 'PAYMENT DONE' }),
+    line({ vendor: 'NIHIL', poNo: 'N2', poValue: 300_000, scope: 'DC WORKS', poDate: '2026-02-01' }),
+    line({ vendor: 'NIHIL', poNo: 'N3', poValue: 200_000, scope: 'SWITCHYARD WORKS', poDate: '2026-03-01', invoiceNo: 'b', invoiceValue: 50_000 }),
+  ];
+  const m = contractMatrix(poByVendor(lines, {}, acts), {});
+  const n = m.contractors[0];
+  assert.equal(n.contracts.length, 3);
+  assert.equal(m.contracts.length, 3);
+  assert.deepEqual(n.contracts.map((c) => c.po.poNo), ['N1', 'N2', 'N3']);
+  assert.deepEqual(n.contracts.map((c) => c.value), [400_000, 300_000, 200_000]);
+  assert.equal(n.contracts[0].paid, 100_000);
+  assert.equal(n.contracts[2].invoiced, 50_000);
+  assert.equal(n.contracts.reduce((s, c) => s + c.value, 0), n.value);
+});
