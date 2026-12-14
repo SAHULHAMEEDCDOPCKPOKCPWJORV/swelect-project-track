@@ -11,9 +11,11 @@ import { ACTUAL_FIELDS, isActualsOnly } from '@/lib/types';
 import { DEPARTMENTS } from '@/lib/types';
 import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
-import { fmt, isValidIso, type WorkCalendar } from '@/lib/calendar';
+import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
 import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
+import { activityPct, sectionOf } from '@/lib/qtyProgress';
+import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
 import { AlertTriangle, UserRound } from 'lucide-react';
@@ -70,7 +72,13 @@ export default function ScheduleSheet() {
   const canEdit = user.canEdit && !user.mustChangePassword;
   // user@: only actual start / end / duration and progress % can be edited; planned columns and structure are locked
   const actualsOnly = isActualsOnly(user);
-  const canField = (k: string) => canEdit && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
+  // Automatic progress (progress model): Progress % is never typed; the total quantity is revised only by Planning / approvers.
+  const pm = project?.progressModel ?? null;
+  const canRevise = hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
+  const canField = (k: string) => canEdit && !(pm && k === 'progressPercent') && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
+  const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
+  /** Progress shown for a row: calculated live from the (unsaved) quantities when the project has a progress model. */
+  const pctOf = (r: Activity): number | null => { const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
   const canPlan = canEdit && !actualsOnly;
   const dirty = Object.keys(draft).length;
   const byId = useMemo(() => new Map(activities.map((a) => [a.activityId, a])), [activities]);
@@ -219,8 +227,10 @@ export default function ScheduleSheet() {
               <tr>
                 <th className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>
                 <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
-                <th className={clsx(th, 'text-right text-sky-300')}>Quantity{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
+                <th className={clsx(th, 'text-right text-sky-300')}>{pm ? 'Total Qty' : 'Quantity'}{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
                 <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
+                {pm && <th className={clsx(th, 'text-right text-emerald-300')} title="Quantity completed / received and accepted. For approval milestones: the date the final approval was officially received.">Completed Qty / Approved on</th>}
+                {pm && <th className={clsx(th, 'text-right text-rose-300')}>Balance</th>}
                 {showScm && <th className={clsx(th, 'text-right text-amber-300')} title="Material quantity from the SCM report: the total to be supplied (Qty BoM/PR), not a delivered quantity">Qty (BoM/PR)</th>}
                 {[['Planned Duration', 'text-solar-gold'], ['Planned Start Date', 'text-solar-gold'], ['Planned End Date', 'text-solar-gold'], ['Actual Duration', 'text-cyan-300'], ['Actual Start Date', 'text-cyan-300'], ['Actual End Date', 'text-cyan-300'], ['Progress %', 'text-emerald-300'], ['Status', 'text-slate-300']].map(([h, c]) => (
                   <th key={h} className={clsx(th, 'text-center', c)}>{h}{colEdit && h !== 'Status' && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
@@ -237,7 +247,7 @@ export default function ScheduleSheet() {
                 const list = rows.filter((a) => a.section === g);
                 const isCol = collapsed.has(g);
                 // Weighted progress (same engine as the Dashboard), never a simple average. Unsaved edits are included.
-                const secAll = activities.filter((a) => a.section === g).map((a) => merged(a));
+                const secAll = activities.filter((a) => a.section === g).map((a) => merged(a)).map((x) => (pm ? { ...x, progressPercent: pctOf(x) ?? 0 } : x));
                 const secW = weightsFor(secAll);
                 const secProg = secAll.length ? secAll.reduce((x, a, i) => x + (secW[i] * Math.min(100, Math.max(0, Number(a.progressPercent)))) / 100, 0).toFixed(2) : '0.00';
                 const secStart = firstStart(list, '');
@@ -285,6 +295,17 @@ export default function ScheduleSheet() {
                               {vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' })}
                             </>
                           )}
+                          {pm && (modeOf(a.section) === 'milestone'
+                            ? vc(a, 'approvedOn', 'date', r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved {fmt(r.approvedOn)}</span> : <span className="text-slate-500">Not approved</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', { max: m.today })
+                            : modeOf(a.section) === 'quantity'
+                              ? vc(a, 'completedQty', 'number', r.quantity == null || Number(r.quantity) <= 0 ? <span className="text-slate-600" title="Enter the total quantity first">—</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
+                              : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>)}
+                          {pm && (() => {
+                            const mode = modeOf(a.section);
+                            const t = r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity) : null;
+                            const txt = mode === 'milestone' ? (r.approvedOn ? '0' : '1 pending') : mode === 'quantity' && t != null ? Math.max(0, t - (Number(r.completedQty) || 0)).toLocaleString('en-IN') : '—';
+                            return <td className={clsx('whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', txt === '0' ? 'text-emerald-300' : 'text-rose-200')}>{txt}{mode === 'quantity' && t != null && r.uom ? <span className="ml-1 text-xs text-slate-400">{r.uom}</span> : null}</td>;
+                          })()}
                           {showScm && vc(a, 'bomQty', 'number', r.bomQty != null ? <span>{Number(r.bomQty).toLocaleString('en-IN')} <span className="text-amber-200/70">{r.bomUom}</span></span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-amber-100', { min: 0, step: 'any' })}
                           {colEdit && canEdit ? (
                             <>
@@ -304,7 +325,7 @@ export default function ScheduleSheet() {
                               {vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 })}
                               {vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
                               {vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {vc(a, 'progressPercent', 'number', `${r.progressPercent}%`, clsx('border-b border-dark-800 text-center font-mono font-semibold', r.progressPercent >= 100 ? 'text-emerald-300' : r.progressPercent > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 })}
+                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500" title="No total quantity yet">N/A</span> : <span title={pm ? 'Calculated automatically from the quantities' : undefined}>{pc}%</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
                             </>
                           )}
                           <td className="border-b border-dark-800 px-2 text-center">
@@ -369,9 +390,12 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const custom = act.activityId.startsWith('CUS-');
   const lock = isActualsOnly(user); // user@: planned fields, name, section, department and remarks are read-only
   const ad = actualDur(cal, r);
+  const pmMode = project?.progressModel ? sectionOf(project.progressModel, r.section)?.mode ?? null : null;
+  const pmPct = pmMode ? activityPct(r, pmMode) : null;
+  const canReviseQty = !project?.progressModel || hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
   const save = async () => {
     const p: Record<string, unknown> = {};
-    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom'] as const)
+    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'completedQty', 'approvedOn'] as const)
       if (String(r[k] ?? '') !== String(act[k] ?? '')) p[k] = r[k];
     if (!Object.keys(p).length) return onClose();
     setBusy('save');
@@ -404,8 +428,12 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         <div className="md:col-span-3"><Field label="Activity name"><Input className="w-full" disabled={lock} value={r.activityName} onChange={(e) => set('activityName', e.target.value)} /></Field></div>
         <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...ORDER])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
         <Field label="Department"><Select disabled={lock} value={String(r.department)} onChange={(e) => set('department', e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
-        <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>
-        <Field label="Quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
+        {pmMode ? (
+          <Field label="Progress % (automatic)"><Input className="w-full" disabled value={pmPct == null ? 'N/A – no total quantity' : `${pmPct}%`} title="Calculated from the quantities / approval date" /></Field>
+        ) : <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>}
+        {pmMode === 'quantity' && <Field label={`Completed / received qty${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" type="number" min={0} max={r.quantity ?? undefined} step="any" value={r.completedQty ?? ''} placeholder="0" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
+        {pmMode === 'milestone' && <Field label="Final approval officially received on"><Input className="w-full" type="date" max={todayIso()} value={r.approvedOn ?? ''} onChange={(e) => set('approvedOn', e.target.value || null)} /></Field>}
+        <Field label={project?.progressModel ? 'Total quantity' : 'Quantity'}><Input className="w-full" type="number" min={0} step="any" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
         <Field label="Qty (BoM/PR) — SCM total"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.bomQty ?? ''} placeholder="—" onChange={(e) => set('bomQty', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="BoM unit"><Input className="w-full" list="uom-list" disabled={lock} value={r.bomUom ?? ''} placeholder="Nos, Meters…" onChange={(e) => set('bomUom', e.target.value)} /></Field>

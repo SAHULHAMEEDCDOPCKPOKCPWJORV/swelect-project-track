@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WorkCalendar } from '../../src/lib/calendar';
+import { activityPct, applyProgressModel, sectionProgress, type ProgressModel } from '../../src/lib/qtyProgress';
+import { weightsFor, earnedPct } from '../../src/lib/schedule';
+import type { Activity } from '../../src/lib/types';
+
+const cal = new WorkCalendar([]);
+const mk = (id: string, section: string, ps: string | null, pe: string | null, x: Partial<Activity> = {}): Activity => ({
+  id: `P__${id}`, projectId: 'P', sNo: 1, activityId: id, activityName: id, section, department: 'PRO',
+  plannedDuration: ps && pe ? cal.countWorking(ps, pe) : 0, plannedStartDate: ps as string, plannedEndDate: pe as string, baselineStartDate: ps, baselineEndDate: pe,
+  actualDuration: null, actualStartDate: null, actualEndDate: null, progressPercent: 0, weightage: 0, isMilestone: false, delayDays: 0, delayLabel: '0',
+  status: 'Not Started', remarks: '', incharge: '', delayReason: '', quantity: null, uom: '', completedQty: null, approvedOn: null, ...x,
+});
+const model: ProgressModel = { sections: [{ name: 'Land', mode: 'quantity', weight: 10 }, { name: 'Procurement', mode: 'quantity', weight: 60 }, { name: 'CEIG Approvals', mode: 'milestone', weight: 30 }] };
+
+test('activity progress from quantities and approvals', () => {
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 39872, completedQty: 9968 }), 'quantity'), 25);
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 2.5, completedQty: 1.25 }), 'quantity'), 50); // decimals
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: null, completedQty: 3 }), 'quantity'), null); // no total = not applicable
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 0 }), 'quantity'), null);
+  assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02'), 'milestone'), 0);
+  assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02', { approvedOn: '2026-12-01' }), 'milestone'), 100);
+});
+
+test('section weights drive activity weightage, overall progress and the engine alike', () => {
+  const acts = applyProgressModel([
+    mk('L1', 'Land', '2026-09-01', '2026-09-10', { quantity: 100, completedQty: 50, uom: 'Acres' }),
+    mk('P1', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 1000, completedQty: 1000, uom: 'Nos' }), // 10 days
+    mk('P2', 'Procurement', '2026-10-01', '2026-10-30', { quantity: 500, completedQty: 0, uom: 'Meters' }), // 30 days
+    mk('P3', 'Procurement', null, null, { quantity: 9, completedQty: 9, uom: 'Nos' }), // undated: no weight
+    mk('C1', 'CEIG Approvals', '2026-11-01', '2026-11-02', { approvedOn: '2026-11-02' }),
+    mk('C2', 'CEIG Approvals', '2026-11-03', '2026-11-04'),
+    mk('C3', 'CEIG Approvals', '2026-11-05', '2026-11-06'),
+    mk('X1', 'Other', '2026-11-05', '2026-11-06', { progressPercent: 100 }),
+  ], { ...model, milestoneWeights: { C1: 2 } });
+  const w = Object.fromEntries(acts.map((a) => [a.activityId, a.weightage]));
+  assert.equal(w.L1, 10);
+  assert.equal(w.P1 + w.P2, 60);
+  assert.equal(w.P1, 15); // 10 of 40 planned days
+  assert.equal(w.P3, 0);
+  assert.equal(w.C1, 15); // weight 2 of 4
+  assert.equal(w.X1, 0);
+  const p = Object.fromEntries(acts.map((a) => [a.activityId, a.progressPercent]));
+  assert.deepEqual([p.L1, p.P1, p.P2, p.P3, p.C1, p.C2], [50, 100, 0, 100, 100, 0]);
+  const sp = sectionProgress(acts, { ...model, milestoneWeights: { C1: 2 } });
+  const by = Object.fromEntries(sp.sections.map((s) => [s.name, s]));
+  assert.equal(by.Land.progress, 50);
+  assert.equal(by.Procurement.progress, 25);
+  assert.equal(by['CEIG Approvals'].progress, 50);
+  assert.equal(by['CEIG Approvals'].approved, 1);
+  assert.equal(by['CEIG Approvals'].pending, 2);
+  assert.deepEqual(by.Procurement.quantities.find((q) => q.uom === 'Meters'), { uom: 'Meters', total: 500, completed: 0, balance: 500 });
+  assert.equal(sp.overall, 5 + 15 + 15); // 10%×50 + 60%×25 + 30%×50
+  // the app's engine (weights → earned %) gives the same overall progress
+  assert.ok(Math.abs(earnedPct(acts) - sp.overall) < 0.05, `${earnedPct(acts)} vs ${sp.overall}`);
+  assert.ok(Math.abs(weightsFor(acts).reduce((s, x) => s + x, 0) - 100) < 1e-6);
+});

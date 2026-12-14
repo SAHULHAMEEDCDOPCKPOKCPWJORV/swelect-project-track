@@ -1,0 +1,96 @@
+// Automatic, quantity-based progress for a project that has a progress model (Rajasthan - BIKANER).
+// Every section is either
+//   quantity  : activity progress = completed qty / total qty × 100   (balance = total − completed)
+//   milestone : activity progress = 100 only once the official approval date is entered, else 0
+// Section progress = weighted average of its activities (quantity sections by planned duration, milestone
+// sections by milestone weight, 1 each unless set). Overall progress = Σ section progress × section weight.
+// The activity weightage of such a project is derived from these weights, so the dashboard, S-curves and
+// reports (which all use activity weightage) show exactly the same numbers. No manual Progress % is accepted.
+import { isPlanned } from './schedule';
+import type { Activity } from './types';
+
+export type SectionMode = 'quantity' | 'milestone';
+export interface ProgressSection { name: string; mode: SectionMode; weight: number }
+export interface ProgressModel { sections: ProgressSection[]; milestoneWeights?: Record<string, number> }
+
+export const PROGRESS_MODEL_KEY = (projectId: string) => `progress.model.${projectId}`;
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+const norm = (s: string) => s.trim().toLowerCase();
+
+export const sectionOf = (m: ProgressModel, section: string) => m.sections.find((s) => norm(s.name) === norm(section)) ?? null;
+
+/** Total quantity of an activity (null = not applicable yet). */
+export const totalQty = (a: Pick<Activity, 'quantity'>) => (a.quantity != null && Number(a.quantity) > 0 ? Number(a.quantity) : null);
+
+/** Progress % of one activity under the model; null when not applicable (quantity section without a total). */
+export function activityPct(a: Activity, mode: SectionMode): number | null {
+  if (mode === 'milestone') return a.approvedOn ? 100 : 0;
+  const t = totalQty(a);
+  if (t == null) return null;
+  return r1(Math.min(100, Math.max(0, (Number(a.completedQty) || 0) / t) * 100));
+}
+
+/** Within-section weights: planned duration (quantity) or milestone weight (default 1). Undated activities carry none. */
+function innerWeights(list: Activity[], mode: SectionMode, m: ProgressModel): number[] {
+  return list.map((a) => {
+    if (!isPlanned(a)) return 0;
+    if (mode === 'milestone') return Math.max(0, Number(m.milestoneWeights?.[a.activityId] ?? 1));
+    return a.isMilestone ? 0 : Math.max(0, Number(a.plannedDuration) || 0);
+  });
+}
+
+/** Activities with progress % and weightage set by the model. Activities of sections outside the model keep weight 0. */
+export function applyProgressModel(acts: Activity[], m: ProgressModel): Activity[] {
+  const wSum = m.sections.reduce((s, x) => s + Math.max(0, x.weight), 0) || 1;
+  const weight = new Map<string, number>();
+  for (const sec of m.sections) {
+    const list = acts.filter((a) => norm(a.section) === norm(sec.name));
+    const inner = innerWeights(list, sec.mode, m);
+    const t = inner.reduce((s, x) => s + x, 0);
+    list.forEach((a, i) => weight.set(a.activityId, t > 0 ? r4(((Math.max(0, sec.weight) / wSum) * 100 * inner[i]) / t) : 0));
+  }
+  return acts.map((a) => {
+    const sec = sectionOf(m, a.section);
+    if (!sec) return { ...a, weightage: 0 };
+    return { ...a, progressPercent: activityPct(a, sec.mode) ?? 0, weightage: weight.get(a.activityId) ?? 0 };
+  });
+}
+
+export interface UomTotals { uom: string; total: number; completed: number; balance: number }
+export interface SectionProgress {
+  name: string; mode: SectionMode; weight: number; weightShare: number; progress: number | null;
+  activities: number; applicable: number; complete: number; notApplicable: number; undated: number;
+  quantities: UomTotals[]; approved: number; pending: number;
+}
+
+/** Section figures for the dashboard: progress, completion and balance (per unit for quantity sections). */
+export function sectionProgress(acts: Activity[], m: ProgressModel): { sections: SectionProgress[]; overall: number } {
+  const wSum = m.sections.reduce((s, x) => s + Math.max(0, x.weight), 0) || 1;
+  const sections = m.sections.map((sec) => {
+    const list = acts.filter((a) => norm(a.section) === norm(sec.name));
+    const inner = innerWeights(list, sec.mode, m);
+    const t = inner.reduce((s, x) => s + x, 0);
+    const pcts = list.map((a) => activityPct(a, sec.mode));
+    const progress = t > 0 ? r1(list.reduce((s, _a, i) => s + (inner[i] * (pcts[i] ?? 0)) / t, 0)) : null;
+    const byUom = new Map<string, UomTotals>();
+    if (sec.mode === 'quantity') for (const a of list) {
+      const tot = totalQty(a);
+      if (tot == null) continue;
+      const u = (a.uom || '—').trim();
+      const x = byUom.get(u) ?? { uom: u, total: 0, completed: 0, balance: 0 };
+      x.total += tot; x.completed += Math.min(tot, Number(a.completedQty) || 0); x.balance = x.total - x.completed;
+      byUom.set(u, x);
+    }
+    const approved = sec.mode === 'milestone' ? list.filter((a) => a.approvedOn).length : 0;
+    return {
+      name: sec.name, mode: sec.mode, weight: sec.weight, weightShare: (Math.max(0, sec.weight) / wSum) * 100, progress,
+      activities: list.length, applicable: pcts.filter((p) => p != null).length, complete: pcts.filter((p) => p === 100).length,
+      notApplicable: pcts.filter((p) => p == null).length, undated: list.filter((a) => !isPlanned(a)).length,
+      quantities: [...byUom.values()].map((x) => ({ ...x, total: r4(x.total), completed: r4(x.completed), balance: r4(x.balance) })),
+      approved, pending: sec.mode === 'milestone' ? list.length - approved : 0,
+    };
+  });
+  const overall = r1(sections.reduce((s, x) => s + ((x.progress ?? 0) * x.weightShare) / 100, 0));
+  return { sections, overall };
+}

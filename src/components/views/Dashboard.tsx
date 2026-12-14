@@ -16,6 +16,7 @@ import { criticalView } from '@/lib/critical';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
 import { buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
+import SectionProgress from './SectionProgress';
 
 export default function Dashboard() {
 const { model, activities, project } = useApp();
@@ -99,6 +100,7 @@ return (
 <Card className="xl:col-span-1" bodyClass="flex h-full items-center justify-center p-3"><Gauge maxWidth={200} value={(k.completed / (k.total || 1)) * 100} display={`${k.completed}/${k.total}`} label="Activities complete" color={C.emerald} /></Card>
 </div>
 
+{project?.progressModel && <SectionProgress pm={project.progressModel} />}
 {/* KPI tiles: six tiles, so rows are always full (2, 3 or 6 across) */}
 {tileRows.map((row, ri) => (
 <div key={ri} className="grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1440px]:grid-cols-6">

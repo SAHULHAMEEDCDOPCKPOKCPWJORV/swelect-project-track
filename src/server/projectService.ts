@@ -5,6 +5,8 @@ import { WorkCalendar, addDays, diffDays, isValidIso, todayIso, fmt } from '@/li
 import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/lib/master';
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
+import { getSetting } from './db';
+import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
 
@@ -190,7 +192,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
 
 const EDITABLE = [
   'activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate',
-  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus',
+  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus', 'completedQty', 'approvedOn',
 ] as const;
 type Editable = (typeof EDITABLE)[number];
 
@@ -223,11 +225,18 @@ function cleanField(k: Editable, v: unknown): unknown {
       return n;
     }
     case 'bomQty':
+    case 'completedQty':
     case 'quantity': {
       if (v == null || v === '') return null; // no quantity
       const n = Number(String(v).replace(/,/g, ''));
       if (!Number.isFinite(n) || n < 0 || n > 1e12) throw new HttpError(400, 'Quantity must be a number of 0 or more');
       return Math.round(n * 1000) / 1000;
+    }
+    case 'approvedOn': {
+      if (v == null || v === '') return null; // not approved yet
+      if (!isValidIso(v)) throw new HttpError(400, 'Approval date must be a valid date');
+      if ((v as string) > todayIso()) throw new HttpError(400, 'Approval date cannot be in the future: enter it once the final approval is officially received');
+      return v;
     }
     case 'uom':
     case 'bomUom':
@@ -254,8 +263,11 @@ export async function updateActivities(
 ) {
   const store = getStore();
   // Load project, holidays and activities at the same time (one database round trip instead of three).
-  const [project, cal, current] = await Promise.all([store.getProject(projectId), calendar(), store.listActivities(projectId)]);
+  const [project, cal, current, pm] = await Promise.all([store.getProject(projectId), calendar(), store.listActivities(projectId), getSetting<ProgressModel | null>(PROGRESS_MODEL_KEY(projectId), null)]);
   if (!project) throw new HttpError(404, 'Project not found');
+  // Automatic progress (progress model): Progress % comes only from completed ÷ total quantity or the approval date.
+  const PM_MSG = 'Progress % of this project is calculated automatically: enter the completed quantity (or, for an approval milestone, the date the final approval was received).';
+  const canRevise = hasFullAccess(u) || u.role === 'Admin' || !!u.canApprove;
   const today = todayIso();
   const byId = new Map(current.map((a) => [a.activityId, { ...a }]));
   const logs: AuditLog[] = [];
@@ -303,7 +315,13 @@ export async function updateActivities(
         throw new HttpError(403, NOPE);
       }
       if (!full && k === 'department') continue; // department staff cannot move activities to another department
+      if (pm && k === 'progressPercent') {
+        if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
+        if (Number(p[k]) !== Number(a.progressPercent)) throw new HttpError(400, `${aid}: ${PM_MSG}`);
+        continue;
+      }
       const nv = cleanField(k, p[k]);
+      if (pm && k === 'quantity' && String(nv ?? '') !== String(a.quantity ?? '') && !canRevise) throw new HttpError(403, `${aid}: only Planning, Commissioning or an approver can revise the total quantity`);
       if (k === 'status') {
         const wasHold = a.status === 'On Hold';
         if (nv === 'On Hold' && !wasHold) {
@@ -322,6 +340,23 @@ export async function updateActivities(
       (a as unknown as Record<string, unknown>)[k] = nv;
       touched.add(aid);
       logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: k, oldValue: ov == null ? null : String(ov), newValue: nv == null ? null : String(nv) }));
+    }
+    if (pm) {
+      const sec = sectionOf(pm, a.section);
+      if (sec?.mode === 'quantity' && a.completedQty != null && Number(a.completedQty) > 0) {
+        const t = totalQty(a);
+        if (t == null) throw new HttpError(400, `${aid}: enter the total quantity before the completed quantity`);
+        if (Number(a.completedQty) > t + 1e-9) throw new HttpError(400, `${aid}: completed quantity ${a.completedQty} is more than the total ${t}${a.uom ? ` ${a.uom}` : ''}. The total has to be revised first (Planning, Commissioning or an approver).`);
+      }
+      if (sec) {
+        const pct = activityPct(a, sec.mode) ?? 0;
+        if (pct !== Number(a.progressPercent)) {
+          logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'progressPercent', oldValue: String(a.progressPercent), newValue: String(pct) }));
+          a.progressPercent = pct;
+          touched.add(aid);
+        }
+        if (sec.mode === 'milestone' && a.approvedOn && !a.actualEndDate) { a.actualEndDate = a.approvedOn; touched.add(aid); }
+      }
     }
     if (action === 'import' && (p as Record<string, unknown>).actualDuration != null && Number((p as Record<string, unknown>).actualDuration) !== a.actualDuration) touched.add(aid);
     // Excel import keeps the sheet's row order.
@@ -384,7 +419,23 @@ export async function updateActivities(
   const isNew = (a: Activity) => !existingIds.has(a.activityId) && !explicitW.has(a.activityId);
   const durOf = (l: Activity[]) => l.reduce((x, a) => x + (a.isMilestone ? 0 : Math.max(0, a.plannedDuration)), 0);
   let weights: number[];
-  if (!list.some((a) => Number(a.weightage) > 0)) weights = computeWeights(list);
+  if (pm) {
+    // Progress model: weightage = section weight × the activity's share in its section; progress from quantities.
+    const modelled = applyProgressModel(list, pm);
+    list = list.map((a, i) => {
+      const m = modelled[i];
+      if (m.progressPercent !== Number(a.progressPercent)) {
+        logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: a.activityId, activityName: a.activityName, section: a.section, fieldName: 'progressPercent', oldValue: String(a.progressPercent), newValue: String(m.progressPercent) }));
+        touched.add(a.activityId);
+        const x = { ...a, progressPercent: m.progressPercent };
+        if (x.progressPercent >= 100 && !x.actualEndDate) x.actualEndDate = today;
+        x.actualDuration = x.actualStartDate && x.actualEndDate ? cal.countWorking(x.actualStartDate, x.actualEndDate) : x.actualDuration;
+        return x;
+      }
+      return a;
+    });
+    weights = modelled.map((m) => m.weightage);
+  } else if (!list.some((a) => Number(a.weightage) > 0)) weights = computeWeights(list);
   else {
     const fresh = list.filter(isNew);
     const share = fresh.length ? (durOf(fresh) / Math.max(1, durOf(list))) * 100 : 0;
@@ -438,5 +489,5 @@ export async function updateActivities(
     JSON.stringify(newProject) !== JSON.stringify(project) ? store.saveProject(newProject) : null,
     audits.length ? store.addAudit(audits) : null,
   ]);
-  return { project: newProject, activities: list.sort((a, b) => a.sNo - b.sNo), changed: touched.size };
+  return { project: pm ? { ...newProject, progressModel: pm } : newProject, activities: list.sort((a, b) => a.sNo - b.sNo), changed: touched.size };
 }

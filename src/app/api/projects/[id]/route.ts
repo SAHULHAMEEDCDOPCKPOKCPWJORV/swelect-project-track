@@ -5,6 +5,8 @@ import { getStore, HttpError } from '@/server/store';
 import { cleanGroup, getGroups, setProjectGroup, withGroup } from '@/server/projectGroups';
 import { setManpowerSections } from '@/server/manpowerSections';
 import { clientIp, enforce, LIMITS } from '@/server/rateLimit';
+import { getSetting } from '@/server/db';
+import { PROGRESS_MODEL_KEY, type ProgressModel } from '@/lib/qtyProgress';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,7 +17,8 @@ export const GET = handler(async (_req: Request, ctx: Ctx) => {
   const store = getStore();
   const project = await store.getProject(id);
   if (!project) throw new HttpError(404, 'Project not found');
-  return ok({ project: withGroup((await lockState(u)).decorate(project), await getGroups()), activities: await store.listActivities(id) });
+  const progressModel = await getSetting<ProgressModel | null>(PROGRESS_MODEL_KEY(id), null);
+  return ok({ project: { ...withGroup((await lockState(u)).decorate(project), await getGroups()), ...(progressModel ? { progressModel } : {}) }, activities: await store.listActivities(id) });
 });
 
 export const PATCH = handler(async (req: Request, ctx: Ctx) => {

@@ -41,6 +41,8 @@ export interface Project {
   status: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Automatic quantity/milestone progress (Rajasthan): set by the server when the project has one. */
+  progressModel?: import('./qtyProgress').ProgressModel | null;
   /** Set by the server: this project has a password. */
   locked?: boolean;
   /** Set by the server: the project is open for this account (no password, or the password was entered). */
@@ -77,6 +79,8 @@ export interface Activity {
   uom?: string; // unit of measure of the quantity: Nos, Meters, Set, LS, Acres…
   bomQty?: number | null; // material quantity from the SCM report, column "Qty (BoM/PR)": the total to be supplied, not a delivered quantity
   bomUom?: string; // unit of the BoM quantity
+  completedQty?: number | null; // quantity completed / received and accepted (progress = completed ÷ quantity, projects with a progress model)
+  approvedOn?: string | null; // date the final approval was officially received (approval milestones)
   scmStatus?: string; // supply status from the SCM report, e.g. "Dispatched (in transit)" or "Manufacturing ×4 · Ready / inspection ×2"
   updatedAt?: string;
   updatedBy?: string;
@@ -169,7 +173,7 @@ export const isViewOnly = (u: { email?: string } | null | undefined) => !!u?.ema
 export const ACTUALS_ONLY_EMAILS = ['user@swelectes.com'];
 export const isActualsOnly = (u: { email?: string } | null | undefined) => !!u?.email && ACTUALS_ONLY_EMAILS.includes(u.email.trim().toLowerCase());
 /** The only activity fields an actual-only account may change. */
-export const ACTUAL_FIELDS = ['actualStartDate', 'actualEndDate', 'actualDuration', 'progressPercent', 'status', 'incharge', 'delayReason'] as const;
+export const ACTUAL_FIELDS = ['actualStartDate', 'actualEndDate', 'actualDuration', 'progressPercent', 'status', 'incharge', 'delayReason', 'completedQty', 'approvedOn'] as const;
 /** Open password-protected projects directly, without the project password (what they may change is unchanged). */
 export const LOCK_BYPASS_EMAILS = [MANAGEMENT_EMAIL, 'plan@swelectes.com'];
 export const bypassesProjectLock = (u: { email: string } | null | undefined) => !!u && LOCK_BYPASS_EMAILS.includes(u.email.trim().toLowerCase());

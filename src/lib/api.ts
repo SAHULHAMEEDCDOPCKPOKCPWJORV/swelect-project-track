@@ -153,6 +153,8 @@ export const api = {
   audit: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
   /** The Activity History page (leaves out the history owner's own actions). */
   history: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit?view=history&limit=3000${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`),
+  setProgressWeights: (id: string, json: { sectionWeights?: Record<string, number>; milestoneWeights?: Record<string, number> }) =>
+    req<{ project: Project; activities: Activity[]; changed: number }>(`/api/projects/${encodeURIComponent(id)}/progress-model`, { method: 'PUT', json }),
   progressHistory: (projectId: string) => req<{ logs: AuditLog[] }>(`/api/audit?projectId=${encodeURIComponent(projectId)}&field=progressPercent&limit=5000`),
   users: () => req<{ users: AppUser[] }>('/api/users'),
   access: () => req<AccessData>('/api/access'),
