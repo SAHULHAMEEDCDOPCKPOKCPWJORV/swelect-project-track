@@ -143,8 +143,6 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                 <>
                   <div className="grid grid-cols-2 gap-2.5">
                     {[
-                      { l: 'Planned Start', v: fmt(p.plannedStartDate), icon: <CalendarDays className="h-3.5 w-3.5 text-brand-cyan" />, c: 'text-cyan-300' },
-                      { l: 'Planned Finish', v: fmt(p.plannedEndDate), icon: <CalendarDays className="h-3.5 w-3.5 text-solar-amber" />, c: 'text-solar-gold' },
                       { l: 'Capacity', v: `${p.capacityMw} MWp`, icon: <Zap className="h-3.5 w-3.5 text-solar-amber" />, c: 'text-solar-gold' },
                       { l: 'Duration', v: `${cal.countWorking(p.plannedStartDate, p.plannedEndDate)} Days`, icon: <Clock className="h-3.5 w-3.5 text-brand-emerald" />, c: 'text-slate-100' },
                     ].map((t) => (
