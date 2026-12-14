@@ -110,13 +110,13 @@ function activityRow(a: Activity, x: ExportCtx) {
   const m = x.an.byId.get(a.activityId)!;
   return [a.sNo, a.activityId, a.activityName, a.section, a.department, a.incharge || '', a.isMilestone ? 0 : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate),
     a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
-    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks, a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.scmStatus || ''];
+    m.critical ? 'Yes' : '', a.delayReason || '', a.remarks, a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || ''];
 }
 const ACT_COLS: Col[] = [
   { h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Dept', w: 7, align: 'center' }, { h: 'Incharge', w: 16 },
   { h: 'Planned Duration', w: 10 }, { h: 'Planned Start', w: 12 }, { h: 'Planned End', w: 12 }, { h: 'Actual Duration', w: 10 }, { h: 'Actual Start', w: 12 }, { h: 'Actual End', w: 12 },
   { h: 'Progress %', w: 10 }, { h: 'Status', w: 12 }, { h: 'Delay (wd)', w: 9 }, { h: 'Forecast End', w: 12 }, { h: 'Critical', w: 8, align: 'center' },
-  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 }, { h: 'Quantity', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 }, { h: 'SCM Status', w: 34 },
+  { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 }, { h: 'Quantity', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 },
 ];
 
 /** Puts a PNG data URL on a sheet at (col,row) scaled to `width` pixels. */
