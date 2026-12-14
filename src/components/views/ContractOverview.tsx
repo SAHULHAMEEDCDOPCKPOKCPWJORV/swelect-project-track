@@ -31,10 +31,10 @@ type BarRow = { key: string; title: string; work?: string; sub?: string; m: Mone
 function MoneyBars({ rows, height }: { rows: BarRow[]; height?: number }) {
   const anim = !useReducedMotion();
   const data = rows.map((r) => ({ name: r.key, title: r.title, work: r.work, sub: r.sub, po: r.m.value, done: r.m.workDone ?? 0, invoiced: r.m.invoiced, paid: r.m.paid, balance: Math.max(0, r.m.balanceToPay), progress: r.m.progress }));
-  const h = height ?? Math.max(220, rows.length * 124 + 40);
+  const h = height ?? Math.max(260, rows.length * 168 + 50);
   const bar = (key: keyof typeof MC, name: string) => (
-    <Bar dataKey={key} name={name} fill={MC[key]} barSize={14} radius={[0, 4, 4, 0]} isAnimationActive={anim} animationDuration={900}>
-      <LabelList dataKey={key} position="right" formatter={(v: unknown) => (Number(v) > 0 ? inr(Number(v)) : '')} style={{ fill: 'rgb(var(--sl-100))', fontSize: 12, fontWeight: 700, stroke: 'rgb(var(--dk-950))', strokeWidth: 3, paintOrder: 'stroke', strokeLinejoin: 'round' }} />
+    <Bar dataKey={key} name={name} fill={MC[key]} barSize={20} radius={[0, 5, 5, 0]} isAnimationActive={anim} animationDuration={900}>
+      <LabelList dataKey={key} position="right" formatter={(v: unknown) => (Number(v) > 0 ? inr(Number(v)) : '')} style={{ fill: 'rgb(var(--sl-50))', fontSize: 14.5, fontWeight: 800, stroke: 'rgb(var(--dk-950))', strokeWidth: 3.5, paintOrder: 'stroke', strokeLinejoin: 'round' }} />
     </Bar>
   );
   const Tick = ({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) => {
@@ -45,23 +45,23 @@ function MoneyBars({ rows, height }: { rows: BarRow[]; height?: number }) {
       return out.length > max ? [...out.slice(0, max - 1), `${out.slice(max - 1).join(' ').slice(0, n - 1)}…`] : out;
     };
     const lines = [
-      ...wrap(row?.title ?? '', 24, 2).map((t) => ({ t, fill: 'rgb(var(--sl-100))', w: 700 })),
+      ...wrap(row?.title ?? '', 24, 2).map((t) => ({ t, fill: 'rgb(var(--sl-50))', w: 800 })),
       ...(row?.work ? wrap(row.work, 26, 2).map((t) => ({ t, fill: '#fbbf24', w: 800 })) : []),
       ...(row?.sub ? wrap(row.sub, 28, 1).map((t) => ({ t, fill: 'rgb(var(--sl-400))', w: 600 })) : []),
       { t: row?.progress == null ? 'progress —' : `${row.progress.toFixed(1)}% done`, fill: MC.done, w: 700 },
     ];
     return (
       <g transform={`translate(${x},${y})`}>
-        {lines.map((l, i) => <text key={i} x={-8} y={(i - (lines.length - 1) / 2) * 14 + 4} textAnchor="end" fill={l.fill} fontSize={12} fontWeight={l.w}>{l.t}</text>)}
+        {lines.map((l, i) => <text key={i} x={-10} y={(i - (lines.length - 1) / 2) * 18 + 5} textAnchor="end" fill={l.fill} fontSize={14.5} fontWeight={l.w}>{l.t}</text>)}
       </g>
     );
   };
   return (
     <ResponsiveContainer width="100%" height={h}>
-      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 86, left: 8, bottom: 4 }} barGap={2} barCategoryGap="18%">
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 104, left: 8, bottom: 4 }} barGap={3} barCategoryGap="16%">
         <CartesianGrid stroke={C.grid} strokeDasharray="3 3" horizontal={false} />
-        <XAxis type="number" stroke={C.axis} fontSize={11} tickFormatter={(v) => inr(Number(v))} tickLine={false} />
-        <YAxis type="category" dataKey="name" width={196} tick={Tick as never} tickLine={false} axisLine={false} interval={0} />
+        <XAxis type="number" stroke={C.axis} fontSize={13} tickFormatter={(v) => inr(Number(v))} tickLine={false} />
+        <YAxis type="category" dataKey="name" width={250} tick={Tick as never} tickLine={false} axisLine={false} interval={0} />
         <Tooltip {...tooltipStyle} cursor={{ fill: 'rgba(148, 163, 184, 0.10)' }} labelFormatter={(k) => { const r = data.find((d) => d.name === k); return r ? [r.title, r.work, r.sub].filter(Boolean).join(' · ') : String(k); }} formatter={(v, n) => [full(Number(v)), n]} />
         {bar('po', 'PO value')}
         {bar('done', 'Actual work done')}
@@ -75,7 +75,7 @@ function MoneyBars({ rows, height }: { rows: BarRow[]; height?: number }) {
 
 export function Legend() {
   const items: [string, string][] = [['PO value', MC.po], ['Actual work done', MC.done], ['Invoiced', MC.invoiced], ['Paid', MC.paid], ['Balance to pay (PO − paid)', MC.balance]];
-  return <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-slate-200">{items.map(([l, c]) => <span key={l} className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm" style={{ background: c }} />{l}</span>)}</div>;
+  return <div className="flex flex-wrap gap-x-5 gap-y-1 text-base font-bold text-slate-100">{items.map(([l, c]) => <span key={l} className="inline-flex items-center gap-2"><span className="h-4 w-4 rounded" style={{ background: c }} />{l}</span>)}</div>;
 }
 
 /** One bar = the PO value, split into paid | invoiced not paid | work done not invoiced | not yet done. */
