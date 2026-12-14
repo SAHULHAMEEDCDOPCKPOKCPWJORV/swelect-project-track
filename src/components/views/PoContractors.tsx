@@ -1,43 +1,31 @@
 'use client';
 // PURCHASE ORDERS BY CONTRACTOR — rows of the company "Project-wise PO report" for this project (matched by Project ID),
-// one table per contractor, with a progress-based payment view: each PO is linked to its Master Schedule activities
-// (S.No) or given an entered progress %, and
+// shown as the management overview (graphs, contractor × heading cards, one detail table per contractor).
+// Progress comes from the Master Schedule (linked S.No, else the PO's work heading); import and "Add contract" are here.
 //   work done value         = PO value × progress %
 //   payable as per progress = work done value − paid (invoice basic value of paid invoices)
 import { useMemo, useRef, useState } from 'react';
-import clsx from 'clsx';
-import { FileUp, Info, Plus, ReceiptText, Trash2 } from 'lucide-react';
+import { FileUp, Info, Plus, ReceiptText } from 'lucide-react';
 import { Button, Empty, Field, Input, Modal } from '../ui';
 import type { Activity, Project } from '@/lib/types';
-import { contractWorkLabel, contractorWork } from '@/lib/workHeading';
-import { NO_PO_PREFIX, hasInvoice, isPaid, poByVendor, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLink, type PoLinks, type VendorSummary } from '@/lib/poReport';
-import { parseSnoList, pct, rupees, snoListText } from '@/lib/contracts';
-import { Editable, num, tableCls, td, th, totalRow } from './contractsUi';
+import { NO_PO_PREFIX, poByVendor, readPoReport, type PoImportInfo, type PoLine, type PoLineInput, type PoLinks } from '@/lib/poReport';
+import { parseSnoList } from '@/lib/contracts';
 import ContractOverview from './ContractOverview';
 
 const day = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : s || '—');
-const money = (n: number | null | undefined) => (n == null ? '—' : rupees(n));
 
 export type PoField = 'vendor' | 'poNo' | 'poDate' | 'scope' | 'poValue';
 export type LineField = 'invoiceNo' | 'invoiceDate' | 'invoiceValue' | 'paymentValue' | 'paymentDate' | 'status';
-type EditPo = (vendor: string, poNo: string, field: PoField, value: string | number | null) => Promise<boolean>;
-type EditLine = (lineId: string, field: LineField, value: string | number | null) => Promise<boolean>;
 
 /** "PO 4500018382", or "PO not issued" for a contract entered without a PO number. */
 export const poLabel = (poNo: string) => (poNo.startsWith(NO_PO_PREFIX) ? 'PO not issued' : `PO ${poNo}`);
 
 export interface ContractInput { vendor: string; poNo?: string; poDate?: string; scope: string; poValue?: number | null; sNos?: number[]; sections?: string[] }
 
-export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, onLink, onEditPo, onEditLine, toast, packageOf, onAddContract, onAddInvoice, onDeleteLine }: {
+export default function PoContractors({ project, activities, lines, links, info, canEdit, onImport, toast, onAddContract }: {
   onAddContract: (c: ContractInput) => Promise<boolean>;
-  onAddInvoice: (vendor: string, poNo: string) => Promise<boolean>;
-  onDeleteLine: (lineId: string) => Promise<boolean>;
-  /** name of the contractor package (Contractor packages tab) an activity is in, if any */
-  packageOf: (activityId: string) => string | null;
   project: Project; activities: Activity[]; lines: PoLine[]; links: PoLinks; info: PoImportInfo | null; canEdit: boolean;
   onImport: (p: { fileName: string; projectCode: string; lines: PoLineInput[] }) => Promise<boolean>;
-  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }) => Promise<boolean>;
-  onEditPo: EditPo; onEditLine: EditLine;
   toast: (m: string, kind?: 'ok' | 'err') => void;
 }) {
   const vendors = useMemo(() => poByVendor(lines, links, activities), [lines, links, activities]);
@@ -81,17 +69,7 @@ export default function PoContractors({ project, activities, lines, links, info,
       {code && !lines.length && <Empty icon={<ReceiptText className="h-8 w-8" />} title="No purchase orders yet" text={`Import the Project-wise PO report (Excel). Only the rows with Project ID ${code} are taken. A contract without a PO in the report can be added with “Add contract”.`} action={importBtn ?? undefined} />}
 
       {lines.length > 0 && (
-        <>
-          <ContractOverview vendors={vendors} links={links} />
-
-          <div className="flex flex-wrap items-end justify-between gap-2 border-t border-dark-700 pt-5">
-            <div>
-              <h3 className="text-xl font-extrabold text-white">Contract tables — POs, invoices and payments</h3>
-              <p className="text-sm text-slate-300">One table per contractor. Double-click a cell to edit; link a PO to its Master Schedule S.No for the actual progress.</p>
-            </div>
-          </div>
-          {vendors.map((v, i) => <VendorCard key={v.vendor} n={i + 1} anchor={`po-${i}`} v={v} links={links} canEdit={canEdit} onLink={onLink} onEditPo={onEditPo} onEditLine={onEditLine} toast={toast} packageOf={packageOf} onAddInvoice={onAddInvoice} onDeleteLine={onDeleteLine} />)}
-        </>
+        <ContractOverview vendors={vendors} links={links} />
       )}
 
       {adding && <AddContract sections={[...new Set(activities.map((a) => a.section))]} onClose={() => setAdding(false)} toast={toast}
@@ -118,167 +96,6 @@ export default function PoContractors({ project, activities, lines, links, info,
   );
 }
 
-function PayableCell({ value }: { value: number | null }) {
-  if (value == null) return <td className={clsx(td, num, 'italic text-slate-400')}>—</td>;
-  if (value < -0.5) return <td className={clsx(td, num, 'text-rose-300')} title="Paid more than the work done as per work progress">{rupees(-value)}<span className="block text-sm font-normal">paid ahead of work progress</span></td>;
-  return <td className={clsx(td, num, 'text-solar-gold')}>{rupees(Math.max(0, value))}</td>;
-}
-
-function VendorCard({ n, anchor, v, links, canEdit, onLink, onEditPo, onEditLine, toast, packageOf, onAddInvoice, onDeleteLine }: {
-  onAddInvoice: (vendor: string, poNo: string) => Promise<boolean>; onDeleteLine: (lineId: string) => Promise<boolean>;
-  n: number; anchor: string; v: VendorSummary; links: PoLinks; canEdit: boolean; packageOf: (activityId: string) => string | null;
-  onLink: (poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }) => Promise<boolean>;
-  onEditPo: EditPo; onEditLine: EditLine; toast: (m: string, kind?: 'ok' | 'err') => void;
-}) {
-  const lineCount = v.invoices;
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  return (
-    <section id={anchor} className="scroll-mt-24 rounded-2xl border border-dark-700 bg-dark-850">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-dark-700/70 px-4 py-3.5 sm:px-5">
-        <div className="min-w-[14rem] flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-solar-amber/15 px-2 py-0.5 font-mono text-sm font-bold text-solar-gold">#{n}</span>
-            <h3 className="text-xl font-bold text-white">
-              <Editable label={`Contractor name ${v.vendor}`} value={v.vendor} canEdit={canEdit} onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, v.pos[0].poNo, 'vendor', String(val)); }} />
-            </h3>
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-bold uppercase tracking-wide text-slate-300">Package of work:</span>
-            {contractorWork(v.pos, links, new Map()).map((w) => (
-              <span key={w.heading} className="rounded-md border border-solar-amber/40 bg-solar-amber/10 px-2 py-0.5 text-sm font-bold text-solar-gold">{w.heading}{v.poValue ? <span className="ml-1 font-mono text-xs font-semibold text-slate-300">{rupees(w.value)}</span> : null}</span>
-            ))}
-          </div>
-          <p className="mt-1 text-base text-slate-200">{v.pos.length} PO{v.pos.length === 1 ? '' : 's'} · {v.invoices} invoice{v.invoices === 1 ? '' : 's'} · PO value <b className="font-mono">{rupees(v.poValue)}</b></p>
-          {canEdit && <p className="mt-0.5 text-sm text-slate-300">Double-click any value in the tables to change it (Enter saves, Esc cancels). “Work progress from” takes Master Schedule S.No, e.g. 86-96.</p>}
-        </div>
-        <div className="flex flex-wrap gap-2 text-sm">
-          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Work progress <b className="font-mono text-sky-300">{pct(v.progress)}</b></span>
-          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Invoiced <b className="font-mono text-amber-300">{pct(v.invoicedPct)}</b></span>
-          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Paid <b className="font-mono text-emerald-300">{pct(v.paidPct)}</b></span>
-          <span className="rounded-md bg-dark-900/70 px-2.5 py-1">Graph: <a href="#po-graphs" className="font-semibold text-sky-300 hover:underline">top of page</a></span>
-        </div>
-      </header>
-
-      <div className="space-y-4 p-4 sm:p-5">
-        {/* work progress based payment, one row per PO */}
-        <div>
-          <h4 className="mb-2 text-base font-bold uppercase tracking-wide text-slate-100">Work progress based payment</h4>
-          <div className="overflow-x-auto rounded-xl border border-dark-600">
-            <table className={tableCls}>
-              <thead>
-                <tr>{['PO No / date', 'Scope of work', 'Work heading', 'Work progress % (Master Schedule)', 'PO value', 'Work done value', 'Paid', 'Payable as per work progress'].map((h, i) => <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {v.pos.map((p) => {
-                  const link: PoLink | undefined = links[p.poNo];
-                  const snos = (link?.activityIds?.length ? p.activities.map((a) => Number(a.sNo)) : []);
-                  return (
-                    <tr key={p.poNo} className="hover:bg-dark-800/60">
-                      <td className={clsx(td, 'whitespace-nowrap font-mono')}>
-                        <Editable label={`PO No ${p.poNo}`} value={p.poNo.startsWith(NO_PO_PREFIX) ? '' : p.poNo} display={p.poNo.startsWith(NO_PO_PREFIX) ? <span className="italic text-amber-300">PO not issued</span> : undefined} placeholder="PO not issued" canEdit={canEdit} className="font-semibold" onCommit={(val) => { if (String(val ?? '').trim()) return onEditPo(v.vendor, p.poNo, 'poNo', String(val)); }} />
-                        {p.lines[0]?.source === 'package' && <span className="block font-sans text-xs font-semibold text-sky-300" title="Shown from the Contractor packages tab; saved as a contract when you change any value">from Contractor packages</span>}
-                        <Editable label={`PO date of ${p.poNo}`} kind="date" allowEmpty value={p.poDate} display={day(p.poDate)} canEdit={canEdit} className="text-sm text-slate-300" onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poDate', String(val ?? ''))} />
-                      </td>
-                      <td className={clsx(td, 'min-w-[170px] max-w-[260px] whitespace-normal')}>
-                        <Editable label={`Scope of work of ${p.poNo}`} value={p.scope} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'scope', String(val ?? ''))} />
-                      </td>
-                      <td className={clsx(td, 'min-w-[150px] max-w-[220px] whitespace-normal')}>
-                        <Editable label={`Work heading of ${p.poNo}`} canEdit={canEdit} value={link?.workHeading ?? ''} allowEmpty placeholder="automatic"
-                          display={link?.workHeading ? <span className="font-bold text-solar-gold">{link.workHeading}</span>
-                            : <span><span className="font-semibold text-solar-gold">{contractWorkLabel(contractorWork([p], links, new Map()))}</span><span className="block text-xs text-slate-400">automatic{canEdit ? ' · double-click to type' : ''}</span></span>}
-                          onCommit={(val) => onLink(p.poNo, { workHeading: String(val ?? '').trim() || null })} />
-                      </td>
-                      <td className={clsx(td, 'min-w-[190px] max-w-[240px] whitespace-normal')} title={p.activities.map((a) => `${a.sNo} ${a.activityName} – ${Number(a.progressPercent) || 0}%`).join('\n')}>
-                        <Editable label={`Master Schedule S.No for PO ${p.poNo}`} canEdit={canEdit} value={snos.length ? snoListText(snos) : ''} placeholder={canEdit ? 'Double-click: link S.No' : 'Not linked'}
-                          display={snos.length ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.activities.reduce((t, a) => t + Math.max(0, Math.min(100, Number(a.progressPercent) || 0)), 0) / p.activities.length)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.activities.length === 1 ? '1 activity' : `${p.activities.length} activities`}</span></span>
-                            : p.progressFrom === 'heading' && p.progress != null ? <span className="block text-right"><span className="font-mono text-base font-bold text-sky-300">{pct(p.progress)}</span><span className="block text-xs font-normal text-slate-400">Master Schedule · {p.progressHeading} ({p.headingActs === 1 ? '1 activity' : `${p.headingActs} activities`}){canEdit ? ' · double-click to link S.No' : ''}</span></span> : undefined}
-                          onCommit={(val) => {
-                            const txt = String(val ?? '').trim();
-                            const list = txt ? parseSnoList(txt) : [];
-                            if (list === null) { toast('Write S.No like 86-96 or 112, 113, 120', 'err'); return; }
-                            return onLink(p.poNo, { sNos: list });
-                          }} />
-                      </td>
-                      <td className={clsx(td, num, 'min-w-[8.5rem]')}>
-                        <Editable label={`PO value of ${p.poNo}`} kind="money" align="right" value={p.poValue} display={p.poValue ? rupees(p.poValue) : undefined} placeholder={canEdit ? 'Enter' : '—'} canEdit={canEdit} onCommit={(val) => onEditPo(v.vendor, p.poNo, 'poValue', val as number | null)} />
-                      </td>
-                      <td className={clsx(td, num)}>{money(p.workDone)}</td>
-                      <td className={clsx(td, num, 'text-emerald-300')}>{rupees(p.paidBasic)}</td>
-                      <PayableCell value={p.payable} />
-                    </tr>
-                  );
-                })}
-                <tr className={totalRow}>
-                  <td className={td} colSpan={3}>Contractor total</td>
-                  <td className={clsx(td, num, 'text-sky-300')}>{pct(v.progress)}</td>
-                  <td className={clsx(td, num)}>{rupees(v.poValue)}</td>
-                  <td className={clsx(td, num)}>{money(v.workDone)}</td>
-                  <td className={clsx(td, num, 'text-emerald-300')}>{rupees(v.paidBasic)}</td>
-                  <PayableCell value={v.payable} />
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* invoices & payments as in the PO report */}
-        <div>
-          <h4 className="mb-2 text-base font-bold uppercase tracking-wide text-slate-100">Invoices & payments</h4>
-          <div className="overflow-x-auto rounded-xl border border-dark-600">
-            <table className={tableCls}>
-              <thead>
-                <tr>{['PO No', 'Invoice no', 'Invoice date', 'Invoice basic value', 'Payment value', 'Payment date', 'Status', ...(canEdit ? [''] : [])].map((h, i) => <th key={i} className={clsx(th, (i === 3 || i === 4) && 'text-right')}>{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {v.pos.map((p) => p.lines.map((l, k) => (
-                  <tr key={l.id} className="hover:bg-dark-800/60">
-                    {k === 0 && (
-                      <td rowSpan={p.lines.length} className={clsx(td, 'whitespace-nowrap bg-dark-850 align-middle font-mono font-semibold')}>
-                        {poLabel(p.poNo).replace(/^PO /, '')}
-                        {canEdit && <button onClick={() => onAddInvoice(v.vendor, p.poNo)} className="mt-1.5 flex items-center gap-1 rounded border border-dark-500 px-2 py-0.5 font-sans text-xs font-semibold text-slate-200 hover:border-solar-amber hover:text-solar-gold"><Plus className="h-3 w-3" />Invoice row</button>}
-                      </td>
-                    )}
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable placeholder={canEdit && !hasInvoice(l) ? 'Double-click to enter' : '—'} label={`Invoice no (${p.poNo})`} value={l.invoiceNo} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceNo', String(val ?? ''))} /></td>
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable label={`Invoice date ${l.invoiceNo}`} kind="date" allowEmpty value={l.invoiceDate} display={day(l.invoiceDate)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceDate', String(val ?? ''))} /></td>
-                    <td className={clsx(td, num, 'min-w-[8.5rem]')}><Editable label={`Invoice basic value ${l.invoiceNo}`} kind="money" align="right" value={l.invoiceValue} display={money(l.invoiceValue)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'invoiceValue', val as number | null)} /></td>
-                    <td className={clsx(td, num, 'min-w-[8.5rem] text-emerald-300')}><Editable label={`Payment value ${l.invoiceNo}`} kind="money" align="right" value={l.paymentValue} display={money(l.paymentValue)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'paymentValue', val as number | null)} /></td>
-                    <td className={clsx(td, 'whitespace-nowrap font-mono')}><Editable label={`Payment date ${l.invoiceNo}`} kind="date" allowEmpty value={l.paymentDate} display={day(l.paymentDate)} canEdit={canEdit} onCommit={(val) => onEditLine(l.id, 'paymentDate', String(val ?? ''))} /></td>
-                    <td className={td}><Editable label={`Status ${l.invoiceNo || p.poNo}`} value={isPaid(l.status) ? 'PAYMENT DONE' : 'WIP'} display={<Status s={l.status} />} canEdit={canEdit} options={[['PAYMENT DONE', 'Payment done'], ['WIP', 'Not paid (WIP)']]} onCommit={(val) => onEditLine(l.id, 'status', String(val))} /></td>
-                    {canEdit && (
-                      <td className={clsx(td, 'w-24 text-right')}>
-                        {l.source === 'manual' && (confirmDel === l.id
-                          ? <span className="inline-flex gap-1"><Button size="sm" variant="danger" onClick={async () => { await onDeleteLine(l.id); setConfirmDel(null); }}>Remove</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDel(null)}>No</Button></span>
-                          : <button aria-label={`Remove row ${l.invoiceNo || p.poNo}`} title={p.lines.length === 1 ? 'Remove this contract (added here)' : 'Remove this invoice row (added here)'} onClick={() => setConfirmDel(l.id)} className="rounded p-1 text-slate-500 hover:bg-dark-700 hover:text-rose-300"><Trash2 className="h-4 w-4" /></button>)}
-                      </td>
-                    )}
-                  </tr>
-                )))}
-                <tr className={totalRow}>
-                  <td className={td} colSpan={3}>Total · {lineCount} invoice{lineCount === 1 ? '' : 's'}</td>
-                  <td className={clsx(td, num)}>{rupees(v.invoiced)}</td>
-                  <td className={clsx(td, num, 'text-emerald-300')}>{rupees(v.paid)}</td>
-                  <td className={td} colSpan={canEdit ? 3 : 2}>{!lineCount ? <span className="text-slate-300">No invoices yet</span> : v.notPaidInvoices ? <span className="text-amber-300">{v.notPaidInvoices} not yet paid: {rupees(v.notPaidValue)}</span> : <span className="text-emerald-300">All paid</span>}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Status({ s }: { s: string }) {
-  const paid = isPaid(s);
-  return (
-    <span className={clsx('inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-bold', paid ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300')}>
-      {paid ? 'Payment done' : s ? `Not paid (${s})` : 'Not paid'}
-    </span>
-  );
-}
-
-
-/** One contract: its four figures and its work progress by activity bundle (contractor package, else Master Schedule section). */
 function AddContract({ sections, onClose, onSave, busy, toast }: { sections: string[]; onClose: () => void; onSave: (c: ContractInput) => void; busy: boolean; toast: (m: string, kind?: 'ok' | 'err') => void }) {
   const [vendor, setVendor] = useState('');
   const [scope, setScope] = useState('');

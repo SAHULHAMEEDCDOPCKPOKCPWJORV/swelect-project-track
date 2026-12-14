@@ -9,7 +9,6 @@ import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Card, Empty, Field, Input, Modal, Progress, Spinner } from '../ui';
 import { api, type ContractsData, type PackageInput } from '@/lib/api';
-import type { PoLinks } from '@/lib/poReport';
 import { grouped, lakhs, parseSnoList, pct, rupees, snoListText, summarize, totals, type ContractPackage, type PackageSummary } from '@/lib/contracts';
 import { todayIso } from '@/lib/calendar';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
@@ -36,7 +35,6 @@ export default function ContractsView() {
   const rows = useMemo(() => (data ? data.packages.map((p) => summarize(p, activities, data.payments)) : []), [data, activities]);
   const t = useMemo(() => totals(rows), [rows]);
   const sections = useMemo(() => [...new Set(activities.map((a) => a.section))], [activities]);
-  const pkgOfAct = useMemo(() => new Map(rows.flatMap((r) => r.lines.map((l) => [l.activity.activityId, r.pkg.name] as const))), [rows]);
   const unassignedCivil = useMemo(() => {
     const used = new Set(rows.flatMap((r) => r.lines.map((l) => l.activity.activityId)));
     return activities.filter((a) => /civil|site execution/i.test(a.section) && !used.has(a.activityId));
@@ -96,14 +94,9 @@ export default function ContractsView() {
       </div>
 
       {shown === 'po' ? (
-        <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast} packageOf={(id) => pkgOfAct.get(id) ?? null}
+        <PoContractors project={project} activities={activities} lines={data.poLines} links={data.poLinks} info={data.poImport} canEdit={canEdit} toast={toast}
           onAddContract={(c) => run(() => api.addPoContract(pid!, c), 'Contract added')}
-          onAddInvoice={(vendor, poNo) => run(() => api.addPoInvoice(pid!, vendor, poNo), 'Invoice row added – double-click its cells to fill it')}
-          onDeleteLine={(lineId) => run(() => api.deletePoLine(pid!, lineId), 'Removed')}
-          onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}
-          onLink={(poNo, patch) => quick((d) => ({ ...d, poLinks: patchLinks(d.poLinks, poNo, patch, activities) }), () => api.linkPo(pid!, poNo, patch))}
-          onEditPo={(vendor, poNo, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (field === 'vendor' ? l.vendor === vendor : l.vendor === vendor && l.poNo === poNo) ? { ...l, [field]: field === 'vendor' ? String(value).toUpperCase() : value } : l) }), () => api.editPo(pid!, vendor, poNo, field, value))}
-          onEditLine={(lineId, field, value) => quick((d) => ({ ...d, poLines: d.poLines.map((l) => (l.id === lineId ? { ...l, [field]: value } : l)) }), () => api.editPoLine(pid!, lineId, field, value))} />
+          onImport={(p) => run(() => api.importPoReport(pid!, p), `Imported ${p.lines.length} PO rows`)}/>
       ) : shown === 'scurve' ? (
         <ContractCurves lines={data.poLines} links={data.poLinks} activities={activities} />
       ) : !rows.length ? (
@@ -210,17 +203,6 @@ export default function ContractsView() {
   );
 }
 
-// The PO's links after a change, shown at once while it is saved.
-function patchLinks(links: PoLinks, poNo: string, patch: { sNos?: number[] | null; manualPct?: number | null; workHeading?: string | null }, acts: { sNo: number; activityId: string }[]): PoLinks {
-  const cur: PoLinks[string] = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null, workHeading: links[poNo]?.workHeading ?? null };
-  if (patch.sNos !== undefined) cur.activityIds = acts.filter((a) => (patch.sNos ?? []).includes(Number(a.sNo))).map((a) => a.activityId);
-  if (patch.manualPct !== undefined) cur.manualPct = patch.manualPct;
-  if (patch.workHeading !== undefined) cur.workHeading = patch.workHeading?.trim() || null;
-  const next = { ...links };
-  if (!cur.activityIds.length && cur.manualPct == null && !cur.workHeading) delete next[poNo];
-  else next[poNo] = cur;
-  return next;
-}
 
 function PackageCard({ n, r, canEdit, busy, onPatch, onValue, onEdit, onDelete, onPay, onRepay, onUnpay }: {
   n: number; r: PackageSummary; canEdit: boolean; busy: boolean;

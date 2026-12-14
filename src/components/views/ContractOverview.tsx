@@ -241,7 +241,7 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
           <div>
             <h3 className="text-xl font-extrabold text-white">All contracts at a glance</h3>
             <p className="text-sm text-slate-300">{mx.contractors.length} contractors · {mx.headings.length} work headings · {mx.pos} contracts. Actual progress from the Master Schedule. Amounts on invoice basic value.</p>
-            {mx.noProgressCount > 0 && <p className="mt-1 text-sm font-semibold text-amber-300">{mx.noProgressCount} contract part{mx.noProgressCount === 1 ? '' : 's'} ({inr(mx.noProgressValue)}) {mx.noProgressCount === 1 ? 'has' : 'have'} no Master Schedule activities (none linked and none under {mx.noProgressCount === 1 ? 'its' : 'their'} work heading), so {mx.noProgressCount === 1 ? 'it is' : 'they are'} left out of actual progress and payable. Link S.No in the contract tables below.</p>}
+            {mx.noProgressCount > 0 && <p className="mt-1 text-sm font-semibold text-amber-300">{mx.noProgressCount} contract part{mx.noProgressCount === 1 ? '' : 's'} ({inr(mx.noProgressValue)}) {mx.noProgressCount === 1 ? 'has' : 'have'} no Master Schedule activities (none linked and none under {mx.noProgressCount === 1 ? 'its' : 'their'} work heading), so {mx.noProgressCount === 1 ? 'it is' : 'they are'} left out of actual progress and payable.</p>}
           </div>
           <SplitLegend />
         </div>
@@ -288,7 +288,7 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
       <section className="rounded-2xl border border-dark-700 bg-dark-850">
         <header className="border-b border-dark-700/70 px-5 py-3.5">
           <h3 className="text-xl font-bold text-white">Contract-wise detail — contractor › heading › PO</h3>
-          <p className="mt-0.5 text-sm text-slate-300">Each contractor has its own table; click its name to fold it. A PO that covers several headings is shown under each, with its share. Payable as per work = work done − paid (negative = paid ahead of the work). Invoices and editing: contractor tables below.</p>
+          <p className="mt-0.5 text-sm text-slate-300">Each contractor has its own table; click its name to fold it. A PO that covers several headings is shown under each, with its share. Payable as per work = work done − paid (negative = paid ahead of the work).</p>
         </header>
         <div className="p-4"><DetailTable mx={mx} /></div>
       </section>
