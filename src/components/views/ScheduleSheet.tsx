@@ -14,7 +14,7 @@ import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
 import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
-import { activityPct, sectionOf } from '@/lib/qtyProgress';
+import { activityPct, isManualPct, sectionOf } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
@@ -75,7 +75,7 @@ export default function ScheduleSheet() {
   // Automatic progress (progress model): Progress % is never typed; the total quantity is revised only by Planning / approvers.
   const pm = project?.progressModel ?? null;
   const canRevise = hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
-  const canField = (k: string) => canEdit && !(pm && k === 'progressPercent') && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
+  const canField = (k: string, a?: Activity) => canEdit && !(pm && k === 'progressPercent' && !(a && isManualPct(merged(a), modeOf(merged(a).section)))) && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
   const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
   /** Progress shown for a row: calculated live from the (unsaved) quantities when the project has a progress model. */
   const pctOf = (r: Activity): number | null => { const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
@@ -142,7 +142,7 @@ export default function ScheduleSheet() {
         </td>
       );
     }
-    const editable = canField(k) && !(a.isMilestone && k === 'plannedDuration');
+    const editable = canField(k, a) && !(a.isMilestone && k === 'plannedDuration');
     return (
       <td className={clsx(cls, editable && 'cursor-cell hover:bg-solar-amber/10 hover:ring-1 hover:ring-inset hover:ring-solar-amber/40')} title={editable ? 'Double-click to edit' : undefined}
         onDoubleClick={() => editable && setCell({ id: a.activityId, k })}>{display}</td>
@@ -191,7 +191,7 @@ export default function ScheduleSheet() {
     const changed = draft[a.activityId] && (k in draft[a.activityId] || (k === 'actualDuration' && 'actualEndDate' in draft[a.activityId]));
     return (
       <td className={clsx('border-b border-dark-800 p-0', changed && 'bg-solar-amber/15')}>
-        <input className="sheet-input text-center font-mono" type={type} value={String(v ?? '')} disabled={!canField(k) || (a.isMilestone && k === 'plannedDuration')}
+        <input className="sheet-input text-center font-mono" type={type} value={String(v ?? '')} disabled={!canField(k, a) || (a.isMilestone && k === 'plannedDuration')}
           onChange={(e) => change(a, k, type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} {...extra} />
       </td>
     );
@@ -232,7 +232,7 @@ export default function ScheduleSheet() {
                 <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
                 {showQty && <th className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
                 {showQty && <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
-                {pm && <th className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity; approval sections: date the final approval was officially received; Procurement: Qty (BoM/PR) from the SCM report (received & accepted qty is entered in the Edit dialog).">Completed Qty / Approved on<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR)</span></th>}
+                {pm && <th className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity; approval sections: Approved / Not approved; Procurement: Qty (BoM/PR) from the SCM report (received & accepted qty is entered in the Edit dialog).">Completed Qty / Approval<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR)</span></th>}
                 {pm && <th className={clsx(th, 'text-right text-rose-300')}>Balance</th>}
                 {[['Planned Duration', 'text-solar-gold'], ['Planned Start Date', 'text-solar-gold'], ['Planned End Date', 'text-solar-gold'], ['Actual Duration', 'text-cyan-300'], ['Actual Start Date', 'text-cyan-300'], ['Actual End Date', 'text-cyan-300'], ['Progress %', 'text-emerald-300'], ['Status', 'text-slate-300']].map(([h, c]) => (
                   <th key={h} className={clsx(th, 'text-center', c)}>{h}{colEdit && h !== 'Status' && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
@@ -286,23 +286,32 @@ export default function ScheduleSheet() {
                           </td>}
                           {!showQty ? null : colEdit && canField('quantity') ? (
                             <>
-                              {cellIn(a, 'quantity', 'number', { min: 0, step: 'any', placeholder: '—' })}
+                              {cellIn(a, 'quantity', 'number', { min: 0, step: 'any', placeholder: modeOf(a.section) === 'quantity' ? 'NA' : '—' })}
                               <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'uom' in draft[a.activityId] && 'bg-solar-amber/15')}>
                                 <input className="sheet-input min-w-[80px]" list="uom-list" placeholder="Nos" value={r.uom ?? ''} onChange={(e) => change(a, 'uom', e.target.value)} />
                               </td>
                             </>
                           ) : (
                             <>
-                              {vc(a, 'quantity', 'number', r.quantity != null ? Number(r.quantity).toLocaleString('en-IN') : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-sky-200', { min: 0, step: 'any' })}
+                              {vc(a, 'quantity', 'number', r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity).toLocaleString('en-IN') : modeOf(a.section) === 'quantity' ? <span className="font-sans text-xs font-semibold text-amber-300" title="Total Qty NA: not quantity based — Progress % is entered directly">NA</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-sky-200', { min: 0, step: 'any' })}
                               {vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' })}
                             </>
                           )}
                           {pm && (isProc(a.section)
                             ? vc(a, 'bomQty', 'number', r.bomQty != null ? <span title="Qty (BoM/PR) from the SCM report — not a received quantity">{Number(r.bomQty).toLocaleString('en-IN')} <span className="text-amber-200/70">{r.bomUom}</span></span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-amber-100', { min: 0, step: 'any' })
                             : modeOf(a.section) === 'milestone'
-                            ? vc(a, 'approvedOn', 'date', r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved {fmt(r.approvedOn)}</span> : <span className="text-slate-500">Not approved</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', { max: m.today })
+                            ? <td className="whitespace-nowrap border-b border-dark-800 px-2 text-right">
+                                {canField('approvedOn', a) ? (
+                                  <select aria-label={`Approval ${a.activityId}`} className={clsx('rounded-md border bg-dark-900 px-2 py-1 text-sm font-semibold', r.approvedOn ? 'border-emerald-500/50 text-emerald-300' : 'border-dark-600 text-slate-400')}
+                                    value={r.approvedOn ? 'yes' : 'no'} disabled={!!busy}
+                                    onChange={(e) => { const yes = e.target.value === 'yes'; run('save', () => api.updateActivities(project!.id, { activities: [{ activityId: a.activityId, approvedOn: yes ? a.approvedOn || m.today : null }] as never }), `${a.activityId} ${yes ? 'approved' : 'marked not approved'}`); }}>
+                                    <option value="no">Not approved</option>
+                                    <option value="yes">✓ Approved</option>
+                                  </select>
+                                ) : r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved</span> : <span className="text-slate-500">Not approved</span>}
+                              </td>
                             : modeOf(a.section) === 'quantity'
-                              ? vc(a, 'completedQty', 'number', r.quantity == null || Number(r.quantity) <= 0 ? <span className="text-slate-600" title="Enter the total quantity first">—</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
+                              ? vc(a, 'completedQty', 'number', r.quantity == null || Number(r.quantity) <= 0 ? <span className="font-sans text-xs text-amber-300/80" title="Total Qty NA: enter Progress % directly">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
                               : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>)}
                           {pm && (() => {
                             const mode = modeOf(a.section);
@@ -328,7 +337,7 @@ export default function ScheduleSheet() {
                               {vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 })}
                               {vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
                               {vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500" title="No total quantity yet">N/A</span> : <span title={pm ? 'Calculated automatically from the quantities' : undefined}>{pc}%</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
+                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : isManualPct(r, modeOf(r.section)) ? 'Total Qty NA: entered directly (double-click to edit)' : 'Calculated automatically from the quantities / approval date'}>{pc}%</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
                             </>
                           )}
                           <td className="border-b border-dark-800 px-2 text-center">
@@ -431,13 +440,15 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         <div className="md:col-span-3"><Field label="Activity name"><Input className="w-full" disabled={lock} value={r.activityName} onChange={(e) => set('activityName', e.target.value)} /></Field></div>
         <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...ORDER])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
         <Field label="Department"><Select disabled={lock} value={String(r.department)} onChange={(e) => set('department', e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
-        {pmMode ? (
+        {pmMode && isManualPct(r, pmMode) ? (
+          <Field label="Progress % (Total Qty NA — enter directly)"><Input className="w-full" type="number" min={0} max={100} step="any" value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>
+        ) : pmMode ? (
           <Field label="Progress % (automatic)"><Input className="w-full" disabled value={pmPct == null ? 'N/A – no total quantity' : `${pmPct}%`} title="Calculated from the quantities / approval date" /></Field>
         ) : <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>}
-        {pmMode === 'quantity' && <Field label={`${/procurement/i.test(r.section) ? 'Received & accepted qty' : 'Completed qty'}${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" type="number" min={0} max={r.quantity ?? undefined} step="any" value={r.completedQty ?? ''} placeholder="0" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
-        {pmMode === 'milestone' && <Field label="Final approval officially received on"><Input className="w-full" type="date" max={todayIso()} value={r.approvedOn ?? ''} onChange={(e) => set('approvedOn', e.target.value || null)} /></Field>}
+        {pmMode === 'quantity' && !isManualPct(r, pmMode) && <Field label={`${/procurement/i.test(r.section) ? 'Received & accepted qty' : 'Completed qty'}${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" type="number" min={0} max={r.quantity ?? undefined} step="any" value={r.completedQty ?? ''} placeholder="0" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
+        {pmMode === 'milestone' && <Field label="Final approval"><Select value={r.approvedOn ? 'yes' : 'no'} onChange={(e) => set('approvedOn', e.target.value === 'yes' ? act.approvedOn || todayIso() : null)}><option value="no">Not approved</option><option value="yes">✓ Approved</option></Select></Field>}
         {project?.progressModel && <>
-        <Field label="Total quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder="—" onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
+        <Field label="Total quantity"><Input className="w-full" type="number" min={0} step="any" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder={pmMode === 'quantity' ? 'NA (blank = Progress % entered directly)' : '—'} onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
         {/procurement/i.test(r.section) && <><Field label="Qty (BoM/PR) — SCM total"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.bomQty ?? ''} placeholder="—" onChange={(e) => set('bomQty', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="BoM unit"><Input className="w-full" list="uom-list" disabled={lock} value={r.bomUom ?? ''} placeholder="Nos, Meters…" onChange={(e) => set('bomUom', e.target.value)} /></Field></>}

@@ -6,7 +6,7 @@ import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting } from './db';
-import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
+import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isManualPct, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
 
@@ -227,7 +227,7 @@ function cleanField(k: Editable, v: unknown): unknown {
     case 'bomQty':
     case 'completedQty':
     case 'quantity': {
-      if (v == null || v === '') return null; // no quantity
+      if (v == null || v === '' || /^\s*(n\/?a|-|—)\s*$/i.test(String(v))) return null; // no quantity (NA)
       const n = Number(String(v).replace(/,/g, ''));
       if (!Number.isFinite(n) || n < 0 || n > 1e12) throw new HttpError(400, 'Quantity must be a number of 0 or more');
       return Math.round(n * 1000) / 1000;
@@ -266,7 +266,7 @@ export async function updateActivities(
   const [project, cal, current, pm] = await Promise.all([store.getProject(projectId), calendar(), store.listActivities(projectId), getSetting<ProgressModel | null>(PROGRESS_MODEL_KEY(projectId), null)]);
   if (!project) throw new HttpError(404, 'Project not found');
   // Automatic progress (progress model): Progress % comes only from completed ÷ total quantity or the approval date.
-  const PM_MSG = 'Progress % of this project is calculated automatically: enter the completed quantity (or, for an approval milestone, the date the final approval was received).';
+  const PM_MSG = 'Progress % of this activity is calculated automatically: enter the completed quantity (or, for an approval milestone, mark it Approved). Progress % can be entered directly only where the Total Qty is NA.';
   const canRevise = hasFullAccess(u) || u.role === 'Admin' || !!u.canApprove;
   const today = todayIso();
   const byId = new Map(current.map((a) => [a.activityId, { ...a }]));
@@ -304,6 +304,7 @@ export async function updateActivities(
       touched.add(aid);
       logs.push(audit(u, { action: 'ACTIVITY_ADDED', projectId, projectName: project.name, activityId: aid, activityName: name, section: a.section, newValue: `${a.plannedStartDate} → ${a.plannedEndDate}` }));
     }
+    const wasApproved = a.approvedOn ?? null;
     for (const k of EDITABLE) {
       if (!(k in p) || k === ('activityId' as string)) continue;
       if (actualsOnly && !(ACTUAL_FIELDS as readonly string[]).includes(k)) {
@@ -316,9 +317,14 @@ export async function updateActivities(
       }
       if (!full && k === 'department') continue; // department staff cannot move activities to another department
       if (pm && k === 'progressPercent') {
-        if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
-        if (Number(p[k]) !== Number(a.progressPercent)) throw new HttpError(400, `${aid}: ${PM_MSG}`);
-        continue;
+        // NA rows (quantity section, no total quantity — also after this patch) take the Progress % as entered.
+        const q = 'quantity' in p ? cleanField('quantity', p.quantity) : a.quantity;
+        const manual = isManualPct({ quantity: q as number | null }, sectionOf(pm, String('section' in p ? p.section : a.section))?.mode);
+        if (!manual) {
+          if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
+          if (Number(p[k]) !== Number(a.progressPercent)) throw new HttpError(400, `${aid}: ${PM_MSG}`);
+          continue;
+        }
       }
       const nv = cleanField(k, p[k]);
       if (pm && k === 'quantity' && String(nv ?? '') !== String(a.quantity ?? '') && !canRevise) throw new HttpError(403, `${aid}: only Planning, Commissioning or an approver can revise the total quantity`);
@@ -356,6 +362,8 @@ export async function updateActivities(
           touched.add(aid);
         }
         if (sec.mode === 'milestone' && a.approvedOn && !a.actualEndDate) { a.actualEndDate = a.approvedOn; touched.add(aid); }
+        // Marked "Not approved" again: the actual end that the approval filled in goes with it.
+        if (sec.mode === 'milestone' && !a.approvedOn && wasApproved && a.actualEndDate === wasApproved) { a.actualEndDate = null; touched.add(aid); }
       }
     }
     if (action === 'import' && (p as Record<string, unknown>).actualDuration != null && Number((p as Record<string, unknown>).actualDuration) !== a.actualDuration) touched.add(aid);

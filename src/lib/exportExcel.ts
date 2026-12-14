@@ -112,7 +112,7 @@ function activityRow(a: Activity, x: ExportCtx) {
     a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
     m.critical ? 'Yes' : '', a.delayReason || '', a.remarks,
     // quantity columns only for a project with automatic progress (Rajasthan)
-    ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.completedQty ?? '', fmt(a.approvedOn ?? null)] : [])];
+    ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.completedQty ?? '', a.approvedOn ? 'Approved' : ''] : [])];
 }
 const ACT_COLS: Col[] = [
   { h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Dept', w: 7, align: 'center' }, { h: 'Incharge', w: 16 },
@@ -120,7 +120,7 @@ const ACT_COLS: Col[] = [
   { h: 'Progress %', w: 10 }, { h: 'Status', w: 12 }, { h: 'Delay (wd)', w: 9 }, { h: 'Forecast End', w: 12 }, { h: 'Critical', w: 8, align: 'center' },
   { h: 'Delay Reason', w: 28 }, { h: 'Remarks', w: 36 },
 ];
-const QTY_COLS: Col[] = [{ h: 'Total Qty', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 }, { h: 'Completed Qty', w: 13 }, { h: 'Approved On', w: 12 }];
+const QTY_COLS: Col[] = [{ h: 'Total Qty', w: 11 }, { h: 'UOM', w: 9 }, { h: 'Qty (BoM/PR)', w: 13 }, { h: 'BoM Unit', w: 9 }, { h: 'Completed Qty', w: 13 }, { h: 'Approval', w: 12 }];
 const actCols = (x: ExportCtx) => (x.project.progressModel ? [...ACT_COLS, ...QTY_COLS] : ACT_COLS);
 
 /** Puts a PNG data URL on a sheet at (col,row) scaled to `width` pixels. */

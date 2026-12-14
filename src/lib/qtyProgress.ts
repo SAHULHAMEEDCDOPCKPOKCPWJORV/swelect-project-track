@@ -1,11 +1,12 @@
 // Automatic, quantity-based progress for a project that has a progress model (Rajasthan - BIKANER).
 // Every section is either
 //   quantity  : activity progress = completed qty / total qty × 100   (balance = total − completed)
+//               a row whose total quantity is NA (empty) is not quantity based: its Progress % is entered directly
 //   milestone : activity progress = 100 only once the official approval date is entered, else 0
 // Section progress = weighted average of its activities (quantity sections by planned duration, milestone
 // sections by milestone weight, 1 each unless set). Overall progress = Σ section progress × section weight.
 // The activity weightage of such a project is derived from these weights, so the dashboard, S-curves and
-// reports (which all use activity weightage) show exactly the same numbers. No manual Progress % is accepted.
+// reports (which all use activity weightage) show exactly the same numbers. Manual Progress % only on NA rows.
 import { isPlanned } from './schedule';
 import type { Activity } from './types';
 
@@ -23,11 +24,14 @@ export const sectionOf = (m: ProgressModel, section: string) => m.sections.find(
 /** Total quantity of an activity (null = not applicable yet). */
 export const totalQty = (a: Pick<Activity, 'quantity'>) => (a.quantity != null && Number(a.quantity) > 0 ? Number(a.quantity) : null);
 
-/** Progress % of one activity under the model; null when not applicable (quantity section without a total). */
+/** Quantity-section row with total quantity NA: Progress % is entered by the user, not calculated. */
+export const isManualPct = (a: Pick<Activity, 'quantity'>, mode: SectionMode | null | undefined) => mode === 'quantity' && totalQty(a) == null;
+
+/** Progress % of one activity under the model (NA rows of quantity sections: the entered Progress %). */
 export function activityPct(a: Activity, mode: SectionMode): number | null {
   if (mode === 'milestone') return a.approvedOn ? 100 : 0;
   const t = totalQty(a);
-  if (t == null) return null;
+  if (t == null) return r1(Math.min(100, Math.max(0, Number(a.progressPercent) || 0)));
   return r1(Math.min(100, Math.max(0, (Number(a.completedQty) || 0) / t) * 100));
 }
 
@@ -60,7 +64,7 @@ export function applyProgressModel(acts: Activity[], m: ProgressModel): Activity
 export interface UomTotals { uom: string; total: number; completed: number; balance: number }
 export interface SectionProgress {
   name: string; mode: SectionMode; weight: number; weightShare: number; progress: number | null;
-  activities: number; applicable: number; complete: number; notApplicable: number; undated: number;
+  activities: number; applicable: number; complete: number; notApplicable: number; manual: number; undated: number;
   quantities: UomTotals[]; approved: number; pending: number;
 }
 
@@ -86,7 +90,7 @@ export function sectionProgress(acts: Activity[], m: ProgressModel): { sections:
     return {
       name: sec.name, mode: sec.mode, weight: sec.weight, weightShare: (Math.max(0, sec.weight) / wSum) * 100, progress,
       activities: list.length, applicable: pcts.filter((p) => p != null).length, complete: pcts.filter((p) => p === 100).length,
-      notApplicable: pcts.filter((p) => p == null).length, undated: list.filter((a) => !isPlanned(a)).length,
+      notApplicable: pcts.filter((p) => p == null).length, manual: list.filter((a) => isManualPct(a, sec.mode)).length, undated: list.filter((a) => !isPlanned(a)).length,
       quantities: [...byUom.values()].map((x) => ({ ...x, total: r4(x.total), completed: r4(x.completed), balance: r4(x.balance) })),
       approved, pending: sec.mode === 'milestone' ? list.length - approved : 0,
     };

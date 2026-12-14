@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { activityPct, applyProgressModel, sectionProgress, type ProgressModel } from '../../src/lib/qtyProgress';
+import { activityPct, applyProgressModel, isManualPct, sectionProgress, type ProgressModel } from '../../src/lib/qtyProgress';
 import { weightsFor, earnedPct } from '../../src/lib/schedule';
 import type { Activity } from '../../src/lib/types';
 
@@ -17,8 +17,11 @@ const model: ProgressModel = { sections: [{ name: 'Land', mode: 'quantity', weig
 test('activity progress from quantities and approvals', () => {
   assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 39872, completedQty: 9968 }), 'quantity'), 25);
   assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 2.5, completedQty: 1.25 }), 'quantity'), 50); // decimals
-  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: null, completedQty: 3 }), 'quantity'), null); // no total = not applicable
-  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 0 }), 'quantity'), null);
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: null, progressPercent: 35 }), 'quantity'), 35); // Total Qty NA = Progress % entered directly
+  assert.equal(activityPct(mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 0 }), 'quantity'), 0);
+  assert.equal(isManualPct({ quantity: null }, 'quantity'), true);
+  assert.equal(isManualPct({ quantity: 5 }, 'quantity'), false);
+  assert.equal(isManualPct({ quantity: null }, 'milestone'), false); // approvals stay on the approval date
   assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02'), 'milestone'), 0);
   assert.equal(activityPct(mk('M', 'CEIG Approvals', '2026-10-01', '2026-10-02', { approvedOn: '2026-12-01' }), 'milestone'), 100);
 });
