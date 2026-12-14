@@ -2,7 +2,7 @@
 // Management overview of Contractor & Payments: every contractor and every work heading, by
 // PO value, actual work done (Master Schedule progress), invoiced, paid and balance to pay —
 // graphs first (by contract, contractor or heading), then one detail table per contract.
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -280,7 +280,7 @@ function DetailTable({ mx }: { mx: Matrix }) {
 
 export default function ContractOverview({ vendors, links }: { vendors: VendorSummary[]; links: PoLinks }) {
   const mx = useMemo(() => contractMatrix(vendors, links), [vendors, links]);
-  const [view, setView] = useState<'work' | 'contract' | 'contractor' | 'heading'>('work');
+  const [view, setView] = useState<'work' | 'contract'>('work');
   return (
     <div className="space-y-5">
       {/* 1. totals */}
@@ -302,10 +302,10 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-dark-700/70 px-5 py-3.5">
           <div>
             <h3 className="text-xl font-bold text-white">PO value · actual work done · invoiced · paid · balance to pay</h3>
-            <p className="mt-0.5 text-sm text-slate-300">{view === 'work' ? 'Every contractor and work heading on its own, e.g. Pyramid · DC works and Pyramid · AC works as separate groups (all their contracts together).' : view === 'contract' ? 'Every contract on its own — a contractor with several contracts has one group per contract.' : view === 'contractor' ? 'Every contractor (all its contracts together).' : 'Every work heading, all contractors together.'} Balance to pay = PO value − paid.</p>
+            <p className="mt-0.5 text-sm text-slate-300">{view === 'work' ? 'Every contractor and work heading on its own, e.g. Pyramid · DC works and Pyramid · AC works as separate groups (all their contracts together).' : 'Every contract on its own — a contractor with several contracts has one group per contract.'} Balance to pay = PO value − paid.</p>
           </div>
           <div className="flex rounded-lg border border-dark-600 bg-dark-900 p-1">
-            {([['work', 'Contractor × heading'], ['contract', 'By contract'], ['contractor', 'By contractor'], ['heading', 'By heading']] as const).map(([k, l]) => (
+            {([['work', 'Contractor × heading'], ['contract', 'By contract']] as const).map(([k, l]) => (
               <button key={k} onClick={() => setView(k)} className={clsx('rounded-md px-3 py-1.5 text-sm font-semibold', view === k ? 'bg-brand-blue text-white' : 'text-slate-400 hover:text-white')}>{l}</button>
             ))}
           </div>
@@ -315,10 +315,7 @@ export default function ContractOverview({ vendors, links }: { vendors: VendorSu
           <div className="mt-3">
             <MoneyBars rows={view === 'work'
               ? mx.contractors.flatMap((c) => c.headings.map((h) => { const pos = [...new Set(h.parts.map((p) => contractName({ po: p.po } as MatrixContract)))]; return { key: `${c.vendor}|${h.heading}`, title: c.vendor, work: h.heading, sub: pos.length > 1 ? `${pos.length} contracts` : pos[0], m: h }; }))
-              : view === 'contract'
-              ? mx.contractors.flatMap((c) => c.contracts.map((k, i) => ({ key: `${k.vendor}|${k.po.poNo}`, title: k.vendor, work: k.headings.map((h) => h.heading).join(' · '), sub: `${c.contracts.length > 1 ? `Contract ${i + 1} · ` : ''}${contractName(k)}`, m: k })))
-              : view === 'contractor' ? mx.contractors.map((c) => ({ key: c.vendor, title: c.vendor, work: c.headings.map((h) => h.heading).join(' · '), sub: `${c.pos} contract${c.pos === 1 ? '' : 's'}`, m: c }))
-              : mx.headings.map((h) => ({ key: h.heading, title: h.heading, sub: (() => { const n = mx.contractors.filter((c) => c.headings.some((x) => x.heading === h.heading)).length; return `${n} contractor${n === 1 ? '' : 's'}`; })(), m: h }))} />
+              : mx.contractors.flatMap((c) => c.contracts.map((k, i) => ({ key: `${k.vendor}|${k.po.poNo}`, title: k.vendor, work: k.headings.map((h) => h.heading).join(' · '), sub: `${c.contracts.length > 1 ? `Contract ${i + 1} · ` : ''}${contractName(k)}`, m: k })))} />
           </div>
         </div>
       </section>
