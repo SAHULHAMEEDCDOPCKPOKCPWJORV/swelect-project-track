@@ -17,6 +17,7 @@ import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
 import { buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
 import SectionProgress from './SectionProgress';
+import SectionStatus from '../SectionStatus';
 
 export default function Dashboard() {
 const { model, activities, project } = useApp();
@@ -210,7 +211,7 @@ return (
 <LastTwoWeeks ww={ww} colors={secColors} />
 
 {/* Critical activities (as PDF page 5) */}
-<CriticalPanel cv={cv} colors={secColors} />
+<CriticalPanel cv={cv} colors={secColors} bySection={<SectionStatus activities={activities} sections={secKeys} colors={secColors} />} />
 
 </div>
 );

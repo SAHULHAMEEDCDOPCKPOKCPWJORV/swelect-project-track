@@ -142,7 +142,7 @@ export function LastTwoWeeks({ ww, colors }: { ww: WeekWork; colors: Map<string,
 }
 
 /** Critical activities: totals, stacked severity bars by section and the most severe activities with delay bars. */
-export function CriticalPanel({ cv, colors }: { cv: CriticalView; colors: Map<string, string> }) {
+export function CriticalPanel({ cv, colors, bySection }: { cv: CriticalView; colors: Map<string, string>; bySection?: React.ReactNode }) {
   const kpis = [
     { l: 'Critical', v: String(cv.totals.Critical), s: 'Critical path, >10 days late or on hold', c: SEVERITY_HEX.Critical, icon: <Flame className="h-5 w-5" /> },
     { l: 'High', v: String(cv.totals.High), s: 'Critical path late, or >15 days late', c: SEVERITY_HEX.High, icon: <AlertTriangle className="h-5 w-5" /> },
@@ -162,7 +162,7 @@ export function CriticalPanel({ cv, colors }: { cv: CriticalView; colors: Map<st
           </div>
         ))}
       </div>
-      <div className="grid gap-4">
+      {bySection ?? <div className="grid gap-4">
         <Card title="Critical Activities by Section" right={<div className="flex items-center gap-3 text-xs text-slate-300">{(['Critical', 'High', 'Medium'] as const).map((k) => <span key={k} className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm" style={{ background: SEVERITY_HEX[k] }} />{k}</span>)}</div>}>
           <div className="space-y-2">
             {cv.bySection.map((r) => {
@@ -182,7 +182,7 @@ export function CriticalPanel({ cv, colors }: { cv: CriticalView; colors: Map<st
             })}
           </div>
         </Card>
-      </div>
+      </div>}
       <Card title="Critical Activity Details" subtitle={`${cv.items.length} critical / high items, most severe first · reasons from the Master Schedule`}
         right={<div className="flex items-center gap-3 text-xs text-slate-300"><span className="flex items-center gap-1.5"><i className="h-2.5 w-3 rounded-sm" style={{ background: PLAN }} />Planned %</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-3 rounded-sm" style={{ background: ACT }} />Actual %</span></div>}>
         {!cv.items.length ? <p className="py-6 text-center text-sm text-emerald-300">No critical or high-risk activities. The schedule is under control.</p> : (
