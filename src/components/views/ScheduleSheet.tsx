@@ -12,7 +12,7 @@ import { DEPARTMENTS } from '@/lib/types';
 import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
-import { firstStart, lastEnd, weightsFor } from '@/lib/schedule';
+import { firstStart, lastEnd, weightsFor, type ActivityMetrics } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
 import { activityPct, isManualPct, isNA, isQtyNA, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
@@ -195,6 +195,86 @@ export default function ScheduleSheet() {
     );
   };
 
+
+  // Master Schedule columns, in the order each account sees them (plan / full accounts vs the actual-only account,
+  // and Rajasthan projects with quantities vs other projects).
+  type ColKey = 'sno' | 'name' | 'qty' | 'uom' | 'done' | 'pdur' | 'pstart' | 'pend' | 'adur' | 'astart' | 'aend' | 'pct' | 'status' | 'incharge' | 'reason' | 'actions';
+  const cols: ColKey[] = [...(pm
+    ? actualsOnly
+      ? ['sno', 'name', 'qty', 'uom', 'done', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
+      : ['sno', 'name', 'qty', 'uom', 'done', 'pct', 'status', 'adur', 'astart', 'aend', 'pstart', 'pend', 'pdur', 'incharge', 'reason']
+    : actualsOnly
+      ? ['sno', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
+      : ['sno', 'name', 'pct', 'status', 'adur', 'astart', 'aend', 'pdur', 'pstart', 'pend', 'incharge', 'reason']) as ColKey[], 'actions'];
+  const headOf: Record<ColKey, React.ReactNode> = {
+    sno: <th key="sno" className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>,
+    name: <th key="name" className={clsx(th, 'text-slate-300')}>Activity Name</th>,
+    qty: <th key="qty" className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    uom: <th key="uom" className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    done: <th key="done" className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity (Procurement: Qty (BoM/PR) received & accepted) — progress = this ÷ Total Qty; NA = enter Progress % directly. Approval sections: Approved / Not approved.">Completed Qty / Approval<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR) received</span></th>,
+    pdur: <th key="pdur" className={clsx(th, 'text-center text-solar-gold')}>Planned Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pstart: <th key="pstart" className={clsx(th, 'text-center text-solar-gold')}>Planned Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pend: <th key="pend" className={clsx(th, 'text-center text-solar-gold')}>Planned End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    adur: <th key="adur" className={clsx(th, 'text-center text-cyan-300')}>Actual Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    astart: <th key="astart" className={clsx(th, 'text-center text-cyan-300')}>Actual Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    aend: <th key="aend" className={clsx(th, 'text-center text-cyan-300')}>Actual End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pct: <th key="pct" className={clsx(th, 'text-center text-emerald-300')}>Progress %{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    status: <th key="status" className={clsx(th, 'text-center text-slate-300')}>Status</th>,
+    incharge: <th key="incharge" className={clsx(th, 'text-violet-300')}>Activity Incharge{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    reason: <th key="reason" className={clsx(th, 'text-rose-300')}>Delay Reason{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    actions: <th key="actions" className={clsx(th, 'text-center text-slate-300')}>Actions</th>,
+  };
+  const cellOf = (k: ColKey, a: Activity, r: Activity, mm: ActivityMetrics, ad: number | null): React.ReactNode => {
+    switch (k) {
+      case 'sno': return <td title={actualsOnly && !cols.includes('name') ? r.activityName : undefined} className="border-b border-dark-800 px-3 py-2.5 text-center font-mono text-xs text-slate-500">{a.sNo}</td>;
+      case 'name': return (cell && cell.id === a.activityId && cell.k === 'activityName' ? vc(a, 'activityName', 'text', null, '') : <td className={clsx('max-w-[420px] border-b border-dark-800 px-3', canEdit && 'cursor-cell hover:bg-solar-amber/10')} title={canEdit ? 'Double-click to edit name' : undefined} onDoubleClick={() => canPlan && setCell({ id: a.activityId, k: 'activityName' })}>
+                            <div className="flex items-center gap-2">
+                              <span className={clsx('truncate font-medium', mm.critical ? 'text-rose-200' : 'text-slate-100')} title={`${a.activityId} · ${r.activityName}`}>{r.activityName}</span>
+                              {a.isMilestone && <span className="shrink-0 rounded border border-solar-amber/50 bg-solar-amber/15 px-1.5 text-[9px] font-bold uppercase text-solar-gold">Milestone</span>}
+                              {r.status === 'On Hold' && <PauseCircle className="h-3.5 w-3.5 shrink-0 text-solar-amber" />}
+                            </div>
+                          </td>);
+      case 'qty': return (colEdit && canField('quantity') ? cellIn(a, 'quantity', 'text', { min: 0, step: 'any', placeholder: modeOf(a.section) === 'quantity' ? 'NA' : '—' }) : vc(a, 'quantity', 'text', r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity).toLocaleString('en-IN') : modeOf(a.section) === 'quantity' ? <span className="font-sans text-xs font-semibold text-amber-300" title="Total Qty NA: not quantity based — Progress % is entered directly">NA</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-sky-200', { min: 0, step: 'any' }));
+      case 'uom': return (colEdit && canField('quantity') ? <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'uom' in draft[a.activityId] && 'bg-solar-amber/15')}>
+                                <input className="sheet-input min-w-[80px]" list="uom-list" placeholder="Nos" value={r.uom ?? ''} onChange={(e) => change(a, 'uom', e.target.value)} />
+                              </td> : vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' }));
+      case 'done': return ((modeOf(a.section) === 'milestone'
+                            ? <td className="whitespace-nowrap border-b border-dark-800 px-2 text-right">
+                                {canField('approvedOn', a) ? (
+                                  <select aria-label={`Approval ${a.activityId}`} className={clsx('rounded-md border bg-dark-900 px-2 py-1 text-sm font-semibold', r.approvedOn ? 'border-emerald-500/50 text-emerald-300' : 'border-dark-600 text-slate-400')}
+                                    value={r.approvedOn ? 'yes' : 'no'} disabled={!!busy}
+                                    onChange={(e) => { const yes = e.target.value === 'yes'; run('save', () => api.updateActivities(project!.id, { activities: [{ activityId: a.activityId, approvedOn: yes ? a.approvedOn || m.today : null }] as never }), `${a.activityId} ${yes ? 'approved' : 'marked not approved'}`); }}>
+                                    <option value="no">Not approved</option>
+                                    <option value="yes">✓ Approved</option>
+                                  </select>
+                                ) : r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved</span> : <span className="text-slate-500">Not approved</span>}
+                              </td>
+                            : modeOf(a.section) === 'quantity'
+                              ? vc(a, 'completedQty', 'text', isQtyNA(r) ? <span className="font-sans text-xs text-amber-300/80" title="NA: not quantity based — enter Progress % directly (type a number here to calculate again)">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
+                              : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>));
+      case 'pdur': return (colEdit && canEdit ? cellIn(a, 'plannedDuration', 'number', { min: 0 }) : vc(a, 'plannedDuration', 'number', a.isMilestone ? '◆' : !r.plannedStartDate || !r.plannedEndDate ? '—' : `${r.plannedDuration} d`, 'border-b border-dark-800 text-center font-mono text-solar-gold', { min: 0 }));
+      case 'pstart': return (colEdit && canEdit ? cellIn(a, 'plannedStartDate', 'date') : vc(a, 'plannedStartDate', 'date', fmt(r.plannedStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
+      case 'pend': return (colEdit && canEdit ? cellIn(a, 'plannedEndDate', 'date') : vc(a, 'plannedEndDate', 'date', fmt(r.plannedEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
+      case 'adur': return (colEdit && canEdit ? cellIn(a, 'actualDuration', 'number', { min: 1, placeholder: 'auto' }) : vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 }));
+      case 'astart': return (colEdit && canEdit ? cellIn(a, 'actualStartDate', 'date') : vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
+      case 'aend': return (colEdit && canEdit ? cellIn(a, 'actualEndDate', 'date') : vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
+      case 'pct': return (colEdit && canEdit ? cellIn(a, 'progressPercent', 'number', { min: 0, max: 100 }) : (() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : modeOf(r.section) !== 'quantity' ? 'Follows Approved / Not approved' : isQtyNA(r) ? 'Quantity NA: entered directly (double-click to edit)' : r.pctManual ? 'Typed directly (double-click to change). Enter a completed qty to calculate from quantity again.' : 'From completed ÷ total qty — or double-click to type a % directly'}>{pc}%{pm && r.pctManual && !isQtyNA(r) && modeOf(r.section) === 'quantity' ? <span className="ml-1 rounded bg-amber-500/15 px-1 font-sans text-[9px] font-bold uppercase text-amber-300">manual</span> : null}</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })());
+      case 'status': return <td className="border-b border-dark-800 px-2 text-center">
+                            <div className="flex items-center justify-center gap-1.5"><StatusBadge status={mm.status} />{mm.delayDays > 0 && <span className="font-mono text-[11px] text-brand-rose">+{mm.delayDays}d</span>}</div>
+                          </td>;
+      case 'incharge': return (colEdit && canField('incharge') ? <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'incharge' in draft[a.activityId] && 'bg-solar-amber/15')}>
+                                <input className="sheet-input min-w-[150px]" list="incharge-list" placeholder="Name" value={r.incharge ?? ''} onChange={(e) => change(a, 'incharge', e.target.value)} />
+                              </td> : vc(a, 'incharge', 'text', r.incharge ? <span className="flex items-center gap-1.5 truncate text-violet-200"><UserRound className="h-3.5 w-3.5 shrink-0" />{r.incharge}</span> : <span className="text-slate-600">—</span>, 'max-w-[180px] border-b border-dark-800 px-3', { placeholder: 'Staff name' }));
+      case 'reason': return (colEdit && canField('incharge') ? <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'delayReason' in draft[a.activityId] && 'bg-solar-amber/15')}>
+                                <input className={clsx('sheet-input min-w-[200px]', mm.delayDays > 0 && !r.delayReason && 'placeholder:text-rose-400')} placeholder={mm.delayDays > 0 ? 'Why is it delayed?' : ''} value={r.delayReason ?? ''} onChange={(e) => change(a, 'delayReason', e.target.value)} />
+                              </td> : vc(a, 'delayReason', 'text', r.delayReason ? <span className="block truncate text-rose-200" title={r.delayReason}>{r.delayReason}</span>
+                                  : mm.delayDays > 0 ? <span className="flex items-center gap-1 text-xs text-rose-400"><AlertTriangle className="h-3.5 w-3.5" />Reason needed</span> : <span className="text-slate-600">—</span>, 'max-w-[240px] border-b border-dark-800 px-3', { placeholder: 'Why is it delayed?' }));
+      case 'actions': return <td className="border-b border-dark-800 px-2 text-center">
+                            <button disabled={!canEdit} onClick={() => setEditRow(byId.get(a.activityId) ?? a)} className="inline-flex items-center gap-1 rounded-md border border-brand-blue/50 bg-brand-blue/10 px-2.5 py-1 text-xs font-semibold text-blue-300 hover:bg-brand-blue/20 disabled:opacity-40"><Pencil className="h-3 w-3" />Edit</button>
+                          </td>;
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader title="Master Schedule" right={<Button onClick={() => setView('dashboard')}><LayoutGrid className="h-4 w-4" />Go to Dashboard</Button>} />
@@ -223,21 +303,10 @@ export default function ScheduleSheet() {
 
       <div className="overflow-hidden rounded-xl border border-dark-700 bg-[#0b111c]">
         <div className="max-h-[70vh] overflow-auto">
-          <table className="grid-table w-full min-w-[2000px] border-collapse text-sm">
+          <table className="grid-table w-full border-collapse text-sm" style={{ minWidth: Math.max(900, cols.length * 140) }}>
             <thead className="sticky top-0 z-10 bg-dark-850">
               <tr>
-                <th className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>
-                <th className={clsx(th, 'text-slate-300')}>Activity Name</th>
-                {showQty && <th className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
-                {showQty && <th className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>}
-                {pm && <th className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity (Procurement: Qty (BoM/PR) received & accepted) — progress = this ÷ Total Qty; NA = enter Progress % directly. Approval sections: Approved / Not approved.">Completed Qty / Approval<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR) received</span></th>}
-                {pm && <th className={clsx(th, 'text-right text-rose-300')}>Balance</th>}
-                {[['Planned Duration', 'text-solar-gold'], ['Planned Start Date', 'text-solar-gold'], ['Planned End Date', 'text-solar-gold'], ['Actual Duration', 'text-cyan-300'], ['Actual Start Date', 'text-cyan-300'], ['Actual End Date', 'text-cyan-300'], ['Progress %', 'text-emerald-300'], ['Status', 'text-slate-300']].map(([h, c]) => (
-                  <th key={h} className={clsx(th, 'text-center', c)}>{h}{colEdit && h !== 'Status' && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
-                ))}
-                <th className={clsx(th, 'text-violet-300')}>Activity Incharge{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
-                <th className={clsx(th, 'text-rose-300')}>Delay Reason{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>
-                <th className={clsx(th, 'text-center text-slate-300')}>Actions</th>
+                {cols.map((k) => headOf[k])}
               </tr>
             </thead>
             <tbody>
@@ -274,90 +343,7 @@ export default function ScheduleSheet() {
                       const ad = adOf(r);
                       return (
                         <tr key={a.id} className="hover:bg-dark-800/40">
-                          <td className="border-b border-dark-800 px-3 py-2.5 text-center font-mono text-xs text-slate-500">{a.sNo}</td>
-                          {cell && cell.id === a.activityId && cell.k === 'activityName' ? vc(a, 'activityName', 'text', null, '') : <td className={clsx('max-w-[420px] border-b border-dark-800 px-3', canEdit && 'cursor-cell hover:bg-solar-amber/10')} title={canEdit ? 'Double-click to edit name' : undefined} onDoubleClick={() => canPlan && setCell({ id: a.activityId, k: 'activityName' })}>
-                            <div className="flex items-center gap-2">
-                              <span className={clsx('truncate font-medium', mm.critical ? 'text-rose-200' : 'text-slate-100')} title={`${a.activityId} · ${r.activityName}`}>{r.activityName}</span>
-                              {a.isMilestone && <span className="shrink-0 rounded border border-solar-amber/50 bg-solar-amber/15 px-1.5 text-[9px] font-bold uppercase text-solar-gold">Milestone</span>}
-                              {r.status === 'On Hold' && <PauseCircle className="h-3.5 w-3.5 shrink-0 text-solar-amber" />}
-                            </div>
-                          </td>}
-                          {!showQty ? null : colEdit && canField('quantity') ? (
-                            <>
-                              {cellIn(a, 'quantity', 'text', { min: 0, step: 'any', placeholder: modeOf(a.section) === 'quantity' ? 'NA' : '—' })}
-                              <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'uom' in draft[a.activityId] && 'bg-solar-amber/15')}>
-                                <input className="sheet-input min-w-[80px]" list="uom-list" placeholder="Nos" value={r.uom ?? ''} onChange={(e) => change(a, 'uom', e.target.value)} />
-                              </td>
-                            </>
-                          ) : (
-                            <>
-                              {vc(a, 'quantity', 'text', r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity).toLocaleString('en-IN') : modeOf(a.section) === 'quantity' ? <span className="font-sans text-xs font-semibold text-amber-300" title="Total Qty NA: not quantity based — Progress % is entered directly">NA</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-sky-200', { min: 0, step: 'any' })}
-                              {vc(a, 'uom', 'text', r.uom ? <span className="text-sky-200">{r.uom}</span> : <span className="text-slate-600">—</span>, 'whitespace-nowrap border-b border-dark-800 px-3', { placeholder: 'Nos', list: 'uom-list' })}
-                            </>
-                          )}
-                          {pm && (modeOf(a.section) === 'milestone'
-                            ? <td className="whitespace-nowrap border-b border-dark-800 px-2 text-right">
-                                {canField('approvedOn', a) ? (
-                                  <select aria-label={`Approval ${a.activityId}`} className={clsx('rounded-md border bg-dark-900 px-2 py-1 text-sm font-semibold', r.approvedOn ? 'border-emerald-500/50 text-emerald-300' : 'border-dark-600 text-slate-400')}
-                                    value={r.approvedOn ? 'yes' : 'no'} disabled={!!busy}
-                                    onChange={(e) => { const yes = e.target.value === 'yes'; run('save', () => api.updateActivities(project!.id, { activities: [{ activityId: a.activityId, approvedOn: yes ? a.approvedOn || m.today : null }] as never }), `${a.activityId} ${yes ? 'approved' : 'marked not approved'}`); }}>
-                                    <option value="no">Not approved</option>
-                                    <option value="yes">✓ Approved</option>
-                                  </select>
-                                ) : r.approvedOn ? <span className="font-semibold text-emerald-300">✓ Approved</span> : <span className="text-slate-500">Not approved</span>}
-                              </td>
-                            : modeOf(a.section) === 'quantity'
-                              ? vc(a, 'completedQty', 'text', isQtyNA(r) ? <span className="font-sans text-xs text-amber-300/80" title="NA: not quantity based — enter Progress % directly (type a number here to calculate again)">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
-                              : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>)}
-                          {pm && (() => {
-                            const mode = modeOf(a.section);
-                            const t = r.quantity != null && Number(r.quantity) > 0 ? Number(r.quantity) : null;
-                            const txt = mode === 'milestone' ? (r.approvedOn ? '0' : '1 pending') : mode === 'quantity' && t != null && !isQtyNA(r) ? Math.max(0, t - (Number(r.completedQty) || 0)).toLocaleString('en-IN') : '—';
-                            return <td className={clsx('whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono', txt === '0' ? 'text-emerald-300' : 'text-rose-200')}>{txt}{mode === 'quantity' && t != null && !isQtyNA(r) && r.uom ? <span className="ml-1 text-xs text-slate-400">{r.uom}</span> : null}</td>;
-                          })()}
-                          {colEdit && canEdit ? (
-                            <>
-                              {cellIn(a, 'plannedDuration', 'number', { min: 0 })}
-                              {cellIn(a, 'plannedStartDate', 'date')}
-                              {cellIn(a, 'plannedEndDate', 'date')}
-                              {cellIn(a, 'actualDuration', 'number', { min: 1, placeholder: 'auto' })}
-                              {cellIn(a, 'actualStartDate', 'date')}
-                              {cellIn(a, 'actualEndDate', 'date')}
-                              {cellIn(a, 'progressPercent', 'number', { min: 0, max: 100 })}
-                            </>
-                          ) : (
-                            <>
-                              {vc(a, 'plannedDuration', 'number', a.isMilestone ? '◆' : !r.plannedStartDate || !r.plannedEndDate ? '—' : `${r.plannedDuration} d`, 'border-b border-dark-800 text-center font-mono text-solar-gold', { min: 0 })}
-                              {vc(a, 'plannedStartDate', 'date', fmt(r.plannedStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {vc(a, 'plannedEndDate', 'date', fmt(r.plannedEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 })}
-                              {vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200')}
-                              {(() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : modeOf(r.section) !== 'quantity' ? 'Follows Approved / Not approved' : isQtyNA(r) ? 'Quantity NA: entered directly (double-click to edit)' : r.pctManual ? 'Typed directly (double-click to change). Enter a completed qty to calculate from quantity again.' : 'From completed ÷ total qty — or double-click to type a % directly'}>{pc}%{pm && r.pctManual && !isQtyNA(r) && modeOf(r.section) === 'quantity' ? <span className="ml-1 rounded bg-amber-500/15 px-1 font-sans text-[9px] font-bold uppercase text-amber-300">manual</span> : null}</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })()}
-                            </>
-                          )}
-                          <td className="border-b border-dark-800 px-2 text-center">
-                            <div className="flex items-center justify-center gap-1.5"><StatusBadge status={mm.status} />{mm.delayDays > 0 && <span className="font-mono text-[11px] text-brand-rose">+{mm.delayDays}d</span>}</div>
-                          </td>
-                          {colEdit && canField('incharge') ? (
-                            <>
-                              <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'incharge' in draft[a.activityId] && 'bg-solar-amber/15')}>
-                                <input className="sheet-input min-w-[150px]" list="incharge-list" placeholder="Name" value={r.incharge ?? ''} onChange={(e) => change(a, 'incharge', e.target.value)} />
-                              </td>
-                              <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'delayReason' in draft[a.activityId] && 'bg-solar-amber/15')}>
-                                <input className={clsx('sheet-input min-w-[200px]', mm.delayDays > 0 && !r.delayReason && 'placeholder:text-rose-400')} placeholder={mm.delayDays > 0 ? 'Why is it delayed?' : ''} value={r.delayReason ?? ''} onChange={(e) => change(a, 'delayReason', e.target.value)} />
-                              </td>
-                            </>
-                          ) : (
-                            <>
-                              {vc(a, 'incharge', 'text', r.incharge ? <span className="flex items-center gap-1.5 truncate text-violet-200"><UserRound className="h-3.5 w-3.5 shrink-0" />{r.incharge}</span> : <span className="text-slate-600">—</span>, 'max-w-[180px] border-b border-dark-800 px-3', { placeholder: 'Staff name' })}
-                              {vc(a, 'delayReason', 'text', r.delayReason ? <span className="block truncate text-rose-200" title={r.delayReason}>{r.delayReason}</span>
-                                  : mm.delayDays > 0 ? <span className="flex items-center gap-1 text-xs text-rose-400"><AlertTriangle className="h-3.5 w-3.5" />Reason needed</span> : <span className="text-slate-600">—</span>, 'max-w-[240px] border-b border-dark-800 px-3', { placeholder: 'Why is it delayed?' })}
-                            </>
-                          )}
-                          <td className="border-b border-dark-800 px-2 text-center">
-                            <button disabled={!canEdit} onClick={() => setEditRow(byId.get(a.activityId) ?? a)} className="inline-flex items-center gap-1 rounded-md border border-brand-blue/50 bg-brand-blue/10 px-2.5 py-1 text-xs font-semibold text-blue-300 hover:bg-brand-blue/20 disabled:opacity-40"><Pencil className="h-3 w-3" />Edit</button>
-                          </td>
+                          {cols.map((k) => <Fragment key={k}>{cellOf(k, a, r, mm, ad)}</Fragment>)}
                         </tr>
                       );
                     })}
