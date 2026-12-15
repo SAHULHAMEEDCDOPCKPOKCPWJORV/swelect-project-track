@@ -48,7 +48,6 @@ function Counts({ r }: { r: Row }) {
 
 export default function SectionStatus({ activities, sections, colors }: { activities: Activity[]; sections: string[]; colors: Map<string, string> }) {
   const rows = useMemo(() => sections.map((s) => summarise(s, activities.filter((a) => a.section === s))).filter((r) => r.total > 0), [activities, sections]);
-  const all = useMemo(() => summarise('All sections', activities), [activities]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const pie = (r: Row) => [
@@ -58,26 +57,9 @@ export default function SectionStatus({ activities, sections, colors }: { activi
   ];
 
   return (
-    <Card title="Section Status — Completed / Ongoing / Not Started" subtitle="Activity counts and share per section; the centre of each chart is the section's weighted progress"
+    <Card title="Section Status — Completed / Ongoing / Not Started" subtitle="Per section: activity counts and share; the centre of each chart is the section's weighted progress"
       right={<div className="flex items-center gap-3 text-xs text-slate-300">{[['Completed', DONE], ['Ongoing', ON], ['Not started', NOT]].map(([l, c]) => <span key={l} className="flex items-center gap-1.5"><i className="h-3 w-3 rounded-sm" style={{ background: c }} />{l}</span>)}</div>}>
       <div data-testid="section-status">
-        {/* Whole project */}
-        <div className="mb-4 grid items-center gap-4 rounded-2xl border border-dark-700 bg-dark-900/60 p-4 md:grid-cols-[220px_1fr]">
-          <Donut data={pie(all)} height={190} center={fmtP(all.progress)} sub="progress" />
-          <div>
-            <div className="mb-2 text-sm font-bold text-white">All sections · {all.total} activities</div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[{ l: 'Completed', n: all.done.length, c: DONE }, { l: 'Ongoing', n: all.ongoing.length, c: ON }, { l: 'Not started', n: all.notStarted.length, c: NOT }].map((x) => (
-                <div key={x.l} className="rounded-xl border border-dark-700 bg-dark-850 p-3" style={{ boxShadow: `inset 0 3px 0 ${x.c}` }}>
-                  <div className="text-[11px] uppercase tracking-wide text-slate-400">{x.l}</div>
-                  <div className="font-mono text-2xl font-extrabold" style={{ color: x.c }}>{x.n}</div>
-                  <div className="font-mono text-xs text-slate-300">{fmtP(pct(x.n, all.total))} of activities</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
         {/* Each section */}
         <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {rows.map((r, i) => {
