@@ -83,9 +83,8 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   const gpOf = (name?: string) => (name && groupTotals[name] ? groupProgress(name, groupTotals[name], projects, (id) => summaries[id]?.progress ?? 0) : null);
   const pctTxt = (v: number | null) => (v == null ? '🔒' : `${Math.round(v * 10) / 10}%`);
   // Every project card has the same size (photo strip, details and buttons at fixed heights), so rows line up.
-  // A page with a combined-group card (Rajasthan station box) gives every card the same, slightly taller photo strip.
-  const hasGroupBox = shown.some((p) => !!(p.siteGroup && groupTotals[p.siteGroup]));
-  const PHOTO_H = hasGroupBox ? 252 : 226, CARD_H = PHOTO_H + 300;
+  // One size for every card on every page (fits a 2-line name, the ID badge and the Rajasthan station box).
+  const PHOTO_H = 216, CARD_H = PHOTO_H + 196;
   // One project card (used by the plain grid and by the site-group columns).
   // narrow = inside a site-group column: the name gets 3 lines and the footer buttons wrap below the date.
   const card = (p: Project, narrow = false) => {
@@ -101,7 +100,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
               <img src="/solar-farm.jpg" alt="" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
               {/* strong dark wash so the text always reads clearly over the photo */}
               <div className="absolute inset-0" style={{ background: `linear-gradient(180deg, rgba(2,12,20,0.35) 0%, rgba(2,12,20,0.7) 45%, rgba(2,12,20,0.94) 100%), linear-gradient(90deg, ${statusColor}40, transparent 65%)` }} />
-              <div className="relative flex h-full flex-col justify-between gap-3 p-3.5">
+              <div className="relative flex h-full flex-col justify-between gap-2 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md px-2.5 py-1 font-mono text-xs font-bold shadow-md" style={{ background: '#0b1220', color: '#f8fafc', border: '1px solid rgba(255,255,255,0.28)' }}>{p.projectType}</span>
@@ -110,16 +109,16 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                   <span className="flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold shadow-md" style={{ background: statusColor, color: '#ffffff', border: '1px solid rgba(255,255,255,0.45)', boxShadow: `0 0 12px ${statusColor}88` }}><span className="h-2 w-2 rounded-full" style={{ background: '#ffffff' }} />{p.status}</span>
                 </div>
                 {/* highlighted name panel */}
-                <div className="flex items-center gap-3 rounded-xl p-2.5 backdrop-blur-sm" style={{ background: 'rgba(2,12,20,0.78)', border: `1px solid ${statusColor}66`, boxShadow: `inset 3px 0 0 ${statusColor}` }}>
+                <div className="flex items-center gap-3 rounded-xl p-2 backdrop-blur-sm" style={{ background: 'rgba(2,12,20,0.78)', border: `1px solid ${statusColor}66`, boxShadow: `inset 3px 0 0 ${statusColor}` }}>
                   <ProgressRing value={hidden ? null : prog} color={statusColor} />
                   <div className="min-w-0 flex-1">
-                    <h3 className={clsx('flex items-start gap-1.5 font-extrabold leading-snug', narrow ? 'text-[17px]' : 'text-[19px]')} style={{ ...WHITE, textShadow: '0 1px 3px rgba(0,0,0,0.9)' }} title={p.name}>{p.locked && <Lock className="mt-1 h-4 w-4 shrink-0" style={{ color: '#fcd34d' }} aria-label="Password protected" />}<span className="line-clamp-2 break-words">{p.name}</span></h3>
-                    <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-semibold" style={{ background: 'rgba(16,185,129,0.16)', color: '#ecfdf5', border: '1px solid rgba(110,231,183,0.45)' }}><MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: '#6ee7b7' }} /><span className="truncate">{[p.village, p.district, p.state].filter(Boolean).join(', ') || '—'}</span></p>
+                    <h3 className={clsx('flex items-start gap-1.5 font-extrabold leading-snug', narrow ? 'text-[16px]' : 'text-[18px]')} style={{ ...WHITE, textShadow: '0 1px 3px rgba(0,0,0,0.9)' }} title={p.name}>{p.locked && <Lock className="mt-1 h-4 w-4 shrink-0" style={{ color: '#fcd34d' }} aria-label="Password protected" />}<span className="line-clamp-2 break-words">{p.name}</span></h3>
+                    <p className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold" style={{ background: 'rgba(16,185,129,0.16)', color: '#ecfdf5', border: '1px solid rgba(110,231,183,0.45)' }}><MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: '#6ee7b7' }} /><span className="truncate">{[p.village, p.district, p.state].filter(Boolean).join(', ') || '—'}</span></p>
                     {(() => {
                       const gp = gpOf(p.siteGroup);
                       if (!gp) return null;
                       return (
-                        <div className="mt-2 rounded-lg px-2 py-1.5" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(252,211,77,0.45)' }} data-testid="group-total">
+                        <div className="mt-1.5 rounded-lg px-2 py-1" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(252,211,77,0.45)' }} data-testid="group-total">
                           <div className="truncate text-[12px] font-bold" style={{ color: '#fde68a' }}>{gp.name} · {gp.totalMw} MW</div>
                           <div className="mt-1 flex flex-nowrap gap-1 overflow-hidden">
                             {gp.stations.map((st) => (
@@ -133,38 +132,32 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                 </div>
               </div>
             </div>
-            <div className="flex flex-1 flex-col p-4">
+            <div className="flex flex-1 flex-col px-3.5 pb-3 pt-3">
               {hidden ? (
-                <div className="mb-3 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-dark-600 bg-dark-950/50 p-6 text-center">
+                <div className="mb-2 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-dark-600 bg-dark-950/50 p-3 text-center">
                   <Lock className="h-7 w-7 text-solar-gold" />
                   <div className="mt-2 text-sm font-semibold text-white">Password protected</div>
                   <div className="mt-1 text-xs text-slate-400">Unlock the project with its password to see the schedule and progress.</div>
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {[
-                      { l: 'Capacity', v: `${p.capacityMw} MWp`, icon: <Zap className="h-3.5 w-3.5 text-solar-amber" />, c: 'text-solar-gold' },
-                      { l: 'Duration', v: `${cal.countWorking(p.plannedStartDate, p.plannedEndDate)} Days`, icon: <Clock className="h-3.5 w-3.5 text-brand-emerald" />, c: 'text-slate-100' },
-                    ].map((t) => (
-                      <div key={t.l} className="rounded-xl border border-dark-700 bg-dark-950/60 px-3 py-2.5">
-                        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t.icon}{t.l}</div>
-                        <div className={clsx('mt-1 font-mono text-sm font-bold', t.c)}>{t.v}</div>
-                      </div>
-                    ))}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-dark-700 bg-dark-950/60 px-3 py-1.5 text-xs">
+                    <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-400"><Zap className="h-3.5 w-3.5 text-solar-amber" /><b className="font-mono text-solar-gold">{p.capacityMw} MWp</b></span>
+                    <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-400"><Clock className="h-3.5 w-3.5 text-brand-emerald" /><b className="font-mono text-slate-100">{cal.countWorking(p.plannedStartDate, p.plannedEndDate)} days</b></span>
                   </div>
-                  <div className={clsx('mt-3 flex flex-nowrap items-center gap-1 overflow-hidden whitespace-nowrap', narrow ? 'text-[11px]' : 'text-xs')}>
+                  <div className={clsx('mt-2 flex flex-nowrap items-center gap-1 overflow-hidden whitespace-nowrap', narrow ? 'text-[11px]' : 'text-xs')}>
                     <span className="flex shrink-0 items-center gap-1 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-1 font-semibold text-violet-300"><Layers className="h-3.5 w-3.5" />{s?.activities ?? 0} {narrow ? 'Act.' : 'Activities'}</span>
                     <span className="shrink-0 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-1 font-semibold text-emerald-300">{s?.completed ?? 0} Done</span>
                     <span className="shrink-0 rounded-md border border-rose-400/30 bg-rose-500/10 px-1.5 py-1 font-semibold text-rose-300">{s?.delayed ?? 0} Delayed</span>
                   </div>
-                  <div className="mb-3 mt-3">
+                  <div className="mb-2 mt-2">
                     <div className="flex items-center justify-between text-xs"><span className="flex items-center gap-1.5 font-semibold text-slate-300"><TrendingUp className="h-3.5 w-3.5 text-brand-emerald" />Physical Progress</span><span className="font-mono font-bold text-emerald-300">{prog}%</span></div>
-                    <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400" style={{ width: `${Math.min(100, prog)}%` }} /></div>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400" style={{ width: `${Math.min(100, prog)}%` }} /></div>
+                    <div className="mt-1 text-right font-mono text-[10px] text-slate-500">Modified {fmt((p.updatedAt ?? p.createdAt ?? todayIso()).slice(0, 10))}</div>
                   </div>
                 </>
               )}
-              <div className={clsx('mt-auto flex items-center gap-1 border-t border-dark-700 pt-3', narrow && 'flex-wrap')}>
+              <div className="mt-auto flex items-center gap-1 border-t border-dark-700 pt-2">
                 {viewOnly ? (
                   <div className="grid w-full grid-cols-2 gap-2">
                     <button onClick={() => openProject(p.id, 'dashboard')} className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 hover:brightness-110"><LayoutGrid className="h-4 w-4" />Dashboard</button>
@@ -172,12 +165,12 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                   </div>
                 ) : (
                   <>
-                    <span className={clsx('font-mono text-[11px] text-slate-500', narrow ? 'w-full pb-1' : 'flex-1')}>Modified {fmt((p.updatedAt ?? p.createdAt ?? todayIso()).slice(0, 10))}</span>
+                    <span className="flex-1" />
                     {canSetup && <button title="Edit project setup" onClick={() => setEditing(p)} className={clsx('rounded-lg text-slate-400 hover:bg-dark-800 hover:text-white', narrow ? 'p-1.5' : 'p-2')}><Pencil className="h-4 w-4" /></button>}
                     {canSetup && <button title={p.locked ? 'Change project password' : 'Set a project password'} aria-label="Project password" onClick={() => setPwFor(p)} className={clsx('rounded-lg text-slate-400 hover:bg-dark-800 hover:text-white', narrow ? 'p-1.5' : 'p-2')}><KeyRound className="h-4 w-4" /></button>}
                     {canSetup && <button title="Duplicate project" disabled={busyId === p.id} onClick={() => (hidden ? toast('Open this project with its password before copying it', 'err') : setDupFor(p))} className={clsx('rounded-lg text-slate-400 hover:bg-dark-800 hover:text-white', narrow ? 'p-1.5' : 'p-2')}><Copy className="h-4 w-4" /></button>}
                     {user.role === 'Admin' && <button title="Delete project" onClick={() => setDelFor(p)} className={clsx('rounded-lg text-slate-400 hover:bg-dark-800 hover:text-brand-rose', narrow ? 'p-1.5' : 'p-2')}><Trash2 className="h-4 w-4" /></button>}
-                    <button onClick={() => open(p)} className={clsx('ml-auto flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2 text-sm font-bold', narrow ? 'px-3' : 'px-4', 'text-white shadow-lg shadow-emerald-500/25 hover:brightness-110')}>{needsPw(p) ? 'Unlock' : 'Open'}{needsPw(p) ? <Lock className="h-4 w-4" /> : <ExternalLink className="h-4 w-4" />}</button>
+                    <button onClick={() => open(p)} className={clsx('ml-auto flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-1.5 text-sm font-bold', narrow ? 'px-3' : 'px-4', 'text-white shadow-lg shadow-emerald-500/25 hover:brightness-110')}>{needsPw(p) ? 'Unlock' : 'Open'}{needsPw(p) ? <Lock className="h-4 w-4" /> : <ExternalLink className="h-4 w-4" />}</button>
                   </>
                 )}
               </div>
@@ -742,8 +735,8 @@ function SetupForm({ project, onDone }: { project: Project | null; onDone: () =>
 function ProgressRing({ value, color }: { value: number | null; color: string }) {
   const r = 26, c = 2 * Math.PI * r, v = value == null ? 0 : Math.max(0, Math.min(100, value));
   return (
-    <div className="relative h-16 w-16 shrink-0 rounded-full" style={{ background: '#050b14', boxShadow: `0 0 14px ${color}77` }}>
-      <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
+    <div className="relative h-14 w-14 shrink-0 rounded-full" style={{ background: '#050b14', boxShadow: `0 0 14px ${color}77` }}>
+      <svg viewBox="0 0 64 64" className="h-14 w-14 -rotate-90">
         <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="6" />
         <circle cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} />
       </svg>
