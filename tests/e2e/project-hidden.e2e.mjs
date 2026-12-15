@@ -47,7 +47,9 @@ check('unlock with the right password -> 404', (await vo.call('POST', `/api/proj
 check('still 404 after trying the password', (await vo.call('GET', `/api/projects/${H}`)).status === 404);
 check('project history -> 404', (await vo.call('GET', `/api/audit?projectId=${H}`)).status === 404);
 const g = await vo.call('GET', '/api/audit?limit=5000');
-check('all-projects history: not open to this account at all (only plan@swelectes.com)', g.status === 403);
+check('all-projects history: readable, but the hidden project is left out', g.status === 200 && !g.data.logs.some((l) => l.projectId === H) && !g.data.logs.some((l) => /Hidden work/.test(JSON.stringify(l))), String(g.status));
+const gh = await vo.call('GET', '/api/audit?view=history&limit=5000');
+check('Activity History page data: hidden project left out too', gh.status === 200 && !gh.data.logs.some((l) => l.projectId === H));
 const live = await vo.call('GET', `/api/live?since=${new Date(Date.now() - 3600_000).toISOString()}`);
 check('live feed leaves it out', live.status === 200 && !live.data.changes.some((c) => c.projectId === H));
 check('manpower -> 404', (await vo.call('GET', `/api/projects/${H}/manpower`)).status === 404);
