@@ -61,7 +61,7 @@ const live = (await admin.call('GET', `/api/live?since=${since}`)).data.changes 
 check('live feed has the activity change', live.some((c) => c.projectId === P.id && c.activityId === act.activityId));
 check('live feed leaves out sign-ins and opens', !live.some((c) => ['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'].includes(c.action)), JSON.stringify(live.map((c) => c.action)));
 
-// Activity History is only for plan@swelectes.com, and leaves out plan@swelectes.com's own actions
+// Activity History: plan@swelectes.com (and admin@swelectes.com, read-only); leaves out plan@swelectes.com's own actions
 const t0 = new Date(Date.now() - 1000).toISOString();
 const usr = new Client(); check('user@swelectes.com signs in', (await usr.login('user@swelectes.com')).status === 200);
 const mgmt = new Client(); await mgmt.login('admin@swelectes.com');
@@ -72,7 +72,9 @@ const oa = (await owner.call('GET', `/api/projects/${OP.id}`)).data.activities[0
 check('plan@swelectes.com changes an activity', (await owner.call('PUT', `/api/projects/${OP.id}/activities`, { action: 'edit', activities: [{ activityId: oa.activityId, remarks: `owner ${RUN}` }] })).status === 200);
 check('plan@swelectes.com opens it', (await owner.call('POST', `/api/projects/${OP.id}/opened`)).status === 200);
 check('user@swelectes.com cannot open Activity History', (await usr.call('GET', '/api/audit?view=history')).status === 403);
-check('admin@swelectes.com cannot open Activity History', (await mgmt.call('GET', '/api/audit?view=history')).status === 403);
+const mh = await mgmt.call('GET', '/api/audit?view=history&limit=3000');
+check('admin@swelectes.com can read Activity History', mh.status === 200 && Array.isArray(mh.data.logs), String(mh.status));
+check('admin@swelectes.com still cannot change anything', (await mgmt.call('PUT', `/api/projects/${OP.id}/activities`, { action: 'edit', activities: [{ activityId: oa.activityId, remarks: 'x' }] })).status === 403);
 check('user@swelectes.com cannot read the all-projects history either', (await usr.call('GET', '/api/audit')).status === 403);
 const h = await owner.call('GET', '/api/audit?view=history&limit=3000');
 const hs = (h.data.logs ?? []).filter((l) => l.timestamp >= t0);

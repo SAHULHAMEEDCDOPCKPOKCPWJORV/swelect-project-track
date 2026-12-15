@@ -59,8 +59,9 @@ export function effectiveAccess(u: U, override?: Partial<Record<string, Level>> 
   for (const m of MODULES) { const v = override?.[m.key]; if (v === 'none' || v === 'view' || v === 'edit') d[m.key] = v; }
   return d;
 }
-// Activity History: among the live accounts only plan@swelectes.com (HISTORY_EMAILS) may open it, whatever else is set.
-const historyLevel = (u: U): Level | null => (u?.email && ALLOWED_EMAILS.includes(u.email.trim().toLowerCase()) ? (isHistoryOwner(u) ? 'edit' : 'none') : null);
+// Activity History: among the live accounts plan@swelectes.com (HISTORY_EMAILS) may use it, admin@swelectes.com (view-only)
+// may read it, user@ never, whatever else is set.
+const historyLevel = (u: U): Level | null => (u?.email && ALLOWED_EMAILS.includes(u.email.trim().toLowerCase()) ? (isHistoryOwner(u) ? 'edit' : isViewOnly(u) ? 'view' : 'none') : null);
 export const levelOf = (u: U, m: ModuleKey): Level => (m === 'audit' && historyLevel(u) ? historyLevel(u)! : isViewOnly(u) ? 'view' : isActualsOnly(u) ? actualsAccess()[m] : u.role === 'Admin' ? 'edit' : ((u.access?.[m] as Level | undefined) ?? defaultAccess(u)[m]));
 export const canView = (u: U, m: ModuleKey) => levelOf(u, m) !== 'none';
 export const canEditModule = (u: U, m: ModuleKey) => !isViewOnly(u) && levelOf(u, m) === 'edit' && u.canEdit !== false;

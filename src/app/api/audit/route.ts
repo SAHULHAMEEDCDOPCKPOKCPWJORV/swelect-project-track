@@ -6,7 +6,7 @@ import { isHistoryOwner } from '@/lib/types';
 export const GET = handler(async (req: Request) => {
   const sp = new URL(req.url).searchParams;
   const projectId = sp.get('projectId');
-  // view=history: the Activity History page (only for HISTORY_EMAILS among the live accounts)
+  // view=history: the Activity History page (plan@ and, read-only, admin@ among the live accounts)
   const history = sp.get('view') === 'history';
   const u = await requireUser({ module: projectId && !history ? 'projects' : 'audit' });
   if (projectId) await assertProjectAccess(u, projectId);

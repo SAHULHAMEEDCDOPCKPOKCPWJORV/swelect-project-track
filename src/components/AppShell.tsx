@@ -10,7 +10,7 @@ import {
 import { api, ApiError, type LiveChange, type ProjectSummary } from '@/lib/api';
 import { useLiveUpdates } from '@/lib/live';
 import type { Activity, Holiday, Project, SessionUser } from '@/lib/types';
-import { DEPARTMENT_NAMES, bypassesProjectLock, isActualsOnly, isCredit, type Department } from '@/lib/types';
+import { DEPARTMENT_NAMES, bypassesProjectLock, isActualsOnly, isCredit, isViewOnly, type Department } from '@/lib/types';
 import { WorkCalendar, todayIso } from '@/lib/calendar';
 import { analyzeProject, buildSCurve, computeKpis, historyFromAudit, summarizeBy, validateModel, type GroupSummary, type Kpis, type ProgressHistory, type ProjectAnalysis, type SPoint, type ValidationReport } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
@@ -171,6 +171,8 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [view, setViewState] = useState<View>(() => {
+    // The view-only admin account (admin@swelectes.com) starts on Activity History every time it opens the app.
+    if (isViewOnly(user) && allowed(user, 'audit')) return 'audit';
     const v = typeof window !== 'undefined' ? (localStorage.getItem('swelect.view') as View | null) : null;
     if (!v || v === 'settings' || !NAV.some((n) => n.view === v)) return 'projects'; // Planning & Scheduling home (also for removed pages)
     // A project is only opened from Project Storage, so a fresh start never lands inside a project page.
