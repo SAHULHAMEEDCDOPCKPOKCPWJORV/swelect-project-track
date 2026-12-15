@@ -8,6 +8,7 @@ import { addDays, fmt } from './calendar';
 import type { ExportCtx } from './exportExcel';
 import { buildTimePhasedSCurve, type SCurveOptions } from './scurve';
 import { weekWork } from './weekWork';
+import { STATUS_HEX, sectionStatusRows, sharePct } from './sectionStatus';
 import { criticalView, SEVERITY_HEX } from './critical';
 import { chartPoints } from './scurveView';
 import { sectionColorMap, trimCurve } from './sectionColors';
@@ -370,43 +371,56 @@ export async function exportPdf(x: ExportCtx) {
     kpi(2, 'On Critical Path', String(cv.totals.onPath), 'Open activities with zero float', '#7c3aed');
     kpi(3, 'Longest Delay', `${cv.totals.maxDelay}d`, `Medium-risk items: ${cv.totals.Medium}`, '#0f172a');
 
-    // by section: stacked bars Critical / High / Medium
+    // by section: completed / ongoing / not started (pie + stacked bar), same numbers as the dashboard panel
     const by = ky + kh + 4, bh = H - 10 - by - 1, bw = 150;
-    card(M, by, bw, bh, SEVERITY_HEX.Critical);
-    text('Critical Activities by Section', M + 5, by + 8, { size: 11, bold: true });
-    const leg: [string, string][] = [['Critical', SEVERITY_HEX.Critical], ['High', SEVERITY_HEX.High], ['Medium', SEVERITY_HEX.Medium]];
-    let lgx = M + bw - 62;
-    for (const [l, c] of leg) { doc.setFillColor(...rgb(c)); doc.roundedRect(lgx, by + 5.3, 4, 3.4, 0.7, 0.7, 'F'); text(l, lgx + 5.5, by + 8.2, { size: 7.5, color: [51, 65, 85] }); lgx += 20; }
-    const rows = cv.bySection;
-    const top = by + 14, bottom = by + bh - 9, rh = (bottom - top) / Math.max(1, rows.length);
-    const labelW = 52, x0 = M + 5 + labelW, x1 = M + bw - 18, sw = x1 - x0;
-    const maxN = Math.max(1, ...rows.map((r) => r.Critical + r.High + r.Medium));
-    const scale = Math.max(5, Math.ceil(maxN / 5) * 5);
-    for (let t = 0; t <= scale; t += scale / 5) {
-      const gx = x0 + (sw * t) / scale;
-      doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.setLineDashPattern([0.8, 0.8], 0); doc.line(gx, top, gx, bottom); doc.setLineDashPattern([], 0);
-      text(String(t), gx, bottom + 4, { size: 7, color: MUTED, align: 'center' });
-    }
-    text('Activities', x0 + sw / 2, bottom + 7.6, { size: 6.5, color: MUTED, align: 'center' });
+    card(M, by, bw, bh, STATUS_HEX.done);
+    text('Section Status', M + 5, by + 8, { size: 11, bold: true });
+    const leg: [string, string][] = [['Completed', STATUS_HEX.done], ['Ongoing', STATUS_HEX.ongoing], ['Not started', STATUS_HEX.notStarted]];
+    let lgx = M + bw - 74;
+    for (const [l, c] of leg) { doc.setFillColor(...rgb(c)); doc.roundedRect(lgx, by + 5.3, 4, 3.4, 0.7, 0.7, 'F'); text(l, lgx + 5.5, by + 8.2, { size: 7.5, color: [51, 65, 85] }); lgx += l === 'Not started' ? 26 : 24; }
+    const rows = sectionStatusRows(x.activities, secKeys);
+    const top = by + 13, bottom = by + bh - 4, rh = (bottom - top) / Math.max(1, rows.length);
+    const labelW = 48, px = M + 5 + labelW + 6, x0 = px + 9, x1 = M + bw - 22, sw = x1 - x0;
+    // a pie as a fan of thin triangles (jsPDF has no arc fill)
+    const pie = (cx: number, cy: number, r: number, parts: { n: number; hex: string }[]) => {
+      const tot = parts.reduce((t, p) => t + p.n, 0) || 1;
+      let a0 = -Math.PI / 2;
+      for (const p of parts) {
+        if (!p.n) continue;
+        const a1 = a0 + (2 * Math.PI * p.n) / tot, steps = Math.max(2, Math.ceil(((a1 - a0) / (2 * Math.PI)) * 72));
+        doc.setFillColor(...rgb(p.hex));
+        for (let k = 0; k < steps; k++) {
+          const t0 = a0 + ((a1 - a0) * k) / steps, t1 = a0 + ((a1 - a0) * (k + 1)) / steps + 0.002;
+          doc.triangle(cx, cy, cx + r * Math.cos(t0), cy + r * Math.sin(t0), cx + r * Math.cos(t1), cy + r * Math.sin(t1), 'F');
+        }
+        a0 = a1;
+      }
+      doc.setFillColor(255, 255, 255); doc.circle(cx, cy, r * 0.5, 'F');
+    };
     rows.forEach((r, i) => {
       const cy = top + i * rh + rh / 2, color = colors.get(r.key) ?? GREEN;
       doc.setFillColor(...mix(color, 0.88)); doc.roundedRect(M + 3, top + i * rh + 0.6, bw - 6, rh - 1.2, 1.5, 1.5, 'F');
       doc.setFillColor(...rgb(color)); doc.rect(M + 4, cy - rh * 0.3, 1.1, rh * 0.6, 'F');
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.2);
-      const lines = (doc.splitTextToSize(clean(r.key), labelW - 6) as string[]).slice(0, 2);
-      lines.forEach((ln, j) => text(ln, M + 7, cy + 1 + (j - (lines.length - 1) / 2) * 3, { size: 7.2, bold: true }));
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7);
+      let lines = doc.splitTextToSize(clean(r.key), labelW - 4) as string[];
+      if (lines.length > 2) { lines = lines.slice(0, 2); while (doc.getTextWidth(`${lines[1]}…`) > labelW - 4 && lines[1].length > 3) lines[1] = lines[1].slice(0, -1); lines[1] = `${lines[1]}…`; }
+      lines.forEach((ln, j) => text(ln, M + 7, cy + 1 + (j - (lines.length - 1) / 2) * 3, { size: 7, bold: true }));
+      const parts = [{ n: r.done.length, hex: STATUS_HEX.done }, { n: r.ongoing.length, hex: STATUS_HEX.ongoing }, { n: r.notStarted.length, hex: STATUS_HEX.notStarted }];
+      pie(px, cy, Math.min(4.8, rh * 0.42), parts);
+      const h = Math.min(6.5, rh * 0.5);
       let bx = x0;
-      const h = Math.min(6, rh * 0.5);
-      for (const sev of ['Critical', 'High', 'Medium'] as const) {
-        const n = r[sev]; if (!n) continue;
-        const w = (sw * n) / scale;
-        doc.setFillColor(...rgb(SEVERITY_HEX[sev])); doc.rect(bx, cy - h / 2, w, h, 'F');
-        if (w > 4) text(String(n), bx + w / 2, cy + 1.1, { size: 7, bold: true, color: sev === 'Medium' ? INK : [255, 255, 255], align: 'center' });
+      for (const p of parts) {
+        if (!p.n) continue;
+        const w = (sw * p.n) / Math.max(1, r.total);
+        doc.setFillColor(...rgb(p.hex)); doc.rect(bx, cy - h / 2, w, h, 'F');
+        const lab = `${p.n} (${sharePct(p.n, r.total)}%)`;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(6.3);
+        if (doc.getTextWidth(lab) + 1.5 < w) text(lab, bx + w / 2, cy + 1, { size: 6.3, bold: true, color: [255, 255, 255], align: 'center' });
+        else if (doc.getTextWidth(String(p.n)) + 1 < w) text(String(p.n), bx + w / 2, cy + 1, { size: 6.3, bold: true, color: [255, 255, 255], align: 'center' });
         bx += w;
       }
-      const tot = r.Critical + r.High + r.Medium;
-      text(tot ? `${tot}` : '0', bx + 2, cy + 1.1, { size: 8, bold: true, color: tot ? INK : MUTED });
-      if (r.maxDelay > 0) text(`max +${r.maxDelay}d`, M + bw - 5, cy + 1.1, { size: 6.5, color: rgb('#be123c'), align: 'right' });
+      text(`${r.progress.toFixed(1)}%`, M + bw - 5, cy - 0.2, { size: 8, bold: true, align: 'right' });
+      text(`${r.done.length}/${r.ongoing.length}/${r.notStarted.length}`, M + bw - 5, cy + 3, { size: 5.8, color: MUTED, align: 'right' });
     });
 
     // top critical activities with delay bars

@@ -5,25 +5,13 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Card, C } from './ui';
 import { Donut } from './charts';
-import { weightsFor } from '@/lib/schedule';
+import { STATUS_HEX, sectionStatusRows, sharePct, type SectionStatusRow } from '@/lib/sectionStatus';
 import type { Activity } from '@/lib/types';
 
-const DONE = '#10b981', ON = '#f59e0b', NOT = '#64748b';
-const pct = (n: number, t: number) => (t ? Math.round((n / t) * 1000) / 10 : 0);
+const DONE = STATUS_HEX.done, ON = STATUS_HEX.ongoing, NOT = STATUS_HEX.notStarted;
+const pct = sharePct;
 const fmtP = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}%`;
-
-interface Row { key: string; total: number; done: Activity[]; ongoing: Activity[]; notStarted: Activity[]; progress: number }
-
-function summarise(key: string, list: Activity[]): Row {
-  const w = weightsFor(list);
-  const progress = list.length ? list.reduce((x, a, i) => x + (w[i] * Math.min(100, Math.max(0, Number(a.progressPercent) || 0))) / 100, 0) : 0;
-  return {
-    key, total: list.length, progress: Math.round(progress * 100) / 100,
-    done: list.filter((a) => Number(a.progressPercent) >= 100),
-    ongoing: list.filter((a) => Number(a.progressPercent) > 0 && Number(a.progressPercent) < 100).sort((a, b) => Number(b.progressPercent) - Number(a.progressPercent)),
-    notStarted: list.filter((a) => !(Number(a.progressPercent) > 0)),
-  };
-}
+type Row = SectionStatusRow;
 
 function Counts({ r }: { r: Row }) {
   const items = [
@@ -47,7 +35,7 @@ function Counts({ r }: { r: Row }) {
 }
 
 export default function SectionStatus({ activities, sections, colors }: { activities: Activity[]; sections: string[]; colors: Map<string, string> }) {
-  const rows = useMemo(() => sections.map((s) => summarise(s, activities.filter((a) => a.section === s))).filter((r) => r.total > 0), [activities, sections]);
+  const rows = useMemo(() => sectionStatusRows(activities, sections), [activities, sections]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const pie = (r: Row) => [
