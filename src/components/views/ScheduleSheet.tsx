@@ -204,7 +204,7 @@ export default function ScheduleSheet() {
       ? ['sno', 'name', 'qty', 'uom', 'done', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
       : ['sno', 'name', 'qty', 'uom', 'done', 'pct', 'status', 'adur', 'astart', 'aend', 'pstart', 'pend', 'pdur', 'incharge', 'reason']
     : actualsOnly
-      ? ['sno', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
+      ? ['sno', 'name', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
       : ['sno', 'name', 'pct', 'status', 'adur', 'astart', 'aend', 'pdur', 'pstart', 'pend', 'incharge', 'reason']) as ColKey[], 'actions'];
   const headOf: Record<ColKey, React.ReactNode> = {
     sno: <th key="sno" className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>,
@@ -226,7 +226,7 @@ export default function ScheduleSheet() {
   };
   const cellOf = (k: ColKey, a: Activity, r: Activity, mm: ActivityMetrics, ad: number | null): React.ReactNode => {
     switch (k) {
-      case 'sno': return <td title={actualsOnly && !cols.includes('name') ? r.activityName : undefined} className="border-b border-dark-800 px-3 py-2.5 text-center font-mono text-xs text-slate-500">{a.sNo}</td>;
+      case 'sno': return <td className="border-b border-dark-800 px-3 py-2.5 text-center font-mono text-xs text-slate-500">{a.sNo}</td>;
       case 'name': return (cell && cell.id === a.activityId && cell.k === 'activityName' ? vc(a, 'activityName', 'text', null, '') : <td className={clsx('max-w-[420px] border-b border-dark-800 px-3', canEdit && 'cursor-cell hover:bg-solar-amber/10')} title={canEdit ? 'Double-click to edit name' : undefined} onDoubleClick={() => canPlan && setCell({ id: a.activityId, k: 'activityName' })}>
                             <div className="flex items-center gap-2">
                               <span className={clsx('truncate font-medium', mm.critical ? 'text-rose-200' : 'text-slate-100')} title={`${a.activityId} · ${r.activityName}`}>{r.activityName}</span>
