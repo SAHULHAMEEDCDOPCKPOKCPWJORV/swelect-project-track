@@ -2,12 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw, Search, History } from 'lucide-react';
 import { useApp } from '../AppShell';
-import { Card, Button, C, DEPT_COLORS, Select, Input, Badge, Spinner, Segmented, SERIES } from '../ui';
-import { VBars, Donut, Legendish, HBars } from '../charts';
+import { Card, Button, C, DEPT_COLORS, Select, Input, Badge, Spinner, Segmented } from '../ui';
 import { api } from '@/lib/api';
 import type { AuditLog } from '@/lib/types';
 import { isHistoryOwner } from '@/lib/types';
-import { addDays, todayIso, fmt } from '@/lib/calendar';
+import { todayIso } from '@/lib/calendar';
 import { downloadBlob } from '@/lib/excelImport';
 
 const ACTION_COLORS: Record<string, string> = {
@@ -80,33 +79,14 @@ export default function AuditView() {
     return { projects: uniq((l) => l.projectName), users: uniq((l) => l.userEmail), sections: uniq((l) => l.section) };
   }, [logs]);
 
-  const charts = useMemo(() => {
-    const L = logs ?? [];
-    const today = todayIso();
-    const days: { day: string; date: string; [k: string]: string | number }[] = [];
-    for (let i = 29; i >= 0; i--) { const d = addDays(today, -i); days.push({ day: fmt(d).slice(0, 5), date: d, Edits: 0, Imports: 0, Other: 0 }); }
-    const idx = new Map(days.map((d, i) => [d.date, i]));
-    const byDept: Record<string, number> = {};
-    const byAction: Record<string, number> = {};
-    const byField: Record<string, number> = {};
-    for (const l of L) {
-      const d = l.timestamp.slice(0, 10);
-      const i = idx.get(d);
-      if (i != null) {
-        const key = l.action === 'ACTIVITY_UPDATED' ? 'Edits' : l.action === 'SCHEDULE_IMPORTED' ? 'Imports' : 'Other';
-        (days[i][key] as number)++;
-      }
-      const dl = deptOf(l);
-      byDept[dl] = (byDept[dl] ?? 0) + 1;
-      byAction[l.action] = (byAction[l.action] ?? 0) + 1;
-      if (l.fieldName) byField[l.fieldName] = (byField[l.fieldName] ?? 0) + 1;
-    }
-    return {
-      days,
-      dept: Object.entries(byDept).map(([name, value]) => ({ name, value, color: deptColor(name) })),
-      actions: Object.entries(byAction).sort((a, b) => b[1] - a[1]).map(([name, value], i) => ({ name, value, color: ACTION_COLORS[name] ?? SERIES[i % SERIES.length] })),
-      fields: Object.entries(byField).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => ({ name, Changes: n })),
+  // choices for the Action and Department filters (most frequent first)
+  const filterLists = useMemo(() => {
+    const count = (key: (l: AuditLog) => string) => {
+      const m: Record<string, number> = {};
+      for (const l of logs ?? []) { const k = key(l); m[k] = (m[k] ?? 0) + 1; }
+      return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([name]) => ({ name }));
     };
+    return { actions: count((l) => l.action), dept: count(deptOf) };
   }, [logs]);
 
   const exportCsv = () => {
@@ -128,28 +108,14 @@ export default function AuditView() {
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card title="Change Activity – last 30 days" className="xl:col-span-2">
-          <VBars data={charts.days} xKey="day" stacked height={220} bars={[{ key: 'Edits', name: 'Field edits', color: C.cyan }, { key: 'Imports', name: 'Imports', color: C.violet }, { key: 'Other', name: 'Other', color: C.slate }]} />
-        </Card>
-        <Card title="Entries by Department">
-          <Donut data={charts.dept} height={160} center={String(charts.dept.reduce((s, d) => s + d.value, 0))} sub="entries" />
-          <div className="mt-3"><Legendish items={charts.dept} /></div>
-        </Card>
-      </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Actions"><HBars data={charts.actions.map((a) => ({ name: actionLabel(a.name), Count: a.value }))} keys={[{ key: 'Count', name: 'Count', color: C.amber }]} unit="" /></Card>
-        <Card title="Most-changed Fields"><HBars data={charts.fields} keys={[{ key: 'Changes', name: 'Changes', color: C.cyan }]} unit="" /></Card>
-      </div>
-
       <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle={`Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value${isHistoryOwner(user) ? ` – your own (${user.email}) sign-ins and project opens are not listed; every change you make is` : ''}`}>
         <div className="flex flex-wrap gap-2 border-b border-dark-700 px-4 py-3">
           <div className="relative w-56"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="py-1.5 pl-8 text-xs" /></div>
           <Select value={who} onChange={(e) => setWho(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All emails</option>{opts.users.map((x) => <option key={x}>{x}</option>)}</Select>
           <Select value={proj} onChange={(e) => setProj(e.target.value)} className="w-auto max-w-[220px] py-1.5 text-xs"><option value="">All projects</option>{opts.projects.map((x) => <option key={x}>{x}</option>)}</Select>
           <Select value={sec} onChange={(e) => setSec(e.target.value)} className="w-auto max-w-[220px] py-1.5 text-xs"><option value="">All sections</option>{opts.sections.map((x) => <option key={x}>{x}</option>)}</Select>
-          <Select value={action} onChange={(e) => setAction(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All actions</option>{charts.actions.map((a) => <option key={a.name} value={a.name}>{actionLabel(a.name)}</option>)}</Select>
-          <Select value={dept} onChange={(e) => setDept(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All departments</option>{charts.dept.map((d) => <option key={d.name}>{d.name}</option>)}</Select>
+          <Select value={action} onChange={(e) => setAction(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All actions</option>{filterLists.actions.map((a) => <option key={a.name} value={a.name}>{actionLabel(a.name)}</option>)}</Select>
+          <Select value={dept} onChange={(e) => setDept(e.target.value)} className="w-auto py-1.5 text-xs"><option value="">All departments</option>{filterLists.dept.map((d) => <option key={d.name}>{d.name}</option>)}</Select>
           <span className="self-center text-xs text-slate-500">{view.length} shown</span>
         </div>
         <div className="max-h-[60vh] overflow-auto">
