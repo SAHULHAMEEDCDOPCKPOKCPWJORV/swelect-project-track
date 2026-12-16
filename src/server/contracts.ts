@@ -15,12 +15,12 @@ const num = (v: unknown): number | null => (v == null || v === '' ? null : Numbe
 
 const toPkg = (r: Row): ContractPackage => ({
   id: String(r.id), projectId: String(r.project_id), sort: Number(r.sort) || 0, name: String(r.name ?? ''), contractor: String(r.contractor ?? ''),
-  activityIds: arr(r.activity_ids), sections: arr(r.sections), contractValue: num(r.contract_value),
+  activityIds: arr(r.activity_ids), sections: arr(r.sections), contractValue: num(r.contract_value), invoiced: num(r.invoiced), paid: num(r.paid),
   values: obj(r.activity_values), note: String(r.note ?? ''), updatedAt: r.updated_at ?? undefined, updatedBy: r.updated_by ?? undefined,
 });
 const fromPkg = (p: ContractPackage, by: string): Row => ({
   id: p.id, project_id: p.projectId, sort: p.sort, name: p.name, contractor: p.contractor, activity_ids: p.activityIds, sections: p.sections,
-  contract_value: p.contractValue, activity_values: p.values ?? {}, note: p.note, updated_at: new Date().toISOString(), updated_by: by,
+  contract_value: p.contractValue, invoiced: p.invoiced ?? null, paid: p.paid ?? null, activity_values: p.values ?? {}, note: p.note, updated_at: new Date().toISOString(), updated_by: by,
 });
 const toPay = (r: Row): ContractPayment => ({
   id: String(r.id), packageId: String(r.package_id), projectId: String(r.project_id), paidOn: String(r.paid_on ?? ''), ref: String(r.ref ?? ''),

@@ -14,6 +14,7 @@ import { todayIso } from '@/lib/calendar';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
 import ContractCurves from './ContractCurves';
 import PoContractors from './PoContractors';
+import ContractBoard from './ContractBoard';
 
 export default function ContractsView() {
   const { project, activities, toast } = useApp();
@@ -83,6 +84,12 @@ export default function ContractsView() {
           </div>
         }
       />
+
+      {rows.length > 0 && (
+        <ContractBoard packages={data.packages} activities={activities} canEdit={canEdit}
+          onAmount={(pkg, field, v) => quick((d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, [field]: v } : x)) }), () => api.setContractAmount(pid!, pkg.id, field, v))}
+          onVendor={async (pkgs, vendor) => { for (const p of pkgs) if (!(await savePkg(p, { contractor: vendor.trim() }))) break; }} />
+      )}
 
       <div role="tablist" aria-label="Contractor & Payments views" className="flex flex-wrap gap-2 border-b border-dark-700">
         {([['po', `Purchase orders by contractor (${poVendors})`], ['scurve', 'S-curves · contractor & heading']] as const).map(([k, label]) => (

@@ -20,7 +20,9 @@ export interface ContractPackage {
   contractor: string; // contractor / agency name ('' = not entered yet)
   activityIds: string[]; // Master Schedule activity IDs in this package
   sections: string[]; // whole sections in this package (new activities in them are included automatically)
-  contractValue: number | null; // ₹, as per work order (null = not entered yet)
+  contractValue: number | null; // ₹, as per work order / PO value (null = not entered yet)
+  invoiced?: number | null; // ₹ invoiced so far (entered on the page)
+  paid?: number | null; // ₹ paid so far (entered on the page); balance = PO value − paid
   values: Record<string, ActivityValue>; // activityId -> amounts entered
   note: string;
   updatedAt?: string;

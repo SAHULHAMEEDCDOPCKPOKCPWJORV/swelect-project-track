@@ -1,6 +1,7 @@
 // Contractor & Payments for one project.
 //   GET  -> { packages, payments, canEdit }
 //   POST { action: 'savePackage', package: {...} }      add or change a contractor package
+//        { action: 'setAmount', packageId, field: 'contractValue'|'invoiced'|'paid', value }   PO value / invoiced / paid of a contract
 //        { action: 'deletePackage', id }                 remove a package and its payments
 //        { action: 'setValue', packageId, activityId, field: 'share' | 'done', value }   value share / work done value of one activity
 //        { action: 'addPayment', packageId, paidOn, ref, amount, note }
@@ -106,12 +107,13 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const sections = Array.isArray(x.sections) ? (x.sections as unknown[]).map(String).map((s) => ownSections.find((o) => norm(o) === norm(s)) ?? s) : [];
     const badSec = sections.filter((s) => !ownSections.includes(s));
     if (badSec.length) throw new HttpError(400, `Not a section of this project: ${badSec.join(', ')}`);
-    if (!activityIds.length && !sections.length) throw new HttpError(400, 'Choose the activities (S.No) or a whole section for this package');
+    // a contract may have no activities yet (e.g. Bay work: N/A); its progress then shows as —
     const cv = x.contractValue == null || x.contractValue === '' ? null : Number(x.contractValue);
     if (cv != null && (!Number.isFinite(cv) || cv < 0 || cv > 1e12)) throw new HttpError(400, 'Contract value must be a positive amount in ₹');
     const pkg: ContractPackage = {
       id: before?.id ?? newPackageId(), projectId: id, sort: Number.isFinite(Number(x.sort)) ? Number(x.sort) : before?.sort ?? 999,
       name, contractor: text(x.contractor, 120, 'Contractor'), activityIds, sections, contractValue: cv,
+      invoiced: before?.invoiced ?? null, paid: before?.paid ?? null, // amounts are changed with 'setAmount'
       values: before?.values ?? {}, // amounts per activity are changed with 'setValue' only
       note: text(x.note, 500, 'Note'),
     };
@@ -125,6 +127,24 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const desc = (q: ContractPackage | null) =>
       q ? `${q.name} | ${q.contractor || 'contractor not entered'} | S.No ${snoListText(packageActivities(q, acts).map((a) => Number(a.sNo)))} | value ${rupees(q.contractValue)}` : null;
     await log({ action: before ? 'CONTRACT_PACKAGE_CHANGED' : 'CONTRACT_PACKAGE_ADDED', activityName: pkg.name, fieldName: 'package', oldValue: desc(before), newValue: desc(pkg) });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'setAmount') {
+    // PO value / invoiced / paid of one contract (double-click in the vendor-wise table); balance = PO value − paid
+    const pkg = await getPackage(String(b.packageId ?? ''));
+    if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Contract not found');
+    const field = String(b.field ?? '');
+    if (!['contractValue', 'invoiced', 'paid'].includes(field)) throw new HttpError(400, 'Unknown amount');
+    const value = b.value == null || b.value === '' ? null : Number(String(b.value).replace(/[,₹\s]/g, ''));
+    if (value != null && (!Number.isFinite(value) || value < 0 || value > 1e12)) throw new HttpError(400, 'Enter a positive amount in ₹');
+    const v = value == null ? null : Math.round(value * 100) / 100;
+    const key = field as 'contractValue' | 'invoiced' | 'paid';
+    const old = (pkg[key] ?? null) as number | null;
+    if (old === v) return ok(await load(id));
+    await savePackage({ ...pkg, [key]: v }, u.email);
+    const label = { contractValue: 'PO value', invoiced: 'Invoiced', paid: 'Paid' }[key];
+    await log({ action: 'CONTRACT_AMOUNT_SET', activityName: `${pkg.name} – ${pkg.contractor || 'contractor not entered'}`, fieldName: label, oldValue: old == null ? null : rupees(old), newValue: v == null ? null : rupees(v) });
     return ok(await load(id));
   }
 

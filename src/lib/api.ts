@@ -95,6 +95,7 @@ export const api = {
   // ── Manpower Management (Civil, Site Execution & Construction) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
   contracts: (id: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`),
+  setContractAmount: (id: string, packageId: string, field: 'contractValue' | 'invoiced' | 'paid', value: number | null) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'setAmount', packageId, field, value } }),
   saveContractPackage: (id: string, pkg: PackageInput) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'savePackage', package: pkg } }),
   setContractValue: (id: string, packageId: string, activityId: string, field: 'share' | 'done', value: number | null) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'setValue', packageId, activityId, field, value } }),
   deleteContractPackage: (id: string, packageId: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`, { method: 'POST', json: { action: 'deletePackage', id: packageId } }),
