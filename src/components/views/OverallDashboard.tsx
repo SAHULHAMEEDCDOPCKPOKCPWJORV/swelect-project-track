@@ -139,7 +139,7 @@ export default function OverallDashboard() {
       </div>
 
       {/* Overall S-curve */}
-      <SCurvePanel title={`${group} ${info.totalMw} MW — Overall S-Curve (all stations)`} plannedPct={o.plannedToday} curve={o.points} today={data.today} baseline={o.baselineTarget} forecast={o.forecastDate} actualPct={o.actualToday} height={320} />
+      <SCurvePanel title={`${group} ${info.totalMw} MW — Overall S-Curve (all stations)`} plannedPct={o.plannedToday} curve={o.points} today={data.today} baseline={o.baselineTarget} forecast={o.forecastDate} actualCod={o.actualCod} actualPct={o.actualToday} height={320} />
 
       {/* Section-wise S-curves */}
       <div>
@@ -154,7 +154,7 @@ export default function OverallDashboard() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.secCurves.map(({ sec, r, curve, color }, i) => (
             <div key={sec} data-testid="section-curve">
-              <SCurvePanel compact mode={mode} curve={curve} today={data.today} baseline={r.baselineTarget} forecast={r.forecastDate} actualPct={r.actualToday} plannedPct={r.plannedToday} height={210} accent={color}
+              <SCurvePanel compact mode={mode} curve={curve} today={data.today} baseline={r.baselineTarget} forecast={r.forecastDate} actualCod={r.actualCod} actualPct={r.actualToday} plannedPct={r.plannedToday} height={210} accent={color}
                 title={<><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold !text-slate-950" style={{ background: color }}>{i + 1}</span><span className="truncate" style={{ color }} title={sec}>{sec}</span></>}
                 badge={<span className="ml-1 shrink-0"><Badge color={r.spi == null ? C.slate : r.spi >= 0.95 ? C.emerald : r.spi >= 0.85 ? C.amber : C.rose}>SPI {r.spi == null ? '—' : r.spi.toFixed(2)}</Badge></span>} />
             </div>

@@ -31,6 +31,8 @@ export interface SCurveResult {
   baselineTarget: string;
   /** Latest forecast / actual finish of the work. */
   forecastDate: string;
+  /** Actual COD: the latest actual end date entered among these activities (null while none has one). */
+  actualCod: string | null;
   plannedToday: number;
   actualToday: number;
   /** actual - planned at today, percentage points. */
@@ -96,7 +98,7 @@ export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): 
   const acts = allActs.filter(isPlanned);
   const { cal, today } = opt;
   const empty: SCurveResult = {
-    points: [], weights: [], totalPlanDays: 0, activityCount: 0, baselineTarget: today, forecastDate: today,
+    points: [], weights: [], totalPlanDays: 0, activityCount: 0, baselineTarget: today, forecastDate: today, actualCod: null,
     plannedToday: 0, actualToday: 0, variance: 0, spi: null, anomalies: [],
   };
   if (!acts.length) return empty;
@@ -215,6 +217,7 @@ export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): 
   if (today < start) actualToday = 0;
   return {
     points, weights: w, totalPlanDays, activityCount: acts.length, baselineTarget, forecastDate,
+    actualCod: acts.map((a) => a.actualEndDate).filter((d): d is string => !!d).reduce<string | null>((m, d) => (m == null || d > m ? d : m), null),
     plannedToday, actualToday, variance: tidy(actualToday - plannedToday),
     spi: plannedToday > 0 ? actualToday / plannedToday : null,
     anomalies,

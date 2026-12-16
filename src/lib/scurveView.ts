@@ -10,20 +10,21 @@ const monthLabel = (d: string) => toDate(d).toLocaleDateString('en-GB', { month:
 const isMonthEnd = (d: string) => toDate(d).getUTCDate() === new Date(Date.UTC(toDate(d).getUTCFullYear(), toDate(d).getUTCMonth() + 1, 0)).getUTCDate();
 
 /**
- * Weekly: Sundays, the reporting date and the exact dates where a line finishes.
+ * Weekly: Sundays, the reporting date, the Planned / Actual COD dates and the exact dates where a line finishes.
  * Monthly: month ends, the reporting date and the finish dates.
  * Each line stops on its own finish; the planned line never runs past the planned end (COD) date.
  * Every curve starts from 0% at "Start".
  */
-export function chartPoints(curve: SPoint[], o: { mode: 'week' | 'month'; today: string; baseline: string }): ChartPoint[] {
+export function chartPoints(curve: SPoint[], o: { mode: 'week' | 'month'; today: string; baseline: string; actualCod?: string | null }): ChartPoint[] {
   const { mode, today, baseline } = o;
+  const cod = o.actualCod ?? '';
   const pts = endLinesAtFinish(curve).map((p) => (baseline && p.date > baseline ? { ...p, planned: null } : p)) as ChartPoint[];
   const kept =
     mode === 'week'
-      ? pts.filter((p) => toDate(p.date).getUTCDay() === 0 || p.date === today || p.date === baseline || p.end).map((p) => ({ ...p, label: dayLabel(p.date) }))
+      ? pts.filter((p) => toDate(p.date).getUTCDay() === 0 || p.date === today || p.date === baseline || p.date === cod || p.end).map((p) => ({ ...p, label: dayLabel(p.date) }))
       : pts
-          .filter((p) => isMonthEnd(p.date) || p.date === today || p.date === baseline || p.end)
-          .map((p) => ({ ...p, label: isMonthEnd(p.date) && !p.end && p.date !== today && p.date !== baseline ? monthLabel(p.date) : dayLabel(p.date) }));
+          .filter((p) => isMonthEnd(p.date) || p.date === today || p.date === baseline || p.date === cod || p.end)
+          .map((p) => ({ ...p, label: isMonthEnd(p.date) && !p.end && p.date !== today && p.date !== baseline && p.date !== cod ? monthLabel(p.date) : dayLabel(p.date) }));
   if (!kept.length || (kept[0].planned ?? 0) <= 0) return kept;
   return [{ ...kept[0], date: '', label: 'Start', planned: 0, actual: kept[0].actual != null ? 0 : null, forecast: null }, ...kept];
 }
