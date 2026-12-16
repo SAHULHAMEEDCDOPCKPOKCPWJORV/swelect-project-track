@@ -19,6 +19,8 @@ test('no amounts are made up: empty stays empty, balance = PO − paid', () => {
   assert.equal(empty.progressPct, 75);
   const r = boardRow(pkg('AC', 'Explex', ['D'], { contractValue: 1000000, invoiced: 400000, paid: 250000 }), acts);
   assert.equal(r.balance, 750000);
+  assert.equal(r.workDone, 200000); // PO 10 L × 20 % progress
+  assert.equal(empty.workDone, null); // no PO value → no work done value
   const noPaid = boardRow(pkg('X', 'Y', [], { contractValue: 500 }), acts);
   assert.equal(noPaid.balance, 500);
   assert.equal(noPaid.progressPct, null); // no activities (e.g. Bay work N/A)
@@ -38,6 +40,7 @@ test('vendor groups add up the entered amounts and weigh all their activities', 
   assert.deepEqual([v[1].po, v[1].balance, v[1].invoiced], [null, null, 10]);
   const t = boardTotals(rows, acts);
   assert.deepEqual([t.po, t.paid, t.balance, t.invoiced, t.withPo], [100, 40, 60, 10, 1]);
+  assert.equal(t.workDone, 100); // Civil: PO 100 × 100 %
 });
 
 test('short amounts: thousands below 1 lakh, lakhs from 1 lakh', () => {

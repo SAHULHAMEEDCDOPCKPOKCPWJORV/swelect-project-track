@@ -1,6 +1,7 @@
 // Contract & vendor board (top of Contractor & Payments).
 //   PO value, Invoiced, Paid — entered per contract on the page (double-click); nothing is filled in automatically.
 //   Balance = PO value − Paid (shown only when the PO value is entered).
+//   Work done value = PO value × progress % (graph only): what the work actually done is worth.
 //   Progress % — from the Master Schedule: the contract's activities, weighted by their weightage
 //   (the same weights as the project progress); a plain average if the activities carry no weightage.
 import type { Activity } from './types';
@@ -12,6 +13,8 @@ export interface BoardRow {
   sNos: number[];
   progressPct: number | null;
   po: number | null;
+  /** value of the work actually done = PO value × progress % (null until the PO value is entered) */
+  workDone: number | null;
   invoiced: number | null;
   paid: number | null;
   balance: number | null;
@@ -21,6 +24,7 @@ export interface VendorRow {
   rows: BoardRow[];
   progressPct: number | null;
   po: number | null;
+  workDone: number | null;
   invoiced: number | null;
   paid: number | null;
   balance: number | null;
@@ -42,6 +46,7 @@ const sumOrNull = (xs: (number | null | undefined)[]) => {
   const got = xs.filter((x): x is number => x != null && Number.isFinite(x));
   return got.length ? round2(got.reduce((s, x) => s + x, 0)) : null;
 };
+const workDoneOf = (po: number | null, progress: number | null) => (po == null ? null : round2((po * (progress ?? 0)) / 100));
 const balanceOf = (po: number | null, paid: number | null) => (po == null ? null : round2(po - (paid ?? 0)));
 
 export function boardRow(pkg: ContractPackage, acts: Activity[]): BoardRow {
@@ -49,7 +54,7 @@ export function boardRow(pkg: ContractPackage, acts: Activity[]): BoardRow {
   const po = pkg.contractValue ?? null, paid = pkg.paid ?? null;
   return {
     pkg, vendor: pkg.contractor.trim() || 'Not entered', sNos: list.map((a) => Number(a.sNo)),
-    progressPct: weightedProgress(list), po, invoiced: pkg.invoiced ?? null, paid, balance: balanceOf(po, paid),
+    progressPct: weightedProgress(list), po, workDone: workDoneOf(po, weightedProgress(list)), invoiced: pkg.invoiced ?? null, paid, balance: balanceOf(po, paid),
   };
 }
 
@@ -67,7 +72,7 @@ export function byVendor(rows: BoardRow[], acts: Activity[]): VendorRow[] {
     const po = sumOrNull(rs.map((r) => r.po)), paid = sumOrNull(rs.map((r) => r.paid));
     return {
       vendor: rs[0].vendor, rows: rs, progressPct: weightedProgress(acts.filter((a) => ids.has(a.activityId))),
-      po, invoiced: sumOrNull(rs.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
+      po, workDone: sumOrNull(rs.map((r) => r.workDone)), invoiced: sumOrNull(rs.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
     };
   });
 }
@@ -77,7 +82,7 @@ export function boardTotals(rows: BoardRow[], acts: Activity[]) {
   const po = sumOrNull(rows.map((r) => r.po)), paid = sumOrNull(rows.map((r) => r.paid));
   return {
     progressPct: weightedProgress(acts.filter((a) => ids.has(a.activityId))),
-    po, invoiced: sumOrNull(rows.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
+    po, workDone: sumOrNull(rows.map((r) => r.workDone)), invoiced: sumOrNull(rows.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
     withPo: rows.filter((r) => r.po != null).length,
   };
 }

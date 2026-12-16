@@ -16,7 +16,7 @@ import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
 type Field = 'contractValue' | 'invoiced' | 'paid';
 /** progress has its own colour (violet), different from all the money bars */
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
-const LEGEND_ORDER = ['PO value', 'Invoiced', 'Paid', 'Balance', 'Progress %'];
+const LEGEND_ORDER = ['PO value', 'Work done value', 'Invoiced', 'Paid', 'Balance', 'Progress %'];
 /** amount above a bar, written upwards so labels of bars side by side never overlap */
 function AmountLabel(p: { x?: number | string; y?: number | string; width?: number | string; value?: unknown }) {
   const v = p.value;
@@ -24,7 +24,7 @@ function AmountLabel(p: { x?: number | string; y?: number | string; width?: numb
   const x = Number(p.x ?? 0) + Number(p.width ?? 0) / 2, y = Number(p.y ?? 0) - 6;
   return <text x={x} y={y} transform={`rotate(-90 ${x} ${y})`} textAnchor="start" dominantBaseline="central" fill="rgb(var(--sl-100))" fontSize={12} fontWeight={700}>{shortRupees(Number(v))}</text>;
 }
-const COL = { po: '#94a3b8', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b', progress: '#e879f9' };
+const COL = { po: '#94a3b8', workDone: '#06b6d4', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b', progress: '#e879f9' };
 /** split text into lines of about n characters (at most max lines, the last one shortened with …) */
 const wrap = (t: string, n: number, max: number) => {
   const out: string[] = [];
@@ -49,10 +49,10 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
 
   const chart = (view === 'contract'
-    ? rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }))
-    : vendors.map((v) => ({ label: v.vendor, sub: v.rows.map((r) => r.pkg.name).join(', '), po: L(v.po), invoiced: L(v.invoiced), paid: L(v.paid), balance: L(v.balance), progress: v.progressPct })));
+    ? rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), workDone: L(r.workDone), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }))
+    : vendors.map((v) => ({ label: v.vendor, sub: v.rows.map((r) => r.pkg.name).join(', '), po: L(v.po), workDone: L(v.workDone), invoiced: L(v.invoiced), paid: L(v.paid), balance: L(v.balance), progress: v.progressPct })));
   // round ₹ steps for the left scale, a little head-room above the tallest bar for its amount
-  const ticks = moneyTicks(Math.max(0, ...chart.flatMap((d) => [d.po, d.invoiced, d.paid, d.balance].map((x) => x ?? 0))));
+  const ticks = moneyTicks(Math.max(0, ...chart.flatMap((d) => [d.po, d.workDone, d.invoiced, d.paid, d.balance].map((x) => x ?? 0))));
   const noMoney = t.po == null && t.invoiced == null && t.paid == null;
 
   return (
@@ -67,7 +67,7 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
 
       <Card
         title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />{view === 'contract' ? 'Contract-wise' : 'Vendor-wise'} — PO value, invoiced, paid, balance & progress</span>}
-        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars: PO value, invoiced, paid, balance in ₹ (k = thousand, L = lakh) (left scale) · violet bar: progress % from the Master Schedule (right scale)'}
+        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars in ₹ (k = thousand, L = lakh), left scale: PO value, work done value (PO value × progress %), invoiced, paid, balance · violet bar: progress % from the Master Schedule (right scale)'}
         right={<Segmented value={view} onChange={setView} options={[{ value: 'contract', label: 'By contract' }, { value: 'vendor', label: 'By vendor' }]} />}
       >
         <div className="overflow-x-auto">
@@ -99,7 +99,7 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                 labelFormatter={(l, items) => { const sub = (items?.[0]?.payload as { sub?: string } | undefined)?.sub; return sub ? `${l} — ${sub}` : String(l); }}
                 formatter={(v, name) => (name === 'Progress %' ? [v == null ? 'no activities' : `${v}%`, name] : v == null ? ['not entered', name] : [`${rupees(Number(v))} (${shortRupees(Number(v))})`, name])} />
               <Legend verticalAlign="top" height={36} iconSize={14} itemSorter={(it) => LEGEND_ORDER.indexOf(String(it.value))} wrapperStyle={{ fontSize: 14, fontWeight: 700 }} />
-              {([['po', 'PO value'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const).map(([k, name]) => (
+              {([['po', 'PO value'], ['workDone', 'Work done value'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const).map(([k, name]) => (
                 <Bar key={k} yAxisId="amt" dataKey={k} name={name} fill={COL[k]} radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
                   <LabelList dataKey={k} content={AmountLabel} />
                 </Bar>
