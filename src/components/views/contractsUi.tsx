@@ -1,6 +1,6 @@
 'use client';
 // Shared pieces of the Contractor & Payments page: ruled grid-table styles, double-click Editable cell, figure tiles.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 
 export const dmy = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '—');
@@ -27,6 +27,7 @@ export function Editable({ value, kind = 'text', canEdit, onCommit, label, displ
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState('');
   const [bad, setBad] = useState(false);
+  const lastTap = useRef(0); // iPhone / Android: two taps within 350 ms = double-click (Safari may not send dblclick)
   const start = () => {
     if (!canEdit) return;
     window.getSelection()?.removeAllRanges();
@@ -69,7 +70,9 @@ export function Editable({ value, kind = 'text', canEdit, onCommit, label, displ
   const empty = (value == null || value === '') && display === undefined;
   return (
     <span role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} aria-label={canEdit ? `${label} (double-click to edit)` : undefined}
-      title={canEdit ? 'Double-click to edit' : undefined} onDoubleClick={start} onKeyDown={(e) => { if (canEdit && (e.key === 'Enter' || e.key === 'F2')) { e.preventDefault(); start(); } }}
+      title={canEdit ? 'Double-click to edit' : undefined} onDoubleClick={start}
+      onTouchEnd={(e) => { if (!canEdit) return; const now = Date.now(); if (now - lastTap.current < 350) { e.preventDefault(); lastTap.current = 0; start(); } else lastTap.current = now; }}
+      onKeyDown={(e) => { if (canEdit && (e.key === 'Enter' || e.key === 'F2')) { e.preventDefault(); start(); } }}
       className={clsx('block min-h-[1.5rem] rounded px-1 -mx-1', canEdit && 'cursor-text select-none hover:bg-solar-amber/10 hover:outline hover:outline-1 hover:outline-solar-amber/50 focus:outline focus:outline-1 focus:outline-solar-amber', align === 'right' && 'text-right', empty && 'italic text-slate-400', className)}>
       {display ?? (empty ? (placeholder ?? '—') : String(value))}
     </span>

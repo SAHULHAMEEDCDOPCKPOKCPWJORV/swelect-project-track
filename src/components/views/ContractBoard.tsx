@@ -4,25 +4,36 @@
 // by double-clicking. Balance = PO value − paid. No amount is ever filled in by the app.
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { Bar, CartesianGrid, ComposedChart, LabelList, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { BarChart3 } from 'lucide-react';
+import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { BarChart3, Pencil, Trash2 } from 'lucide-react';
 import { Card, C, Segmented, tooltipStyle } from '../ui';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage } from '@/lib/contracts';
-import { pct, rupees, snoListText } from '@/lib/contracts';
+import { pct, rupees } from '@/lib/contracts';
 import { boardRow, boardTotals, byVendor } from '@/lib/contractBoard';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
 
 type Field = 'contractValue' | 'invoiced' | 'paid';
-const COL = { po: '#64748b', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b', progress: '#e879f9' };
+/** progress has its own colour (violet), different from all the money bars */
+const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
+const COL = { po: '#94a3b8', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b', progress: '#e879f9' };
+/** split text into lines of about n characters (at most max lines, the last one shortened with …) */
+const wrap = (t: string, n: number, max: number) => {
+  const out: string[] = [];
+  for (const w of String(t ?? '').split(/\s+/).filter(Boolean)) { const last = out[out.length - 1]; if (last != null && (last + ' ' + w).length <= n) out[out.length - 1] = last + ' ' + w; else out.push(w); }
+  if (out.length > max) { out.length = max; out[max - 1] = out[max - 1].slice(0, n - 1) + '…'; }
+  return out;
+};
 const L = (v: number | null) => (v == null ? null : Math.round((v / 1e5) * 100) / 100); // ₹ → lakhs
 const lakhTxt = (v: number | null) => (v == null ? '—' : `₹${(v / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 2 })} L`);
 
-export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor }: {
+export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete }: {
   packages: ContractPackage[]; activities: Activity[]; canEdit: boolean;
   onAmount: (pkg: ContractPackage, field: Field, v: number | null) => Promise<unknown>;
   /** rename the vendor of these contracts */
   onVendor: (pkgs: ContractPackage[], vendor: string) => Promise<unknown>;
+  onEdit: (pkg: ContractPackage) => void;
+  onDelete: (pkg: ContractPackage) => void;
 }) {
   const [view, setView] = useState<'contract' | 'vendor'>('contract');
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
@@ -46,37 +57,51 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
 
       <Card
         title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />{view === 'contract' ? 'Contract-wise' : 'Vendor-wise'} — PO value, invoiced, paid, balance & progress</span>}
-        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars: ₹ lakhs (left axis) · dots: progress % of each contract from the Master Schedule (right axis)'}
+        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars: PO value, invoiced, paid, balance in ₹ lakhs (left scale) · violet bar: progress % from the Master Schedule (right scale)'}
         right={<Segmented value={view} onChange={setView} options={[{ value: 'contract', label: 'By contract' }, { value: 'vendor', label: 'By vendor' }]} />}
       >
-        <div className="h-[340px]" data-testid="contract-chart">
+        <div className="overflow-x-auto">
+        <div className="h-[500px]" style={{ minWidth: Math.max(640, chart.length * 128) }} data-testid="contract-chart">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chart} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke={C.grid} strokeDasharray="3 3" />
-              <XAxis dataKey="label" stroke={C.axis} fontSize={11} tickLine={false} interval={0} height={56}
-                tick={(p: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
-                  const words = String(p.payload?.value ?? '').split(/\s+/);
-                  const lines: string[] = [];
-                  for (const w of words) { const last = lines[lines.length - 1]; if (last && (last + ' ' + w).length <= 14) lines[lines.length - 1] = last + ' ' + w; else lines.push(w); }
+            <ComposedChart data={chart} margin={{ top: 24, right: 20, left: 4, bottom: 4 }} barGap={3} barCategoryGap="18%">
+              <CartesianGrid stroke="rgb(var(--dk-600))" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="label" stroke="#94a3b8" tickLine={false} interval={0} height={92}
+                tick={(p: { x?: number | string; y?: number | string; index?: number }) => {
                   const x = Number(p.x ?? 0), y = Number(p.y ?? 0);
-                  return <text x={x} y={y + 12} textAnchor="middle" fill={C.axis} fontSize={11}>{lines.slice(0, 3).map((l, i) => <tspan key={i} x={x} dy={i ? 13 : 0}>{l}</tspan>)}</text>;
+                  const d = chart[p.index ?? 0];
+                  if (!d) return <g />;
+                  // first line: contract (or vendor) in bold white; below it: vendor (or its contracts) in gold
+                  const head = wrap(d.label, 14, 2), sub = wrap(d.sub, 17, 3);
+                  return (
+                    <g>
+                      <text x={x} y={y + 16} textAnchor="middle" fill="rgb(var(--sl-50))" fontSize={14} fontWeight={800}>
+                        {head.map((l, i) => <tspan key={i} x={x} dy={i ? 16 : 0}>{l}</tspan>)}
+                      </text>
+                      <text x={x} y={y + 18 + head.length * 16} textAnchor="middle" fill="var(--vendor-label, #fbbf24)" fontSize={12.5} fontWeight={700}>
+                        {sub.map((l, i) => <tspan key={i} x={x} dy={i ? 15 : 0}>{l}</tspan>)}
+                      </text>
+                    </g>
+                  );
                 }} />
-              <YAxis yAxisId="amt" stroke={C.axis} fontSize={11} tickLine={false} width={52} tickFormatter={(v) => `${v}L`} />
-              <YAxis yAxisId="pct" orientation="right" stroke={C.axis} fontSize={11} tickLine={false} width={42} domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
-              <Tooltip {...tooltipStyle}
+              <YAxis yAxisId="amt" stroke="#94a3b8" tick={{ fill: 'rgb(var(--sl-200))', fontSize: 13, fontWeight: 600 }} tickLine={false} width={60} tickFormatter={(v) => `₹${v}L`} />
+              <YAxis yAxisId="pct" orientation="right" stroke="#94a3b8" tick={{ fill: 'rgb(var(--sl-200))', fontSize: 13, fontWeight: 600 }} tickLine={false} width={58} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} />
+              <Tooltip {...tooltipStyle} cursor={{ fill: 'rgba(148,163,184,0.08)' }}
                 labelFormatter={(l, items) => { const sub = (items?.[0]?.payload as { sub?: string } | undefined)?.sub; return sub ? `${l} — ${sub}` : String(l); }}
-                formatter={(v, name) => (v == null ? ['not entered', name] : name === 'Progress %' ? [`${v}%`, name] : [`₹${Number(v).toLocaleString('en-IN')} L`, name])} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar yAxisId="amt" dataKey="po" name="PO value" fill={COL.po} radius={[3, 3, 0, 0]} maxBarSize={26} />
-              <Bar yAxisId="amt" dataKey="invoiced" name="Invoiced" fill={COL.invoiced} radius={[3, 3, 0, 0]} maxBarSize={26} />
-              <Bar yAxisId="amt" dataKey="paid" name="Paid" fill={COL.paid} radius={[3, 3, 0, 0]} maxBarSize={26} />
-              <Bar yAxisId="amt" dataKey="balance" name="Balance" fill={COL.balance} radius={[3, 3, 0, 0]} maxBarSize={26} />
-              {/* progress of each contract on its own: a marker with its %, no line between different contracts */}
-              <Line yAxisId="pct" type="linear" dataKey="progress" name="Progress %" stroke={COL.progress} strokeWidth={0} legendType="circle" dot={{ r: 6, fill: COL.progress, stroke: '#0b1220', strokeWidth: 2 }} activeDot={{ r: 7 }} isAnimationActive={false}>
-                <LabelList dataKey="progress" position="top" offset={10} fill={COL.progress} fontSize={12} fontWeight={700} formatter={(v: unknown) => (v == null ? '' : `${Number(v).toFixed(1)}%`)} />
-              </Line>
+                formatter={(v, name) => (name === 'Progress %' ? [v == null ? 'no activities' : `${v}%`, name] : v == null ? ['not entered', name] : [`₹${Number(v).toLocaleString('en-IN')} L`, name])} />
+              <Legend verticalAlign="top" height={36} iconSize={14} wrapperStyle={{ fontSize: 14, fontWeight: 700 }} />
+              {([['po', 'PO value'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const).map(([k, name]) => (
+                <Bar key={k} yAxisId="amt" dataKey={k} name={name} fill={COL[k]} radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+                  <LabelList dataKey={k} position="top" fill="rgb(var(--sl-100))" fontSize={11.5} fontWeight={700} formatter={(v: unknown) => (v == null || Number(v) === 0 ? '' : `${Number(v)}L`)} />
+                </Bar>
+              ))}
+              {/* progress % of each contract from the Master Schedule: its own bar on the right-hand % scale, coloured by progress */}
+              <Bar yAxisId="pct" dataKey="progress" name="Progress %" fill="#a855f7" radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+                {chart.map((d, i) => <Cell key={i} fill={progressColor(d.progress)} />)}
+                <LabelList dataKey="progress" position="top" fill="rgb(var(--sl-50))" fontSize={12.5} fontWeight={800} formatter={(v: unknown) => (v == null ? '' : `${Number(v).toFixed(1)}%`)} />
+              </Bar>
             </ComposedChart>
           </ResponsiveContainer>
+        </div>
         </div>
       </Card>
 
@@ -85,8 +110,8 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
           <table className={tableCls} data-testid="vendor-table">
             <thead>
               <tr>
-                {['Vendor', 'Contract', 'Activities (S.No)', 'Progress %', 'PO value', 'Invoiced', 'Paid', 'Balance'].map((h, i) => (
-                  <th key={h} className={clsx(th, i >= 3 && 'text-right')}>{h}</th>
+                {[...['Vendor', 'Contract', 'Progress %', 'PO value', 'Invoiced', 'Paid', 'Balance'], ...(canEdit ? [''] : [])].map((h, i) => (
+                  <th key={h || 'actions'} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -100,37 +125,57 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                       </td>
                     )}
                     <td className={clsx(td, 'min-w-[150px] whitespace-normal')}>{r.pkg.name}</td>
-                    <td className={clsx(td, 'min-w-[120px] whitespace-normal font-mono text-sm text-slate-300')}>{r.sNos.length ? snoListText(r.sNos) : 'N/A'}</td>
-                    <td className={clsx(td, num, 'text-sky-300')}>{r.progressPct == null ? '—' : pct(r.progressPct)}</td>
+                    <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
                     <td className={clsx(td, num, 'text-blue-300')}><Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} /></td>
                     <td className={clsx(td, num, 'text-emerald-300')}><Editable kind="money" align="right" value={r.paid} canEdit={canEdit} label={`Paid for ${r.pkg.name}`} display={rupees(r.paid)} onCommit={(x) => onAmount(r.pkg, 'paid', x as number | null)} /></td>
                     <td className={clsx(td, num, 'text-solar-gold', r.balance != null && r.balance < 0 && 'text-rose-300')}>{rupees(r.balance)}</td>
+                    {canEdit && (
+                      <td className={clsx(td, 'w-[1%] whitespace-nowrap py-1')}>
+                        <button type="button" onClick={() => onEdit(r.pkg)} title={`Edit ${r.pkg.name} (name, vendor, activities)`} aria-label={`Edit ${r.pkg.name}`} className="rounded p-2 text-slate-400 hover:bg-dark-700 hover:text-white"><Pencil className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => onDelete(r.pkg)} title={`Delete ${r.pkg.name}`} aria-label={`Delete ${r.pkg.name}`} className="rounded p-2 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"><Trash2 className="h-4 w-4" /></button>
+                      </td>
+                    )}
                   </tr>
                 )),
                 v.rows.length > 1 && (
                   <tr key={`${v.vendor}-sub`} className="bg-dark-800/70 font-semibold">
-                    <td className={clsx(td, 'text-slate-300')} colSpan={3}>{v.vendor} — {v.rows.length} contracts</td>
-                    <td className={clsx(td, num, 'text-sky-300')}>{v.progressPct == null ? '—' : pct(v.progressPct)}</td>
+                    <td className={clsx(td, 'text-slate-300')} colSpan={2}>{v.vendor} — {v.rows.length} contracts</td>
+                    <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={v.progressPct} /></td>
                     <td className={clsx(td, num)}>{rupees(v.po)}</td>
                     <td className={clsx(td, num, 'text-blue-300')}>{rupees(v.invoiced)}</td>
                     <td className={clsx(td, num, 'text-emerald-300')}>{rupees(v.paid)}</td>
                     <td className={clsx(td, num, 'text-solar-gold')}>{rupees(v.balance)}</td>
+                    {canEdit && <td className={td} />}
                   </tr>
                 ),
               ])}
               <tr className={totalRow}>
-                <td className={td} colSpan={3}>Total — {vendors.length} vendors, {rows.length} contracts</td>
-                <td className={clsx(td, num, 'text-sky-300')}>{t.progressPct == null ? '—' : pct(t.progressPct)}</td>
+                <td className={td} colSpan={2}>Total — {vendors.length} vendors, {rows.length} contracts</td>
+                <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={t.progressPct} /></td>
                 <td className={clsx(td, num)}>{rupees(t.po)}</td>
                 <td className={clsx(td, num, 'text-blue-300')}>{rupees(t.invoiced)}</td>
                 <td className={clsx(td, num, 'text-emerald-300')}>{rupees(t.paid)}</td>
                 <td className={clsx(td, num, 'text-solar-gold')}>{rupees(t.balance)}</td>
+                {canEdit && <td className={td} />}
               </tr>
             </tbody>
           </table>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** Progress % in the table: a coloured bar with the figure beside it. */
+function ProgressCell({ v }: { v: number | null }) {
+  if (v == null) return <span className="block text-right text-slate-400">—</span>;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-3 min-w-[64px] flex-1 overflow-hidden rounded-full bg-dark-700" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, v))}%`, background: progressColor(v) }} />
+      </div>
+      <span className="w-16 text-right font-mono font-semibold tabular-nums text-white">{pct(v)}</span>
     </div>
   );
 }
