@@ -57,17 +57,17 @@ export default function VendorGraph({ vendors }: { vendors: VendorRow[] }) {
                   <span className="w-[76px] text-right font-mono text-xl font-extrabold tabular-nums" style={{ color: 'var(--progress-label, #c084fc)' }}>{p == null ? '—' : pct(p)}</span>
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-2">
                   {money ? AMOUNTS.map(([k, n]) => {
                     const a = v[k];
                     const w = a == null || max === 0 ? 0 : (Math.abs(a) / max) * 100;
                     return (
                       <div key={k} className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2 lg:grid-cols-[minmax(0,1fr)]">
                         <span className="text-xs font-semibold text-slate-400 lg:hidden">{n}</span>
-                        <div className="flex items-center gap-2" title={`${n}: ${a == null ? 'not entered' : rupees(a)}`}>
+                        <div className="flex min-h-5 items-center gap-2" title={`${n}: ${a == null ? 'not entered' : rupees(a)}`}>
                           {/* bar up to 80 % of the width, its amount right at the end of the bar */}
-                          {w > 0 && <div className="h-3 shrink-0 rounded" style={{ width: `${Math.max(1.5, w * 0.8)}%`, background: k === 'balance' && a != null && a < 0 ? '#f43f5e' : COL[k] }} />}
-                          <span className={`shrink-0 font-mono text-[13px] font-bold tabular-nums ${a == null ? 'text-slate-500' : 'text-white'}`}>{a == null ? '—' : shortRupees(a)}</span>
+                          {w > 0 && <div className="h-5 shrink-0 rounded-md" style={{ width: `${Math.max(1.5, w * 0.8)}%`, background: k === 'balance' && a != null && a < 0 ? '#f43f5e' : COL[k] }} />}
+                          <span className={`shrink-0 font-mono text-[15px] font-extrabold tabular-nums ${a == null ? 'text-slate-500' : 'text-white'}`}>{a == null ? '—' : shortRupees(a)}</span>
                         </div>
                       </div>
                     );
