@@ -1,5 +1,5 @@
 'use client';
-// Top of Contractor & Payments: graphs per contract and per vendor (PO value, invoiced, paid, balance in ₹ lakhs,
+// Top of Contractor & Payments: graphs per contract and per vendor (PO value, invoiced, paid, balance in ₹ as k / L,
 // progress % from the Master Schedule), then the vendor-wise table where PO value, invoiced and paid are entered
 // by double-clicking. Balance = PO value − paid. No amount is ever filled in by the app.
 import { useMemo, useState } from 'react';
@@ -10,12 +10,20 @@ import { Card, C, Segmented, tooltipStyle } from '../ui';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage } from '@/lib/contracts';
 import { pct, rupees } from '@/lib/contracts';
-import { boardRow, boardTotals, byVendor } from '@/lib/contractBoard';
+import { boardRow, boardTotals, byVendor, moneyTicks, shortRupees } from '@/lib/contractBoard';
 import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
 
 type Field = 'contractValue' | 'invoiced' | 'paid';
 /** progress has its own colour (violet), different from all the money bars */
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
+const LEGEND_ORDER = ['PO value', 'Invoiced', 'Paid', 'Balance', 'Progress %'];
+/** amount above a bar, written upwards so labels of bars side by side never overlap */
+function AmountLabel(p: { x?: number | string; y?: number | string; width?: number | string; value?: unknown }) {
+  const v = p.value;
+  if (v == null || v === '' || Number(v) === 0) return null;
+  const x = Number(p.x ?? 0) + Number(p.width ?? 0) / 2, y = Number(p.y ?? 0) - 6;
+  return <text x={x} y={y} transform={`rotate(-90 ${x} ${y})`} textAnchor="start" dominantBaseline="central" fill="rgb(var(--sl-100))" fontSize={12} fontWeight={700}>{shortRupees(Number(v))}</text>;
+}
 const COL = { po: '#94a3b8', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b', progress: '#e879f9' };
 /** split text into lines of about n characters (at most max lines, the last one shortened with …) */
 const wrap = (t: string, n: number, max: number) => {
@@ -24,8 +32,8 @@ const wrap = (t: string, n: number, max: number) => {
   if (out.length > max) { out.length = max; out[max - 1] = out[max - 1].slice(0, n - 1) + '…'; }
   return out;
 };
-const L = (v: number | null) => (v == null ? null : Math.round((v / 1e5) * 100) / 100); // ₹ → lakhs
-const lakhTxt = (v: number | null) => (v == null ? '—' : `₹${(v / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 2 })} L`);
+const L = (v: number | null) => v; // amounts stay in ₹; shown short with shortRupees (₹60k, ₹1.25L)
+const lakhTxt = shortRupees;
 
 export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete }: {
   packages: ContractPackage[]; activities: Activity[]; canEdit: boolean;
@@ -43,6 +51,8 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
   const chart = (view === 'contract'
     ? rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }))
     : vendors.map((v) => ({ label: v.vendor, sub: v.rows.map((r) => r.pkg.name).join(', '), po: L(v.po), invoiced: L(v.invoiced), paid: L(v.paid), balance: L(v.balance), progress: v.progressPct })));
+  // round ₹ steps for the left scale, a little head-room above the tallest bar for its amount
+  const ticks = moneyTicks(Math.max(0, ...chart.flatMap((d) => [d.po, d.invoiced, d.paid, d.balance].map((x) => x ?? 0))));
   const noMoney = t.po == null && t.invoiced == null && t.paid == null;
 
   return (
@@ -57,13 +67,13 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
 
       <Card
         title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />{view === 'contract' ? 'Contract-wise' : 'Vendor-wise'} — PO value, invoiced, paid, balance & progress</span>}
-        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars: PO value, invoiced, paid, balance in ₹ lakhs (left scale) · violet bar: progress % from the Master Schedule (right scale)'}
+        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Bars: PO value, invoiced, paid, balance in ₹ (k = thousand, L = lakh) (left scale) · violet bar: progress % from the Master Schedule (right scale)'}
         right={<Segmented value={view} onChange={setView} options={[{ value: 'contract', label: 'By contract' }, { value: 'vendor', label: 'By vendor' }]} />}
       >
         <div className="overflow-x-auto">
         <div className="h-[500px]" style={{ minWidth: Math.max(640, chart.length * 128) }} data-testid="contract-chart">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chart} margin={{ top: 24, right: 20, left: 4, bottom: 4 }} barGap={3} barCategoryGap="18%">
+            <ComposedChart data={chart} margin={{ top: 52, right: 20, left: 4, bottom: 4 }} barGap={3} barCategoryGap="18%">
               <CartesianGrid stroke="rgb(var(--dk-600))" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" stroke="#94a3b8" tickLine={false} interval={0} height={92}
                 tick={(p: { x?: number | string; y?: number | string; index?: number }) => {
@@ -83,15 +93,15 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                     </g>
                   );
                 }} />
-              <YAxis yAxisId="amt" stroke="#94a3b8" tick={{ fill: 'rgb(var(--sl-200))', fontSize: 13, fontWeight: 600 }} tickLine={false} width={60} tickFormatter={(v) => `₹${v}L`} />
+              <YAxis yAxisId="amt" stroke="#94a3b8" tick={{ fill: 'rgb(var(--sl-200))', fontSize: 13, fontWeight: 600 }} tickLine={false} width={64} domain={[0, ticks[ticks.length - 1]]} ticks={ticks} allowDataOverflow={false} tickFormatter={(v) => shortRupees(Number(v))} />
               <YAxis yAxisId="pct" orientation="right" stroke="#94a3b8" tick={{ fill: 'rgb(var(--sl-200))', fontSize: 13, fontWeight: 600 }} tickLine={false} width={58} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} />
               <Tooltip {...tooltipStyle} cursor={{ fill: 'rgba(148,163,184,0.08)' }}
                 labelFormatter={(l, items) => { const sub = (items?.[0]?.payload as { sub?: string } | undefined)?.sub; return sub ? `${l} — ${sub}` : String(l); }}
-                formatter={(v, name) => (name === 'Progress %' ? [v == null ? 'no activities' : `${v}%`, name] : v == null ? ['not entered', name] : [`₹${Number(v).toLocaleString('en-IN')} L`, name])} />
-              <Legend verticalAlign="top" height={36} iconSize={14} wrapperStyle={{ fontSize: 14, fontWeight: 700 }} />
+                formatter={(v, name) => (name === 'Progress %' ? [v == null ? 'no activities' : `${v}%`, name] : v == null ? ['not entered', name] : [`${rupees(Number(v))} (${shortRupees(Number(v))})`, name])} />
+              <Legend verticalAlign="top" height={36} iconSize={14} itemSorter={(it) => LEGEND_ORDER.indexOf(String(it.value))} wrapperStyle={{ fontSize: 14, fontWeight: 700 }} />
               {([['po', 'PO value'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const).map(([k, name]) => (
                 <Bar key={k} yAxisId="amt" dataKey={k} name={name} fill={COL[k]} radius={[4, 4, 0, 0]} maxBarSize={38} isAnimationActive={false}>
-                  <LabelList dataKey={k} position="top" fill="rgb(var(--sl-100))" fontSize={11.5} fontWeight={700} formatter={(v: unknown) => (v == null || Number(v) === 0 ? '' : `${Number(v)}L`)} />
+                  <LabelList dataKey={k} content={AmountLabel} />
                 </Bar>
               ))}
               {/* progress % of each contract from the Master Schedule: its own bar on the right-hand % scale, coloured by progress */}

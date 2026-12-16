@@ -81,3 +81,29 @@ export function boardTotals(rows: BoardRow[], acts: Activity[]) {
     withPo: rows.filter((r) => r.po != null).length,
   };
 }
+
+/**
+ * Short ₹ amount for graphs and tiles: below ₹1,000 as is (₹950), below ₹1 lakh in thousands (₹1k … ₹99k),
+ * from ₹1 lakh in lakhs (₹1L, ₹1.25L … ₹99.5L), from ₹1 crore in crores (₹1Cr, ₹2.4Cr).
+ */
+export function shortRupees(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  const sign = v < 0 ? '−' : '';
+  const a = Math.abs(v);
+  const fmt = (n: number, d: number) => n.toLocaleString('en-IN', { maximumFractionDigits: d });
+  if (a < 1000) return `${sign}₹${fmt(Math.round(a), 0)}`;
+  const k = Math.round((a / 1e3) * 10) / 10;
+  if (k < 100) return `${sign}₹${fmt(k, 1)}k`;
+  const l = Math.round((a / 1e5) * 100) / 100;
+  if (l < 100) return `${sign}₹${fmt(l, 2)}L`;
+  return `${sign}₹${fmt(Math.round((a / 1e7) * 100) / 100, 2)}Cr`;
+}
+
+/** Round steps for the ₹ scale of the graph (0, ₹25k, ₹50k, ₹75k, ₹1L …): about 4 steps up to the largest amount. */
+export function moneyTicks(max: number): number[] {
+  if (!(max > 0)) return [0, 25000, 50000, 75000, 100000];
+  const steps = [1e3, 2e3, 2.5e3, 5e3, 1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5, 1e6, 2e6, 2.5e6, 5e6, 1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8, 1e9];
+  const step = steps.find((s) => max / s <= 4) ?? steps[steps.length - 1];
+  const n = Math.max(1, Math.ceil(max / step));
+  return Array.from({ length: n + 1 }, (_, i) => i * step);
+}
