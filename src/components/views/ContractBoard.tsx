@@ -1,10 +1,10 @@
 'use client';
-// Top of Contractor & Payments: one graph card per contract (or per vendor) (PO value, invoiced, paid, balance in ₹ as k / L,
+// Top of Contractor & Payments: summary tiles, the vendor-wise graph (PO value, invoiced, paid, balance in ₹ as k / L,
 // progress % from the Master Schedule), then the vendor-wise table where PO value, invoiced and paid are entered
 // by double-clicking. Balance = PO value − paid. No amount is ever filled in by the app.
 import { useMemo } from 'react';
 import clsx from 'clsx';
-import { BarChart3, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { Card } from '../ui';
 import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
@@ -16,8 +16,6 @@ import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
 type Field = 'contractValue' | 'invoiced' | 'paid';
 /** progress has its own colour (violet), different from all the money bars */
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
-const COL = { po: '#94a3b8', workDone: '#06b6d4', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b' };
-const L = (v: number | null) => v; // amounts stay in ₹; shown short with shortRupees (₹60k, ₹1.25L)
 const lakhTxt = shortRupees;
 
 export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete }: {
@@ -32,8 +30,6 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
 
-  const chart = rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), workDone: L(r.workDone), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }));
-  const noMoney = t.po == null && t.invoiced == null && t.paid == null;
 
   return (
     <div className="space-y-4" data-testid="contract-board">
@@ -47,14 +43,6 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
 
       <VendorGraph vendors={vendors} />
 
-      <Card
-        title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />Contract-wise — progress, PO value, work done, invoiced, paid & balance</span>}
-        subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Progress % from the Master Schedule · work done value = PO value × progress % · balance = PO value − paid · k = thousand, L = lakh'}
-      >
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="contract-chart">
-          {chart.map((d, i) => <GraphCard key={`${i}-${d.label}`} d={d} />)}
-        </div>
-      </Card>
 
       <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid or the vendor to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0">
         <div className="overflow-x-auto">
@@ -127,46 +115,6 @@ function ProgressCell({ v }: { v: number | null }) {
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, v))}%`, background: progressColor(v) }} />
       </div>
       <span className="w-16 text-right font-mono font-semibold tabular-nums text-white">{pct(v)}</span>
-    </div>
-  );
-}
-
-type GraphRow = { label: string; sub: string; po: number | null; workDone: number | null; invoiced: number | null; paid: number | null; balance: number | null; progress: number | null };
-const AMOUNTS = [['po', 'PO value'], ['workDone', 'Work done'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const;
-
-/** One contract (or vendor): big progress bar, then a thick bar per amount, all bars of the card on the same ₹ scale. */
-function GraphCard({ d }: { d: GraphRow }) {
-  const max = Math.max(0, ...AMOUNTS.map(([k]) => Math.abs(d[k] ?? 0)));
-  return (
-    <div className="rounded-xl border border-dark-600 bg-dark-850/70 p-4" data-testid="graph-card">
-      <div className="mb-3">
-        <div className="text-[17px] font-extrabold leading-tight text-white">{d.label}</div>
-        <div className="mt-0.5 text-[15px] font-bold leading-tight" style={{ color: 'var(--vendor-label, #fbbf24)' }}>{d.sub}</div>
-      </div>
-      <div className="mb-4">
-        <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-sm font-semibold text-slate-300">Progress</span>
-          <span className="font-mono text-2xl font-extrabold tabular-nums" style={{ color: d.progress == null ? undefined : 'var(--progress-label, #c084fc)' }}>{d.progress == null ? <span className="text-base text-slate-400">No activities</span> : pct(d.progress)}</span>
-        </div>
-        <div className="h-5 overflow-hidden rounded-full bg-dark-700" role="progressbar" aria-label={`Progress of ${d.label}`} aria-valuenow={d.progress ?? 0} aria-valuemin={0} aria-valuemax={100}>
-          {d.progress != null && d.progress > 0 && <div className="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500" style={{ width: `${Math.min(100, d.progress)}%` }} />}
-        </div>
-      </div>
-      <div className="space-y-2.5">
-        {AMOUNTS.map(([k, name]) => {
-          const v = d[k];
-          const w = v == null || max === 0 ? 0 : (Math.abs(v) / max) * 100;
-          return (
-            <div key={k} className="grid grid-cols-[92px_1fr_80px] items-center gap-2">
-              <span className="whitespace-nowrap text-sm font-semibold text-slate-300" title={k === 'workDone' ? 'Work done value = PO value × progress %' : undefined}>{name}</span>
-              <div className="h-4 overflow-hidden rounded bg-dark-700/70">
-                {w > 0 && <div className="h-full rounded" style={{ width: `${Math.max(2, w)}%`, background: k === 'balance' && v != null && v < 0 ? '#f43f5e' : COL[k] }} />}
-              </div>
-              <span className={clsx('text-right font-mono text-[15px] font-bold tabular-nums', v == null ? 'text-slate-500' : 'text-white')} title={v == null ? 'not entered' : rupees(v)}>{v == null ? '—' : shortRupees(v)}</span>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
