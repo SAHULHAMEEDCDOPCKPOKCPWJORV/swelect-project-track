@@ -2,10 +2,11 @@
 // Top of Contractor & Payments: one graph card per contract (or per vendor) (PO value, invoiced, paid, balance in ₹ as k / L,
 // progress % from the Master Schedule), then the vendor-wise table where PO value, invoiced and paid are entered
 // by double-clicking. Balance = PO value − paid. No amount is ever filled in by the app.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import clsx from 'clsx';
 import { BarChart3, Pencil, Trash2 } from 'lucide-react';
-import { Card, Segmented } from '../ui';
+import { Card } from '../ui';
+import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage } from '@/lib/contracts';
 import { pct, rupees } from '@/lib/contracts';
@@ -27,14 +28,11 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
   onEdit: (pkg: ContractPackage) => void;
   onDelete: (pkg: ContractPackage) => void;
 }) {
-  const [view, setView] = useState<'contract' | 'vendor'>('contract');
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
 
-  const chart = (view === 'contract'
-    ? rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), workDone: L(r.workDone), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }))
-    : vendors.map((v) => ({ label: v.vendor, sub: v.rows.map((r) => r.pkg.name).join(', '), po: L(v.po), workDone: L(v.workDone), invoiced: L(v.invoiced), paid: L(v.paid), balance: L(v.balance), progress: v.progressPct })));
+  const chart = rows.map((r) => ({ label: r.pkg.name, sub: r.vendor, po: L(r.po), workDone: L(r.workDone), invoiced: L(r.invoiced), paid: L(r.paid), balance: L(r.balance), progress: r.progressPct }));
   const noMoney = t.po == null && t.invoiced == null && t.paid == null;
 
   return (
@@ -47,13 +45,14 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
         <Tile label="Balance" value={lakhTxt(t.balance)} sub="PO value − paid" tone="amber" />
       </div>
 
+      <VendorGraph vendors={vendors} />
+
       <Card
-        title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />{view === 'contract' ? 'Contract-wise' : 'Vendor-wise'} — progress, PO value, work done, invoiced, paid & balance</span>}
+        title={<span className="flex items-center gap-2"><BarChart3 className="h-5 w-5 text-solar-gold" />Contract-wise — progress, PO value, work done, invoiced, paid & balance</span>}
         subtitle={noMoney ? 'No amounts entered yet — double-click PO value, Invoiced or Paid in the table below. Progress % is live from the Master Schedule.' : 'Progress % from the Master Schedule · work done value = PO value × progress % · balance = PO value − paid · k = thousand, L = lakh'}
-        right={<Segmented value={view} onChange={setView} options={[{ value: 'contract', label: 'By contract' }, { value: 'vendor', label: 'By vendor' }]} />}
       >
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="contract-chart">
-          {chart.map((d) => <GraphCard key={`${view}-${d.label}-${d.sub}`} d={d} />)}
+          {chart.map((d, i) => <GraphCard key={`${i}-${d.label}`} d={d} />)}
         </div>
       </Card>
 
