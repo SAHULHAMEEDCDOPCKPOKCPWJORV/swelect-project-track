@@ -10,6 +10,7 @@ import { Button, Empty, Field, Input, Modal, Spinner } from '../ui';
 import { api, type ContractsData, type PackageInput } from '@/lib/api';
 import { parseSnoList, snoListText, type ContractPackage } from '@/lib/contracts';
 import ContractBoard from './ContractBoard';
+import ContractEntries from './ContractEntries';
 
 export default function ContractsView() {
   const { project, activities, toast } = useApp();
@@ -62,6 +63,11 @@ export default function ContractsView() {
           onAmount={(pkg, field, v) => quick((d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, [field]: v } : x)) }), () => api.setContractAmount(pid!, pkg.id, field, v))}
           onVendor={async (pkgs, vendor) => { for (const p of pkgs) if (!(await savePkg(p, { contractor: vendor.trim() }))) break; }}
           onEdit={(pkg) => setEditing(pkg)} onDelete={(pkg) => setDeleting(pkg)} />
+      ) : null}
+      {data.packages.length ? (
+        <ContractEntries packages={data.packages} entries={data.payments} canEdit={canEdit} busy={busy}
+          onAdd={(e) => run(() => api.addContractEntry(pid!, e), `${e.kind === 'po' ? 'PO' : e.kind === 'invoice' ? 'Invoice' : 'Payment'} added`)}
+          onDelete={(entryId) => run(() => api.deleteContractEntry(pid!, entryId), 'Entry deleted')} />
       ) : (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contracts yet" text="A contract is a vendor and the Master Schedule activities of its work. Its progress % comes from those activities; PO value, invoiced and paid are entered in the table." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contract</Button> : undefined} />
       )}

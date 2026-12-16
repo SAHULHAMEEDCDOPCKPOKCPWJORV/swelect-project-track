@@ -6,6 +6,8 @@
 //        { action: 'setValue', packageId, activityId, field: 'share' | 'done', value }   value share / work done value of one activity
 //        { action: 'addPayment', packageId, paidOn, ref, amount, note }
 //        { action: 'updatePayment', id, paidOn?, ref?, amount?, note? }   change a payment (double-click on the page)
+//        { action: 'addEntry', packageId, kind: 'po'|'invoice'|'payment', date, ref, amount, note }   adds to PO value / invoiced / paid
+//        { action: 'deleteEntry', id }                   removes an entry and takes its amount back off
 //        { action: 'deletePayment', id }
 //        { action: 'importPo', fileName, lines: [...] }   replace this project's rows of the Project-wise PO report
 //        { action: 'editPo', vendor, poNo, field: 'vendor'|'poNo'|'poDate'|'scope'|'poValue', value }   change a PO (all its invoice rows)
@@ -23,6 +25,9 @@ import { packageActivities, rupees, snoListText, type ContractPackage } from '@/
 import { addPayment, deletePackage, deletePayment, getPackage, getPayment, addManualPoLine, deletePoLine, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
 import { NO_PO_PREFIX, PKG_PO_PREFIX, hasInvoice, normCode, packageContracts, type PoLine, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
+
+const ENTRY_FIELD = { po: 'contractValue', invoice: 'invoiced', payment: 'paid' } as const;
+const ENTRY_LABEL = { po: 'PO', invoice: 'Invoice', payment: 'Payment' } as const;
 
 type Ctx = { params: Promise<{ id: string }> };
 const norm = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
@@ -185,6 +190,45 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
     const pay = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.paidOn as string, ref: text(b.ref, 80, 'Bill / reference'), amount: Math.round(amount * 100) / 100, note: text(b.note, 300, 'Remarks') }, u.email);
     await log({ action: 'CONTRACT_PAYMENT_ADDED', activityName: pkg.name, fieldName: 'payment', oldValue: null, newValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'addEntry') {
+    // a new PO, invoice or payment of a contract (entry form below the vendor table):
+    // kept as its own row and added to the contract's PO value / invoiced / paid
+    const pkg = typeof b.packageId === 'string' ? await getPackage(b.packageId) : null;
+    if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Contract not found');
+    const kind = b.kind;
+    if (kind !== 'po' && kind !== 'invoice' && kind !== 'payment') throw new HttpError(400, 'Choose PO, Invoice or Payment');
+    if (!isDate(b.date)) throw new HttpError(400, 'Date must be a date');
+    const amount = Number(String(b.amount ?? '').replace(/[,₹\s]/g, ''));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
+    const amt = Math.round(amount * 100) / 100;
+    const entry = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.date as string, ref: text(b.ref, 80, 'PO / invoice / reference no.'), amount: amt, note: text(b.note, 300, 'Remarks'), kind }, u.email);
+    const field = ENTRY_FIELD[kind];
+    const old = (pkg[field] ?? null) as number | null;
+    const next = Math.round(((old ?? 0) + amt) * 100) / 100;
+    await savePackage({ ...pkg, [field]: next }, u.email);
+    await log({ action: 'CONTRACT_ENTRY_ADDED', activityName: `${pkg.name} – ${pkg.contractor || 'vendor not entered'}`, fieldName: ENTRY_LABEL[kind], oldValue: old == null ? null : rupees(old),
+      newValue: `${rupees(next)} (+${rupees(amt)} ${ENTRY_LABEL[kind]} on ${entry.paidOn}${entry.ref ? `, ${entry.ref}` : ''})` });
+    return ok(await load(id));
+  }
+
+  if (b.action === 'deleteEntry') {
+    // remove an entry and take its amount back off the contract's total
+    const e = typeof b.id === 'string' ? await getPayment(b.id) : null;
+    if (!e || e.projectId !== id) throw new HttpError(404, 'Entry not found');
+    const kind = e.kind ?? 'payment';
+    const pkg = await getPackage(e.packageId);
+    await deletePayment(e.id);
+    if (pkg) {
+      const field = ENTRY_FIELD[kind];
+      const old = (pkg[field] ?? null) as number | null;
+      const next = old == null ? null : Math.max(0, Math.round((old - e.amount) * 100) / 100);
+      await savePackage({ ...pkg, [field]: next }, u.email);
+      await log({ action: 'CONTRACT_ENTRY_DELETED', activityName: `${pkg.name} – ${pkg.contractor || 'vendor not entered'}`, fieldName: ENTRY_LABEL[kind], oldValue: old == null ? null : rupees(old),
+        newValue: `${next == null ? '—' : rupees(next)} (−${rupees(e.amount)} ${ENTRY_LABEL[kind]} of ${e.paidOn}${e.ref ? `, ${e.ref}` : ''} removed)` });
+    }
     return ok(await load(id));
   }
 

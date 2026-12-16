@@ -37,6 +37,8 @@ export interface ContractPayment {
   ref: string; // bill no. / cheque / UTR
   amount: number; // ₹
   note: string;
+  /** entry type below the vendor table: PO, invoice or payment (older rows: payment) */
+  kind?: 'po' | 'invoice' | 'payment';
   createdAt?: string;
   createdBy?: string;
 }
