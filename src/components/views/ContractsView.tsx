@@ -3,7 +3,7 @@
 // vendor-wise table (ContractBoard). Progress % comes live from the Master Schedule; PO value, invoiced and paid
 // are entered by double-clicking. Balance = PO value − paid.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HandCoins, Plus, Trash2, Wallet } from 'lucide-react';
+import { HandCoins, Plus, Trash2, UserPlus, Wallet } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { PageHeader } from '../Brand';
 import { Button, Empty, Field, Input, Modal, Spinner } from '../ui';
@@ -16,7 +16,8 @@ export default function ContractsView() {
   const { project, activities, toast } = useApp();
   const [data, setData] = useState<ContractsData | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [editing, setEditing] = useState<ContractPackage | 'new' | null>(null);
+  // editing: an existing contract, or a new one ('vendor' = adding a new vendor, 'contract' = a contract, optionally for a given vendor)
+  const [editing, setEditing] = useState<ContractPackage | { add: 'contract' | 'vendor'; vendor?: string } | null>(null);
   const [deleting, setDeleting] = useState<ContractPackage | null>(null);
   const [busy, setBusy] = useState(false);
   const pid = project?.id;
@@ -55,31 +56,35 @@ export default function ContractsView() {
         title="Contractor & Payments"
         badge={`${data.packages.length} contract${data.packages.length === 1 ? '' : 's'} · ${vendorCount} vendor${vendorCount === 1 ? '' : 's'}`}
         subtitle={`${project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
-        right={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contract</Button> : undefined}
+        right={canEdit ? <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setEditing({ add: 'vendor' })}><UserPlus className="h-4 w-4" />Add vendor</Button><Button onClick={() => setEditing({ add: 'contract' })}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}
       />
 
       {data.packages.length ? (
         <ContractBoard packages={data.packages} activities={activities} canEdit={canEdit}
           onAmount={(pkg, field, v) => quick((d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, [field]: v } : x)) }), () => api.setContractAmount(pid!, pkg.id, field, v))}
           onVendor={async (pkgs, vendor) => { for (const p of pkgs) if (!(await savePkg(p, { contractor: vendor.trim() }))) break; }}
-          onEdit={(pkg) => setEditing(pkg)} onDelete={(pkg) => setDeleting(pkg)} />
+          onEdit={(pkg) => setEditing(pkg)} onDelete={(pkg) => setDeleting(pkg)}
+          onAdd={(add, vendor) => setEditing({ add, vendor })} />
       ) : null}
       {data.packages.length ? (
         <ContractEntries packages={data.packages} entries={data.payments} canEdit={canEdit} busy={busy}
           onAdd={(e) => run(() => api.addContractEntry(pid!, e), `${e.kind === 'po' ? 'PO' : e.kind === 'invoice' ? 'Invoice' : 'Payment'} added`)}
           onDelete={(entryId) => run(() => api.deleteContractEntry(pid!, entryId), 'Entry deleted')} />
       ) : (
-        <Empty icon={<HandCoins className="h-8 w-8" />} title="No contracts yet" text="A contract is a vendor and the Master Schedule activities of its work. Its progress % comes from those activities; PO value, invoiced and paid are entered in the table." action={canEdit ? <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4" />Add contract</Button> : undefined} />
+        <Empty icon={<HandCoins className="h-8 w-8" />} title="No contracts yet" text="A contract is a vendor and the Master Schedule activities of its work. Its progress % comes from those activities; PO value, invoiced and paid are entered in the table." action={canEdit ? <div className="flex flex-wrap justify-center gap-2"><Button variant="outline" onClick={() => setEditing({ add: 'vendor' })}><UserPlus className="h-4 w-4" />Add vendor</Button><Button onClick={() => setEditing({ add: 'contract' })}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined} />
       )}
 
       {editing && (
         <PackageEditor
-          pkg={editing === 'new' ? null : editing}
+          pkg={'add' in editing ? null : editing}
+          mode={'add' in editing ? editing.add : 'contract'}
+          presetVendor={'add' in editing ? editing.vendor : undefined}
+          vendors={[...new Set(data.packages.map((p) => p.contractor.trim()).filter((v) => v && !/^n\/?a$/i.test(v)))]}
           sortNext={(data.packages.reduce((m, p) => Math.max(m, p.sort), 0) || 0) + 1}
           sections={sections}
           snoOf={(ids) => activities.filter((a) => ids.includes(a.activityId)).map((a) => Number(a.sNo))}
           onClose={() => setEditing(null)}
-          onSave={async (input) => { if (await run(() => api.saveContractPackage(pid!, input), 'Contract saved')) setEditing(null); }}
+          onSave={async (input) => { if (await run(() => api.saveContractPackage(pid!, input), 'add' in editing && editing.add === 'vendor' ? `Vendor ${input.contractor} added` : 'Contract saved')) setEditing(null); }}
           busy={busy}
         />
       )}
@@ -102,23 +107,32 @@ export default function ContractsView() {
 }
 
 
-function PackageEditor({ pkg, sortNext, sections, snoOf, onClose, onSave, busy }: {
-  pkg: ContractPackage | null; sortNext: number; sections: string[]; snoOf: (ids: string[]) => number[];
+function PackageEditor({ pkg, mode = 'contract', presetVendor, vendors = [], sortNext, sections, snoOf, onClose, onSave, busy }: {
+  pkg: ContractPackage | null; mode?: 'contract' | 'vendor'; presetVendor?: string; vendors?: string[];
+  sortNext: number; sections: string[]; snoOf: (ids: string[]) => number[];
   onClose: () => void; onSave: (p: PackageInput) => void; busy: boolean;
 }) {
+  const newVendor = !pkg && mode === 'vendor';
   const [name, setName] = useState(pkg?.name ?? '');
-  const [contractor, setContractor] = useState(pkg?.contractor ?? '');
+  const [contractor, setContractor] = useState(pkg?.contractor ?? presetVendor ?? '');
   const [snos, setSnos] = useState(pkg ? snoListText(snoOf(pkg.activityIds)) : '');
   const [secs, setSecs] = useState<string[]>(pkg?.sections ?? []);
   const [value, setValue] = useState(pkg?.contractValue == null ? '' : String(pkg.contractValue));
   const [note, setNote] = useState(pkg?.note ?? '');
   const parsed = snos.trim() ? parseSnoList(snos) : [];
-  const ok = !!name.trim() && parsed !== null; // no activities is allowed (e.g. Bay work: N/A)
+  const ok = !!name.trim() && parsed !== null && (!newVendor || !!contractor.trim()); // no activities is allowed (e.g. Bay work: N/A)
+  const vendorField = (
+    <Field label={newVendor ? 'Vendor name' : 'Vendor'} hint={newVendor ? 'The new vendor; then its first contract below' : 'Pick an existing vendor or type a new one'}>
+      <Input value={contractor} onChange={(e) => setContractor(e.target.value)} placeholder="Contractor / agency name" list="contract-vendors" autoFocus={newVendor} aria-label="Vendor" />
+      <datalist id="contract-vendors">{vendors.map((v) => <option key={v} value={v} />)}</datalist>
+    </Field>
+  );
   return (
-    <Modal open onClose={onClose} title={pkg ? `Edit contract — ${pkg.name}` : 'Add contract'}>
+    <Modal open onClose={onClose} title={pkg ? `Edit contract — ${pkg.name}` : newVendor ? 'Add vendor' : presetVendor ? `Add contract — ${presetVendor}` : 'Add contract'}>
       <div className="space-y-3">
-        <Field label="Contract"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Civil works" /></Field>
-        <Field label="Vendor"><Input value={contractor} onChange={(e) => setContractor(e.target.value)} placeholder="Contractor / agency name" /></Field>
+        {newVendor && vendorField}
+        <Field label={newVendor ? 'Contract (work of this vendor)' : 'Contract'}><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Civil works" autoFocus={!newVendor} aria-label="Contract" /></Field>
+        {!newVendor && vendorField}
         <Field label="Activities by S.No (as in the Master Schedule)" hint="e.g. 88-97 or 111, 112, 115-120">
           <Input value={snos} onChange={(e) => setSnos(e.target.value)} placeholder="88-97" className={parsed === null ? 'border-rose-500' : ''} />
         </Field>
@@ -138,7 +152,7 @@ function PackageEditor({ pkg, sortNext, sections, snoOf, onClose, onSave, busy }
           <Button loading={busy} disabled={!ok} onClick={() => onSave({
             id: pkg?.id, sort: pkg?.sort ?? sortNext, name: name.trim(), contractor: contractor.trim(), sNos: parsed ?? [], sections: secs,
             contractValue: value.trim() === '' ? null : Number(value.replace(/[,₹\s]/g, '')), note: note.trim(),
-          })}>Save contract</Button>
+          })}>{newVendor ? 'Save vendor' : 'Save contract'}</Button>
         </div>
       </div>
     </Modal>

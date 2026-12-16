@@ -4,8 +4,8 @@
 // by double-clicking. Balance = PO value − paid. No amount is ever filled in by the app.
 import { useMemo } from 'react';
 import clsx from 'clsx';
-import { Pencil, Trash2 } from 'lucide-react';
-import { Card } from '../ui';
+import { Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Button, Card } from '../ui';
 import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage } from '@/lib/contracts';
@@ -18,13 +18,15 @@ type Field = 'contractValue' | 'invoiced' | 'paid';
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
 const lakhTxt = shortRupees;
 
-export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete }: {
+export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete, onAdd }: {
   packages: ContractPackage[]; activities: Activity[]; canEdit: boolean;
   onAmount: (pkg: ContractPackage, field: Field, v: number | null) => Promise<unknown>;
   /** rename the vendor of these contracts */
   onVendor: (pkgs: ContractPackage[], vendor: string) => Promise<unknown>;
   onEdit: (pkg: ContractPackage) => void;
   onDelete: (pkg: ContractPackage) => void;
+  /** open the form to add a vendor, or a contract (for a given vendor) */
+  onAdd: (add: 'contract' | 'vendor', vendor?: string) => void;
 }) {
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
@@ -44,7 +46,8 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
       <VendorGraph vendors={vendors} />
 
 
-      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid or the vendor to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0">
+      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid or the vendor to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
+        right={canEdit ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => onAdd('vendor')}><UserPlus className="h-4 w-4" />Add vendor</Button><Button size="sm" onClick={() => onAdd('contract')}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}>
         <div className="overflow-x-auto">
           <table className={tableCls} data-testid="vendor-table">
             <thead>
@@ -61,6 +64,11 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                     {i === 0 && (
                       <td className={clsx(td, 'min-w-[170px] whitespace-normal align-top font-semibold text-white')} rowSpan={v.rows.length}>
                         <Editable value={r.pkg.contractor} canEdit={canEdit} label={`Vendor of ${r.pkg.name}`} onCommit={(x) => onVendor(v.rows.map((o) => o.pkg), String(x ?? ''))} />
+                        {canEdit && !/^n\/?a$/i.test(v.vendor.trim()) && (
+                          <button type="button" onClick={() => onAdd('contract', r.pkg.contractor)} className="mt-1 flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/10" title={`Add another contract for ${r.pkg.contractor}`}>
+                            <Plus className="h-3.5 w-3.5" />contract
+                          </button>
+                        )}
                       </td>
                     )}
                     <td className={clsx(td, 'min-w-[150px] whitespace-normal')}>{r.pkg.name}</td>
