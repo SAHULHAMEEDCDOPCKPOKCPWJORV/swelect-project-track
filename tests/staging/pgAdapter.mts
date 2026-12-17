@@ -30,7 +30,8 @@ export function pgAdapter(db: string): BackupDb {
   };
   return {
     async rpc<T>(fn: string, args: Record<string, unknown>) {
-      const a = Object.entries(args).map(([k, v]) => `${k} => ${val(v)}`).join(', ');
+      // p_exclude is a text[] (PostgREST turns a JSON list into an array); everything else object-like is jsonb
+      const a = Object.entries(args).map(([k, v]) => `${k} => ${k === 'p_exclude' && Array.isArray(v) ? `array[${v.map((x) => lit(String(x))).join(',')}]::text[]` : val(v)}`).join(', ');
       return JSON.parse(psql(db, `select public.${id(fn)}(${a})::text`)) as T;
     },
     async select(table, o) {

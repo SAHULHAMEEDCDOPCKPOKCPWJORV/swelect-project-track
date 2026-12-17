@@ -143,7 +143,8 @@ async function exportTable(db: BackupDb, t: CatTable, o: BackupOptions, redactio
     const rows: Row[] = [];
     const counts = new Set<number>();
     for (let off = 0; ; off += PAGE) {
-      const page = await db.rpc<{ count: number | string; rows: Row[] }>('swelect_backup_rows', { p_table: t.name, p_offset: off, p_limit: PAGE });
+      // the left-out columns (secrets, earlier backups' contents) are not even read: large tables page fast
+      const page = await db.rpc<{ count: number | string; rows: Row[] }>('swelect_backup_rows', { p_table: t.name, p_offset: off, p_limit: PAGE, p_exclude: [...drop] });
       counts.add(Number(page.count));
       rows.push(...page.rows);
       if (page.rows.length < PAGE) break;
