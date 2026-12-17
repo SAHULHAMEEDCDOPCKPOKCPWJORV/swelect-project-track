@@ -36,6 +36,7 @@ export const isManualPct = (a: QtyRow, mode: SectionMode | null | undefined) => 
 
 /** Progress % of one activity under the model (NA rows of quantity sections: the entered Progress %). */
 export function activityPct(a: Activity, mode: SectionMode): number | null {
+  if (a.notApplicable) return null; // NA activity: not counted
   if (mode === 'milestone') return a.approvedOn ? 100 : 0;
   const t = totalQty(a);
   if (t == null || isManualPct(a, mode)) return r1(Math.min(100, Math.max(0, Number(a.progressPercent) || 0)));

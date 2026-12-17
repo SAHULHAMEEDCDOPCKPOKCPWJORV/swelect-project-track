@@ -26,7 +26,7 @@ const actionColor = (l: AuditLog) => (l.action === 'LOGIN_FAILED' || l.action ==
 const FIELD: Record<string, string> = {
   progressPercent: 'Progress %', actualStartDate: 'Actual start', actualEndDate: 'Actual end', actualDuration: 'Actual duration', plannedStartDate: 'Planned start', plannedEndDate: 'Planned end',
   plannedDuration: 'Planned duration', completedQty: 'Completed qty', quantity: 'Total qty', uom: 'UOM', status: 'Status', remarks: 'Remarks', incharge: 'Incharge', delayReason: 'Delay reason',
-  approvedOn: 'Approved on', activityName: 'Activity name', section: 'Section', department: 'Department', progressMode: 'Progress mode', weightage: 'Weightage',
+  approvedOn: 'Approved on', notApplicable: 'Not applicable (NA)', activityName: 'Activity name', section: 'Section', department: 'Department', progressMode: 'Progress mode', weightage: 'Weightage',
 };
 const fieldText = (f?: string | null) => (f ? FIELD[f] ?? f : '');
 const isDate = (v?: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);

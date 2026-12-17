@@ -109,7 +109,7 @@ const bar = (pct: number, n = 10) => '█'.repeat(Math.round((Math.max(0, Math.m
 function activityRow(a: Activity, x: ExportCtx) {
   const m = x.an.byId.get(a.activityId)!;
   return [a.sNo, a.activityId, a.activityName, a.section, a.department, a.incharge || '', a.isMilestone ? 0 : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate),
-    a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent, m.status, m.delayDays, fmt(m.forecastEnd),
+    a.actualDuration ?? '', fmt(a.actualStartDate), fmt(a.actualEndDate), a.notApplicable ? 'NA' : a.progressPercent, a.notApplicable ? 'NA' : m.status, a.notApplicable ? '' : m.delayDays, a.notApplicable ? '' : fmt(m.forecastEnd),
     m.critical ? 'Yes' : '', a.delayReason || '', a.remarks,
     // quantity columns only for a project with automatic progress (Rajasthan)
     ...(x.project.progressModel ? [a.quantity ?? '', a.uom || '', a.bomQty ?? '', a.bomUom || '', a.qtyNa ? 'NA' : a.completedQty ?? '', a.approvedOn ? 'Approved' : ''] : [])];
@@ -335,7 +335,7 @@ export async function exportExcel(x: ExportCtx) {
       r++;
       for (const a of acts) {
         const m = x.an.byId.get(a.activityId)!;
-        const vals = [a.sNo, a.activityId, a.activityName, a.department, a.incharge || '', a.isMilestone ? '◆' : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate), fmt(a.actualStartDate), fmt(a.actualEndDate), a.progressPercent / 100, m.status];
+        const vals = [a.sNo, a.activityId, a.activityName, a.department, a.incharge || '', a.isMilestone ? '◆' : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate), fmt(a.actualStartDate), fmt(a.actualEndDate), a.notApplicable ? 'NA' : a.progressPercent / 100, a.notApplicable ? 'NA' : m.status];
         const row = ws.getRow(r);
         row.height = 18;
         vals.forEach((v, j) => {

@@ -8,7 +8,8 @@ export interface SectionStatusRow { key: string; total: number; done: Activity[]
 export const sharePct = (n: number, t: number) => (t ? Math.round((n / t) * 1000) / 10 : 0);
 
 /** 100% = completed, 1–99% = ongoing, 0% = not started; progress = the section's weighted progress. */
-export function sectionStatus(key: string, list: Activity[]): SectionStatusRow {
+export function sectionStatus(key: string, all: Activity[]): SectionStatusRow {
+  const list = all.filter((a) => !a.notApplicable); // NA activities are not counted
   const w = weightsFor(list);
   const progress = list.length ? list.reduce((x, a, i) => x + (w[i] * Math.min(100, Math.max(0, Number(a.progressPercent) || 0))) / 100, 0) : 0;
   return {

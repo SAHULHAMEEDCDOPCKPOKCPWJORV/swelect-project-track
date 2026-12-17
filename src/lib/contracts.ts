@@ -94,7 +94,7 @@ export function summarize(pkg: ContractPackage, acts: Activity[], payments: Cont
   return {
     pkg,
     lines,
-    progressPct: lines.length ? r2(lines.reduce((s, l) => s + l.progress, 0) / lines.length) : 0,
+    progressPct: ((ls) => (ls.length ? r2(ls.reduce((s, l) => s + l.progress, 0) / ls.length) : 0))(lines.filter((l) => !l.activity.notApplicable)), // NA activities not counted
     shareTotal,
     contractValue: cv,
     valueDone,

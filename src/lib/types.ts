@@ -80,6 +80,7 @@ export interface Activity {
   bomQty?: number | null; // material quantity from the SCM report, column "Qty (BoM/PR)": the total to be supplied, not a delivered quantity
   bomUom?: string; // unit of the BoM quantity
   qtyNa?: boolean | null;
+  notApplicable?: boolean | null; // NA in Progress %: the activity does not apply; no weightage, left out of progress
   pctManual?: boolean | null; // Progress % typed directly (until a completed quantity is entered again) // Completed Qty marked NA: not quantity based, Progress % entered directly
   completedQty?: number | null; // quantity completed / received and accepted (progress = completed ÷ quantity, projects with a progress model)
   approvedOn?: string | null; // date the final approval was officially received (approval milestones)
@@ -177,7 +178,7 @@ export const isViewOnly = (u: { email?: string } | null | undefined) => !!u?.ema
 export const ACTUALS_ONLY_EMAILS = ['user@swelectes.com'];
 export const isActualsOnly = (u: { email?: string } | null | undefined) => !!u?.email && ACTUALS_ONLY_EMAILS.includes(u.email.trim().toLowerCase());
 /** The only activity fields an actual-only account may change. */
-export const ACTUAL_FIELDS = ['actualStartDate', 'actualEndDate', 'actualDuration', 'progressPercent', 'status', 'incharge', 'delayReason', 'completedQty', 'approvedOn'] as const;
+export const ACTUAL_FIELDS = ['actualStartDate', 'actualEndDate', 'actualDuration', 'progressPercent', 'status', 'incharge', 'delayReason', 'completedQty', 'approvedOn', 'notApplicable'] as const;
 /** Open password-protected projects directly, without the project password (what they may change is unchanged). */
 export const LOCK_BYPASS_EMAILS = [MANAGEMENT_EMAIL, 'plan@swelectes.com'];
 export const bypassesProjectLock = (u: { email: string } | null | undefined) => !!u && LOCK_BYPASS_EMAILS.includes(u.email.trim().toLowerCase());

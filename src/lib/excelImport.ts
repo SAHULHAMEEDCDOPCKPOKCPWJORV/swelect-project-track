@@ -196,6 +196,7 @@ function readRows({ ws, row, cols, headers, rawHeaders }: { ws: { rowCount: numb
       const v = raw[i];
       if (v == null || v === '') continue;
       if (f.endsWith('Date')) values[f] = parseAnyDate(v);
+      else if (f === 'progressPercent' && typeof v === 'string' && /^\s*n\s*\/?\s*a\s*$/i.test(v)) (values as Record<string, unknown>)[f] = 'NA'; // not applicable
       else if (f === 'progressPercent' && typeof v === 'string' && /^(completed?|done|finished|closed)$/i.test(v.trim())) values[f] = 100;
       else if (f === 'progressPercent' && typeof v === 'string' && /^(not\s*started|pending|yet to start|nil|-)$/i.test(v.trim())) values[f] = 0;
       else if (f === 'plannedDuration' || f === 'actualDuration' || f === 'progressPercent') {

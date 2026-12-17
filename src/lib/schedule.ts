@@ -14,7 +14,9 @@ export const activityKey = (projectId: string, activityId: string) => `${project
  * with "NA" dates in the client's schedule) stay in the Master Schedule but are left out of the planned curve,
  * the critical path and delay figures until their dates are entered.
  */
-export const isPlanned = (a: { plannedStartDate?: string | null; plannedEndDate?: string | null }) => isValidIso(a.plannedStartDate) && isValidIso(a.plannedEndDate);
+export const isPlanned = (a: { plannedStartDate?: string | null; plannedEndDate?: string | null; notApplicable?: boolean | null }) => !a.notApplicable && isValidIso(a.plannedStartDate) && isValidIso(a.plannedEndDate);
+/** NA in Progress %: the activity does not apply. Like an undated one it carries no weight and is left out of progress. */
+export const isNotApplicable = (a: { notApplicable?: boolean | null }) => !!a.notApplicable;
 /** Earliest planned start / latest planned end of the planned activities (fallback when none have dates). */
 export const firstStart = (acts: { plannedStartDate?: string | null; plannedEndDate?: string | null }[], fallback: string) =>
   acts.filter(isPlanned).map((a) => a.plannedStartDate as string).reduce((x, y) => (x < y ? x : y), '9999-12-31').replace('9999-12-31', fallback);
@@ -81,9 +83,10 @@ export function topoOrder<T extends Linkable>(acts: T[], links: Map<string, stri
 }
 
 /** Duration-based weightage normalised to 100 across the project. */
-export function computeWeights<T extends { plannedDuration: number; isMilestone: boolean }>(acts: T[]): number[] {
-  const total = acts.reduce((s, a) => s + (a.isMilestone ? 0 : Math.max(0, a.plannedDuration)), 0) || 1;
-  return acts.map((a) => (a.isMilestone ? 0 : Math.round((Math.max(0, a.plannedDuration) / total) * 100 * 10000) / 10000));
+export function computeWeights<T extends { plannedDuration: number; isMilestone: boolean; notApplicable?: boolean | null }>(acts: T[]): number[] {
+  const dur = (a: T) => (a.isMilestone || a.notApplicable ? 0 : Math.max(0, a.plannedDuration)); // NA activities carry no weight
+  const total = acts.reduce((s, a) => s + dur(a), 0) || 1;
+  return acts.map((a) => Math.round((dur(a) / total) * 100 * 10000) / 10000);
 }
 
 /** Forward-pass planned dates from logic + durations, starting at projectStart. */
@@ -378,15 +381,15 @@ export interface WeightAudit {
 }
 
 /** Approved weightage normalised to 100. Falls back to duration weights only when none are approved, and says so. */
-export function weightAudit(acts: (Pick<Activity, 'weightage' | 'plannedDuration' | 'isMilestone'> & { plannedStartDate?: string | null; plannedEndDate?: string | null })[]): WeightAudit {
+export function weightAudit(acts: (Pick<Activity, 'weightage' | 'plannedDuration' | 'isMilestone'> & { plannedStartDate?: string | null; plannedEndDate?: string | null; notApplicable?: boolean | null })[]): WeightAudit {
   const warnings: string[] = [];
   if (!acts.length) return { weights: [], source: 'approved', rawSum: 0, warnings };
   // An activity without planned dates is not on the plan yet: it carries no weight until its dates are entered.
   const undated = (a: (typeof acts)[number]) => 'plannedStartDate' in a && !isPlanned(a);
   const w0 = (a: (typeof acts)[number]) => (Number.isFinite(Number(a.weightage)) && Number(a.weightage) > 0 ? Number(a.weightage) : 0);
   const raw = acts.map((a) => (undated(a) ? 0 : w0(a)));
-  const held = acts.filter(undated).reduce((s, a) => s + w0(a), 0);
-  if (held > 0) warnings.push(`${acts.filter((a) => undated(a) && w0(a) > 0).length} activities without planned dates (weightage ${held.toFixed(2)}) are left out until their dates are entered.`);
+  const held = acts.filter((a) => undated(a) && !a.notApplicable).reduce((s, a) => s + w0(a), 0);
+  if (held > 0) warnings.push(`${acts.filter((a) => undated(a) && !a.notApplicable && w0(a) > 0).length} activities without planned dates (weightage ${held.toFixed(2)}) are left out until their dates are entered.`);
   const bad = acts.filter((a) => !Number.isFinite(Number(a.weightage)) || Number(a.weightage) < 0).length;
   if (bad) warnings.push(`${bad} activities have a missing or negative weightage (treated as 0).`);
   const sum = raw.reduce((s, x) => s + x, 0);
@@ -535,6 +538,7 @@ export function computeKpis(acts: Activity[], cal: WorkCalendar, an: ProjectAnal
   let criticalDelays = 0;
   let maxDelay = 0;
   for (const a of acts) {
+    if (a.notApplicable) continue; // NA activities are not counted
     const m = an.byId.get(a.activityId)!;
     counts[m.status]++;
     if (m.critical && (m.status === 'Delayed' || m.status === 'On Hold')) criticalDelays++;
@@ -556,7 +560,7 @@ export function computeKpis(acts: Activity[], cal: WorkCalendar, an: ProjectAnal
     plannedExact: planned,
     spi: spiValid ? actual / planned : 1,
     spiValid,
-    total: acts.length,
+    total: acts.filter((a) => !a.notApplicable).length,
     completed: counts.Completed,
     inProgress: counts['In Progress'],
     notStarted: counts['Not Started'],

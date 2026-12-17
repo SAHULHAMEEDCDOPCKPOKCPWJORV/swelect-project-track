@@ -46,7 +46,7 @@ export default function ImportModal({ open, onClose }: { open: boolean; onClose:
   // Exact copy by default; optionally move holiday dates to the next working day (Sundays are working days).
   const snap = (d: unknown) => (isValidIso(d) ? (shift ? cal.nextWorking(d) : (d as string)) : null);
   const plan = useMemo(() => {
-    if (!parsed) return { rows: [] as { r: ImportRow; ps: string | null; pe: string | null; as: string | null; ae: string | null; pr: number | null; calc: boolean; moved: string[]; endFix: string | null }[], moved: 0, endFixed: 0 };
+    if (!parsed) return { rows: [] as { r: ImportRow; ps: string | null; pe: string | null; as: string | null; ae: string | null; pr: number | null; na: boolean; calc: boolean; moved: string[]; endFix: string | null }[], moved: 0, endFixed: 0 };
     let moved = 0;
     let endFixed = 0;
     const rows = parsed.rows.map((r) => {
@@ -77,10 +77,11 @@ export default function ImportModal({ open, onClose }: { open: boolean; onClose:
       if (as && ae && ae < as) ae = as;
       // Progress: copied from the sheet; only an empty cell is worked out from the actual dates.
       const today = todayIso();
-      const given = v.progressPercent == null ? null : Math.min(100, Math.max(0, Number(v.progressPercent)));
+      const na = (v.progressPercent as unknown) === 'NA'; // NA in the sheet: activity not applicable
+      const given = v.progressPercent == null || na ? null : Math.min(100, Math.max(0, Number(v.progressPercent)));
       let pr: number | null = given;
       let calc = false;
-      if (given == null && as) {
+      if (given == null && as && !na) {
         calc = true;
         if (as > today) pr = 0;
         else if (ae && ae <= today) pr = 100;
@@ -90,7 +91,7 @@ export default function ImportModal({ open, onClose }: { open: boolean; onClose:
         }
       }
       if (m.length) moved++;
-      return { r, ps, pe, as, ae, pr, calc, moved: m, endFix };
+      return { r, ps, pe, as, ae, pr, na, calc, moved: m, endFix };
     });
     return { rows, moved, endFixed };
   }, [parsed, cal, shift]);
@@ -102,7 +103,7 @@ export default function ImportModal({ open, onClose }: { open: boolean; onClose:
     let customN = activities.filter((a) => a.activityId.startsWith('CUS-')).length;
     const seen = new Set<string>();
     let order = 0;
-    for (const { r: row0, ps, pe, as, ae, pr } of plan.rows) {
+    for (const { r: row0, ps, pe, as, ae, pr, na } of plan.rows) {
       let r = row0;
       if (r.decision === 'SKIP') continue;
       const v = r.values;
@@ -116,7 +117,8 @@ export default function ImportModal({ open, onClose }: { open: boolean; onClose:
       if (as) p.actualStartDate = as;
       if (ae) p.actualEndDate = ae;
       // Actual dates are kept exactly as in the sheet; progress comes from the sheet or from those dates.
-      if (pr != null) {
+      if (na) p.notApplicable = true;
+      else if (pr != null) {
         p.progressPercent = pr;
         if (pr >= 100 && !ae) { const today = todayIso(); p.actualEndDate = pe && pe <= today ? pe : today; }
       }

@@ -192,7 +192,7 @@ export async function setPoSection(u: SessionUser, projectId: string, enabled: b
 
 const EDITABLE = [
   'activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate',
-  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus', 'completedQty', 'approvedOn',
+  'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'isMilestone', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'scmStatus', 'completedQty', 'approvedOn', 'notApplicable',
 ] as const;
 type Editable = (typeof EDITABLE)[number];
 
@@ -244,6 +244,7 @@ function cleanField(k: Editable, v: unknown): unknown {
     case 'scmStatus':
       return str(v, 200);
     case 'isMilestone':
+    case 'notApplicable':
       return !!v;
     case 'status':
       return v === 'On Hold' ? 'On Hold' : 'Active';
@@ -280,10 +281,14 @@ export async function updateActivities(
   const NOPE = 'Invalid: this account can only enter actual dates, actual duration, progress %, status, incharge and delay reason.';
   if (actualsOnly && (action !== 'edit' || (opts.deleteIds?.length ?? 0) > 0)) throw new HttpError(403, NOPE);
 
-  for (const p of patches ?? []) {
-    const aid = str(p.activityId, 40).toUpperCase();
+  for (const p0 of patches ?? []) {
+    const aid = str(p0.activityId, 40).toUpperCase();
     if (!aid) continue;
     let a = byId.get(aid);
+    // NA typed in Progress %: the activity is not applicable (left out of all progress). A number makes it applicable again.
+    const p: ActivityPatch = { ...p0 };
+    if ('progressPercent' in p && isNA(p.progressPercent)) { delete p.progressPercent; p.notApplicable = true; }
+    else if ('progressPercent' in p && !('notApplicable' in p) && a?.notApplicable && p.progressPercent !== '' && p.progressPercent != null) p.notApplicable = false;
     if (a && !canSeeActivity(u, a)) throw new HttpError(403, `${aid} belongs to ${a.department}. You can only edit ${u.department} activities.`);
     if (!a && actualsOnly) throw new HttpError(403, NOPE); // cannot add activities
     if (!a) {

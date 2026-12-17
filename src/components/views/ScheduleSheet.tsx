@@ -55,7 +55,10 @@ function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch 
     case 'actualEndDate':
       return { [k]: v ? (v as string) : null };
     case 'progressPercent':
-      return { progressPercent: Math.min(100, Math.max(0, Number(v) || 0)) };
+      if (isNA(v) || (typeof v === 'string' && /^\s*n/i.test(v))) return { notApplicable: true }; // NA (typing N is enough): the activity does not apply
+      if (v === '' || v == null) return { progressPercent: 0, notApplicable: false };
+      if (!Number.isFinite(Number(v))) return {}; // still typing
+      return { progressPercent: Math.min(100, Math.max(0, Number(v) || 0)), notApplicable: false };
     default:
       return { [k]: v } as Patch;
   }
@@ -83,7 +86,7 @@ export default function ScheduleSheet() {
   const canField = (k: string, a?: Activity) => canEdit && !(pm && k === 'progressPercent' && !(a && modeOf(merged(a).section) === 'quantity')) && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
   const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
   /** Progress shown for a row: calculated live from the (unsaved) quantities when the project has a progress model. */
-  const pctOf = (r: Activity): number | null => { const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
+  const pctOf = (r: Activity): number | null => { if (r.notApplicable) return null; const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
   const canPlan = canEdit && !actualsOnly;
   const dirty = Object.keys(draft).length;
   const byId = useMemo(() => new Map(activities.map((a) => [a.activityId, a])), [activities]);
@@ -137,7 +140,7 @@ export default function ScheduleSheet() {
   const vc = (a: Activity, k: string, type: 'date' | 'number' | 'text', display: React.ReactNode, cls: string, extra?: Record<string, unknown>) => {
     const r = merged(a);
     if (cell && cell.id === a.activityId && cell.k === k) {
-      const v = k === 'actualDuration' ? adOf(r) ?? '' : k === 'completedQty' && r.qtyNa ? 'NA' : (r as unknown as Record<string, unknown>)[k];
+      const v = k === 'actualDuration' ? adOf(r) ?? '' : k === 'completedQty' && r.qtyNa ? 'NA' : k === 'progressPercent' && r.notApplicable ? 'NA' : (r as unknown as Record<string, unknown>)[k];
       return (
         <td className="border-b border-solar-amber bg-solar-amber/10 p-0 ring-2 ring-inset ring-solar-amber">
           <input autoFocus className={clsx('sheet-input font-mono', type !== 'text' && 'text-center')} type={type} value={String(v ?? '')} list={k === 'incharge' ? 'incharge-list' : k === 'uom' ? 'uom-list' : undefined}
@@ -190,7 +193,7 @@ export default function ScheduleSheet() {
   const th = 'whitespace-nowrap border-b border-dark-600 px-3 py-3 text-left text-[13px] font-semibold';
   const cellIn = (a: Activity, k: string, type: 'date' | 'number' | 'text', extra?: Record<string, unknown>) => {
     const r = merged(a);
-    const v = k === 'actualDuration' ? adOf(r) ?? '' : (r as unknown as Record<string, unknown>)[k];
+    const v = k === 'actualDuration' ? adOf(r) ?? '' : k === 'progressPercent' && r.notApplicable ? 'NA' : (r as unknown as Record<string, unknown>)[k];
     const changed = draft[a.activityId] && (k in draft[a.activityId] || (k === 'actualDuration' && 'actualEndDate' in draft[a.activityId]));
     return (
       <td className={clsx('border-b border-dark-800 p-0', changed && 'bg-solar-amber/15')}>
@@ -263,9 +266,9 @@ export default function ScheduleSheet() {
       case 'adur': return (colEdit && canEdit ? cellIn(a, 'actualDuration', 'number', { min: 1, placeholder: 'auto' }) : vc(a, 'actualDuration', 'number', ad != null ? `${ad} d` : '—', 'border-b border-dark-800 text-center font-mono text-cyan-300', { min: 1 }));
       case 'astart': return (colEdit && canEdit ? cellIn(a, 'actualStartDate', 'date') : vc(a, 'actualStartDate', 'date', fmt(r.actualStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
       case 'aend': return (colEdit && canEdit ? cellIn(a, 'actualEndDate', 'date') : vc(a, 'actualEndDate', 'date', fmt(r.actualEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
-      case 'pct': return (colEdit && canEdit ? cellIn(a, 'progressPercent', 'number', { min: 0, max: 100 }) : (() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'number', pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : modeOf(r.section) !== 'quantity' ? 'Follows Approved / Not approved' : isQtyNA(r) ? 'Quantity NA: entered directly (double-click to edit)' : r.pctManual ? 'Typed directly (double-click to change). Enter a completed qty to calculate from quantity again.' : 'From completed ÷ total qty — or double-click to type a % directly'}>{pc}%{pm && r.pctManual && !isQtyNA(r) && modeOf(r.section) === 'quantity' ? <span className="ml-1 rounded bg-amber-500/15 px-1 font-sans text-[9px] font-bold uppercase text-amber-300">manual</span> : null}</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { min: 0, max: 100 }); })());
+      case 'pct': return (colEdit && canEdit ? cellIn(a, 'progressPercent', 'text', { inputMode: 'decimal', placeholder: '0–100 / NA', title: 'Progress % (0–100), or NA if the activity does not apply' }) : (() => { const pc = pctOf(r); return vc(a, 'progressPercent', 'text', r.notApplicable ? <span className="rounded bg-slate-500/20 px-1.5 py-0.5 font-sans text-xs font-bold text-slate-300" title="Not applicable: left out of all progress (double-click and type a % to count it again)">NA</span> : pc == null ? <span className="text-xs text-slate-500">N/A</span> : <span title={!pm ? undefined : modeOf(r.section) !== 'quantity' ? 'Follows Approved / Not approved' : isQtyNA(r) ? 'Quantity NA: entered directly (double-click to edit)' : r.pctManual ? 'Typed directly (double-click to change). Enter a completed qty to calculate from quantity again.' : 'From completed ÷ total qty — or double-click to type a % directly'}>{pc}%{pm && r.pctManual && !isQtyNA(r) && modeOf(r.section) === 'quantity' ? <span className="ml-1 rounded bg-amber-500/15 px-1 font-sans text-[9px] font-bold uppercase text-amber-300">manual</span> : null}</span>, clsx('border-b border-dark-800 text-center font-mono font-semibold', (pc ?? 0) >= 100 ? 'text-emerald-300' : (pc ?? 0) > 0 ? 'text-solar-gold' : 'text-slate-400'), { inputMode: 'decimal', placeholder: '0–100 / NA' }); })());
       case 'status': return <td className="border-b border-dark-800 px-2 text-center">
-                            <div className="flex items-center justify-center gap-1.5"><StatusBadge status={mm.status} />{mm.delayDays > 0 && <span className="font-mono text-[11px] text-brand-rose">+{mm.delayDays}d</span>}</div>
+                            <div className="flex items-center justify-center gap-1.5">{r.notApplicable ? <span className="rounded-full bg-slate-500/20 px-2 py-0.5 text-xs font-bold text-slate-300" title="Not applicable: not counted">NA</span> : <><StatusBadge status={mm.status} />{mm.delayDays > 0 && <span className="font-mono text-[11px] text-brand-rose">+{mm.delayDays}d</span>}</>}</div>
                           </td>;
       case 'incharge': return (colEdit && canField('incharge') ? <td className={clsx('border-b border-dark-800 p-0', draft[a.activityId] && 'incharge' in draft[a.activityId] && 'bg-solar-amber/15')}>
                                 <input className="sheet-input min-w-[150px]" list="incharge-list" placeholder="Name" value={r.incharge ?? ''} onChange={(e) => change(a, 'incharge', e.target.value)} />
@@ -396,7 +399,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const canReviseQty = !project?.progressModel || hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
   const save = async () => {
     const p: Record<string, unknown> = {};
-    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'completedQty', 'approvedOn', 'pctManual'] as const)
+    for (const k of ['activityName', 'section', 'department', 'plannedDuration', 'plannedStartDate', 'plannedEndDate', 'actualStartDate', 'actualEndDate', 'progressPercent', 'status', 'remarks', 'incharge', 'delayReason', 'inchargePerf', 'quantity', 'uom', 'bomQty', 'bomUom', 'completedQty', 'approvedOn', 'pctManual', 'notApplicable'] as const)
       if (String(r[k] ?? '') !== String(init[k] ?? '')) p[k] = r[k];
     if (!Object.keys(p).length) return onClose();
     setBusy('save');
@@ -432,13 +435,13 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         {pmMode === 'quantity' ? (
           <Field label={isQtyNA(r) ? 'Progress % (NA — enter directly)' : r.pctManual ? 'Progress % (typed directly)' : 'Progress % (from quantity — or type to set directly)'}>
             <div className="flex gap-2">
-              <Input className="w-full" type="number" min={0} max={100} step="any" value={isManualPct(r, pmMode) ? r.progressPercent : pmPct ?? 0} onChange={(e) => set('progressPercent', e.target.value)} />
+              <Input className="w-full" inputMode="decimal" placeholder="0–100 or NA" value={r.notApplicable ? 'NA' : isManualPct(r, pmMode) ? r.progressPercent : pmPct ?? 0} onChange={(e) => set('progressPercent', e.target.value)} />
               {r.pctManual && !isQtyNA(r) && <Button variant="outline" title="Calculate from completed ÷ total quantity again" onClick={() => setR((cur) => ({ ...cur, pctManual: false, progressPercent: act.progressPercent }) as Activity)}>Use qty</Button>}
             </div>
           </Field>
         ) : pmMode ? (
           <Field label="Progress % (automatic)"><Input className="w-full" disabled value={pmPct == null ? 'N/A – no total quantity' : `${pmPct}%`} title="Calculated from the quantities / approval date" /></Field>
-        ) : <Field label="Progress %"><Input className="w-full" type="number" min={0} max={100} value={r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} /></Field>}
+        ) : <Field label="Progress % (or NA)"><Input className="w-full" inputMode="decimal" placeholder="0–100 or NA" value={r.notApplicable ? 'NA' : r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} title="Type NA if this activity does not apply: it is then left out of all progress" /></Field>}
         {pmMode === 'quantity' && totalQty(r) != null && <Field label={`${/procurement/i.test(r.section) ? 'Qty (BoM/PR) received & accepted' : 'Completed qty'}${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" value={r.completedQty ?? ''} placeholder="0 (or NA: enter Progress % directly)" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
         {pmMode === 'milestone' && <Field label="Final approval"><Select value={r.approvedOn ? 'yes' : 'no'} onChange={(e) => set('approvedOn', e.target.value === 'yes' ? act.approvedOn || todayIso() : null)}><option value="no">Not approved</option><option value="yes">✓ Approved</option></Select></Field>}
         {project?.progressModel && <>

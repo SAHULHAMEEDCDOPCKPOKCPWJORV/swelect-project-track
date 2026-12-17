@@ -33,7 +33,8 @@ export interface VendorRow {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Weighted progress of a set of activities (weightage; plain average when no weights). null when there are none. */
-export function weightedProgress(acts: Activity[]): number | null {
+export function weightedProgress(all: Activity[]): number | null {
+  const acts = all.filter((a) => !a.notApplicable); // NA activities are not counted
   if (!acts.length) return null;
   const w = acts.reduce((s, a) => s + (a.weightage > 0 ? a.weightage : 0), 0);
   const p = (a: Activity) => Math.min(100, Math.max(0, Number(a.progressPercent) || 0));
