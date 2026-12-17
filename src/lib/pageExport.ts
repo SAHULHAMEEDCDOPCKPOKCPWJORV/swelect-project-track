@@ -46,6 +46,31 @@ export function manpowerCtx(d: ManpowerData, activities: Activity[]): ManpowerEx
 
 const need = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`Open a project first (${what})`); return v; };
 
+/** The Excel workbook of a page (not downloaded): the same sheets as the Excel download. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function fillWorkbook(page: ExportPage, d: PageExportDeps, mp: ManpowerExportCtx | null, ct: ContractsCtx | null, parts: string[]): Promise<any> {
+  const all = page === 'schedule';
+  const want = (p: ExportPage) => all || page === p || (p === 'dashboard' && page === 'overall');
+  const { newWorkbook, addReportSheets } = await import('./exportExcel');
+  const wb = await newWorkbook();
+  const rp = { dashboard: want('dashboard'), gantt: want('gantt'), schedule: all, delays: want('delays') };
+  if (rp.dashboard || rp.gantt || rp.schedule || rp.delays) { await addReportSheets(wb, need(d.report, 'report'), rp); parts.push('schedule report'); }
+  if (mp) { (await import('./manpowerExport')).addManpowerSheets(wb, mp, all ? 'Manpower ' : ''); parts.push('manpower'); }
+  if (ct) { (await import('./contractsReport')).addContractSheets(wb, ct); parts.push('contracts'); }
+  if (page === 'projects') { (await import('./pageReports')).addProjectsSheet(wb, d.projects); parts.push('projects'); }
+  return wb;
+}
+
+/** The combined Excel workbook of the open project (all pages, as the Master Schedule Excel download), not downloaded. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function projectWorkbook(d: PageExportDeps): Promise<any> {
+  const mp = d.canManpower && d.project ? await d.loadManpower(d.project.id).then((m) => manpowerCtx(m, d.activities ?? [])).catch(() => null) : null;
+  const ct = d.canContracts && d.project && d.report
+    ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch(() => null)
+    : null;
+  return fillWorkbook('schedule', d, mp, ct, []);
+}
+
 /** Download the given page as Excel or PDF. Returns a short description of what was downloaded. */
 export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: PageExportDeps): Promise<string> {
   const name = d.project?.name ?? 'Projects';
@@ -63,14 +88,8 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
 
   const parts: string[] = [];
   if (kind === 'xlsx') {
-    const { newWorkbook, finishWorkbook, addReportSheets } = await import('./exportExcel');
-    const wb = await newWorkbook();
-    const rp = { dashboard: want('dashboard'), gantt: want('gantt'), schedule: all, delays: want('delays') };
-    if (rp.dashboard || rp.gantt || rp.schedule || rp.delays) { await addReportSheets(wb, r(), rp); parts.push('schedule report'); }
-    if (mp) { (await import('./manpowerExport')).addManpowerSheets(wb, mp, all ? 'Manpower ' : ''); parts.push('manpower'); }
-    if (ct) { (await import('./contractsReport')).addContractSheets(wb, ct); parts.push('contracts'); }
-    const pr = await import('./pageReports');
-    if (page === 'projects') { pr.addProjectsSheet(wb, d.projects); parts.push('projects'); }
+    const { finishWorkbook } = await import('./exportExcel');
+    const wb = await fillWorkbook(page, d, mp, ct, parts);
     await finishWorkbook(wb, file);
   } else {
     const { newPdf, finishPdf } = await import('./pdfKit');

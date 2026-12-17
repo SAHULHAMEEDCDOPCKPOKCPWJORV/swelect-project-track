@@ -5,6 +5,7 @@
 //   5 section-wise progress (planned vs actual) · 6 section status (completed / ongoing / not started)
 //   7 last two weeks work · 8 manpower (when the account sees Manpower and there are entries)
 //   9 contractors & payments (only for accounts that see Contractor & Payments) · 10 critical activities · 11 road to COD
+//   then the project's Excel download (all pages), every sheet converted to slides (excelToPptx)
 import type PptxGenJS from 'pptxgenjs';
 import { fmt } from './calendar';
 import type { PageExportDeps } from './pageExport';
@@ -409,6 +410,23 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
     ])], tableOpts(M, ty + 0.42, CW, [0.7, 5.0, 3.8, 1.35, CW - 10.85], rh));
     txt(s, 'Thank you', { x: W - M - 3, y: 6.62, w: 3, h: 0.3, fontSize: 12, bold: true, color: HEX.green, align: 'right' });
     made.push('road to COD');
+  }
+
+  // 12+ ─ The project's Excel download (all pages), sheet by sheet ───────────
+  {
+    const { projectWorkbook } = await import('./pageExport');
+    const wb = await projectWorkbook({ ...d, report: x });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const names = (wb.worksheets as any[]).map((w) => String(w.name)).filter((n) => n !== 'Empty');
+    if (names.length) {
+      const s = slide('Project data: the Excel download as slides', 'The following slides are the sheets of the project\'s Excel download (Master Schedule: all pages), converted sheet by sheet: charts first, then the table with its colours.');
+      const half = Math.ceil(names.length / 2);
+      [names.slice(0, half), names.slice(half)].forEach((list, c) => txt(s, list.map((n, i) => ({ text: `${c * half + i + 1}.  ${n}`, options: { breakLine: i < list.length - 1 } })),
+        { x: M + c * (CW / 2), y: TOP + 0.1, w: CW / 2 - 0.2, h: CH - 0.2, fontSize: names.length > 24 ? 12 : 15, color: HEX.body, valign: 'top', paraSpaceAfter: 4 }));
+      const { addWorkbookSlides } = await import('./excelToPptx');
+      addWorkbookSlides(pres, wb, { masterName: 'SW_CONTENT' });
+      made.push(`Excel data (${names.length} sheets)`);
+    }
   }
 
   // The zip pptxgenjs writes has folder entries, which some cloud drives (OneDrive / SharePoint) refuse: drop them.
