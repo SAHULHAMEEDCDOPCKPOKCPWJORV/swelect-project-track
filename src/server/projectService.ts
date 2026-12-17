@@ -252,7 +252,7 @@ function cleanField(k: Editable, v: unknown): unknown {
   }
 }
 
-export type ActivityPatch = Partial<Record<Editable, unknown>> & { activityId: string };
+export type ActivityPatch = Partial<Record<Editable, unknown>> & { activityId: string; insertAfter?: string };
 
 /** Apply edits (and new custom activities), recompute derived fields, persist, write audit trail. */
 export async function updateActivities(
@@ -451,7 +451,8 @@ export async function updateActivities(
     const before = new Map(current.map((a) => [a.activityId, a.section]));
     const moved = new Set(list.filter((a) => before.get(a.activityId) !== a.section).map((a) => a.activityId));
     if (moved.size || deleteIds.length) {
-      for (const a of renumberBySection(list, moved)) { touched.add(a.activityId); a.updatedBy = u.email; }
+      const after = new Map((patches ?? []).filter((p) => p && typeof p.insertAfter === 'string' && p.insertAfter).map((p) => [str(p.activityId, 40).toUpperCase(), str(p.insertAfter, 40).toUpperCase()]));
+      for (const a of renumberBySection(list, moved, after)) { touched.add(a.activityId); a.updatedBy = u.email; }
       list = list.sort((a, b) => a.sNo - b.sNo);
     }
   }

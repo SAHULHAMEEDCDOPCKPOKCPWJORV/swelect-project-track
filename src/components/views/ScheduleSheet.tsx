@@ -12,7 +12,7 @@ import { DEPARTMENTS } from '@/lib/types';
 import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
-import { firstStart, lastEnd, weightsFor, type ActivityMetrics } from '@/lib/schedule';
+import { INSERT_AT_START, firstStart, lastEnd, weightsFor, type ActivityMetrics } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
 import { activityPct, isManualPct, isNA, isQtyNA, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
@@ -481,6 +481,10 @@ export function AddActivityModal({ open, onClose, initialSection = CUSTOM_SECTIO
   const [f, setF] = useState({ activityName: '', section: initialSection, department: user.department, plannedStartDate: project?.plannedStartDate ?? '', plannedDuration: 5 });
   const [busy, setBusy] = useState(false);
   const secList = projectSectionList(activities);
+  const inSec = activities.filter((a) => a.section === f.section).sort((a, b) => a.sNo - b.sNo);
+  const [after, setAfter] = useState(''); // '' = after the last activity of the section
+  const afterId = after && (after === INSERT_AT_START || inSec.some((a) => a.activityId === after)) ? after : '';
+  const newSno = !inSec.length ? Math.max(0, ...activities.map((a) => a.sNo)) + 1 : afterId === INSERT_AT_START ? inSec[0].sNo : (afterId ? inSec.find((a) => a.activityId === afterId)! : inSec[inSec.length - 1]).sNo + 1;
   const nextId = () => {
     const ids = new Set(activities.map((a) => a.activityId));
     let n = activities.filter((a) => a.activityId.startsWith('CUS-')).length;
@@ -493,7 +497,7 @@ export function AddActivityModal({ open, onClose, initialSection = CUSTOM_SECTIO
     if (!f.activityName.trim()) return toast('Activity name required', 'err');
     setBusy(true);
     try {
-      applyUpdate(await api.updateActivities(project!.id, { activities: [{ activityId: nextId(), ...f, plannedEndDate: end }] as never }));
+      applyUpdate(await api.updateActivities(project!.id, { activities: [{ activityId: nextId(), ...f, plannedEndDate: end, ...(afterId ? { insertAfter: afterId } : {}) }] as never }));
       toast('Activity added');
       onClose();
     } catch (e) {
@@ -508,6 +512,12 @@ export function AddActivityModal({ open, onClose, initialSection = CUSTOM_SECTIO
         <div className="sm:col-span-2"><Field label="Activity name"><Input className="w-full" value={f.activityName} onChange={(e) => setF({ ...f, activityName: e.target.value })} /></Field></div>
         <Field label="Section"><Select value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>{secList.map((s, i) => <option key={s} value={s}>{s === CUSTOM_SECTION ? s : `${i + 1}. ${s}`}</option>)}</Select></Field>
         <Field label="Department"><Select value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
+        <div className="sm:col-span-2"><Field label="Insert after S.No"><Select aria-label="Insert after S.No" value={afterId} onChange={(e) => setAfter(e.target.value)} disabled={!inSec.length}>
+          {inSec.length ? <option value="">{`After ${inSec[inSec.length - 1].sNo}. ${inSec[inSec.length - 1].activityName} (end of section)`}</option> : <option value="">New section: at the end</option>}
+          {inSec.length > 0 && <option value={INSERT_AT_START}>{`At the start of the section (before ${inSec[0].sNo})`}</option>}
+          {inSec.slice(0, -1).map((a) => <option key={a.activityId} value={a.activityId}>{`After ${a.sNo}. ${a.activityName}`}</option>)}
+        </Select></Field>
+        <p className="mt-1 text-xs text-slate-400">New activity becomes S.No <b className="font-mono text-solar-gold">{newSno}</b>; the activities below move down by one.</p></div>
         <Field label="Planned start"><Input className="w-full" type="date" value={f.plannedStartDate} onChange={(e) => setF({ ...f, plannedStartDate: e.target.value })} /></Field>
         <Field label="Duration (working days)"><Input className="w-full" type="number" min={0} value={f.plannedDuration} onChange={(e) => setF({ ...f, plannedDuration: Number(e.target.value) })} /></Field>
       </div>

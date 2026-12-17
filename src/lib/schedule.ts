@@ -760,15 +760,24 @@ export function fillSuccessorStarts(acts: Activity[], before: Activity[], cal: W
   return out;
 }
 
+/** "Insert after" value for the first place in a section. */
+export const INSERT_AT_START = '^';
+
 /**
  * Renumber S.No so each moved (added or re-sectioned) activity sits right after the last activity of its section;
- * the others keep their order. A section new to the project goes at the end. Returns the activities whose S.No changed.
+ * (or right after a chosen activity of that section, or at its start); the others keep their order. A section new
+ * to the project goes at the end. Returns the activities whose S.No changed.
  */
-export function renumberBySection<T extends Pick<Activity, 'activityId' | 'sNo' | 'section'>>(acts: T[], moved: Set<string>): T[] {
+export function renumberBySection<T extends Pick<Activity, 'activityId' | 'sNo' | 'section'>>(acts: T[], moved: Set<string>, after: Map<string, string> = new Map()): T[] {
   const order = acts.filter((a) => !moved.has(a.activityId)).sort((x, y) => x.sNo - y.sNo);
   for (const m of acts.filter((a) => moved.has(a.activityId)).sort((x, y) => x.sNo - y.sNo)) {
-    const at = order.map((a) => a.section).lastIndexOf(m.section);
-    order.splice(at < 0 ? order.length : at + 1, 0, m);
+    // A chosen place: right after that activity of the same section, or at the start of the section.
+    const want = after.get(m.activityId);
+    let at: number | null = null;
+    if (want === INSERT_AT_START) { const first = order.findIndex((a) => a.section === m.section); if (first >= 0) at = first - 1; }
+    else if (want) { const k = order.findIndex((a) => a.activityId === want && a.section === m.section); if (k >= 0) at = k; }
+    if (at == null) { const l = order.map((a) => a.section).lastIndexOf(m.section); at = l < 0 ? order.length - 1 : l; }
+    order.splice(at + 1, 0, m);
   }
   const changed: T[] = [];
   order.forEach((a, i) => { if (a.sNo !== i + 1) { a.sNo = i + 1; changed.push(a); } });

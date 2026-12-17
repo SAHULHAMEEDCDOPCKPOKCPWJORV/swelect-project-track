@@ -24,3 +24,15 @@ test('a new section goes at the end; gaps after a delete close', () => {
   renumberBySection(r, new Set(['C1']));
   assert.deepEqual(r.map((a) => [a.activityId, a.sNo]), [['A1', 1], ['B1', 2], ['B2', 3], ['C1', 4]]);
 });
+
+test('a chosen place: right after that activity, or at the start of the section', () => {
+  const r = [...rows(), { activityId: 'NEW', sNo: 5, section: 'S6' }];
+  renumberBySection(r, new Set(['NEW']), new Map([['NEW', 'B1']]));
+  assert.deepEqual(ids(r), ['A1', 'A2', 'B1', 'NEW', 'B2']);
+  const q = [...rows(), { activityId: 'NEW', sNo: 5, section: 'S6' }];
+  renumberBySection(q, new Set(['NEW']), new Map([['NEW', '^']]));
+  assert.deepEqual(ids(q), ['A1', 'A2', 'NEW', 'B1', 'B2']);
+  const w = [...rows(), { activityId: 'NEW', sNo: 5, section: 'S6' }];
+  renumberBySection(w, new Set(['NEW']), new Map([['NEW', 'A1']])); // another section's activity: end of its own section
+  assert.deepEqual(ids(w), ['A1', 'A2', 'B1', 'B2', 'NEW']);
+});
