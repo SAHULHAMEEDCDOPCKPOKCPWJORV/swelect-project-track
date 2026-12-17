@@ -101,10 +101,6 @@ export function addManpowerSheets(wb: import('exceljs').Workbook, x: ManpowerExp
     tr.font = { bold: true };
   }
 
-  // 7. Holiday calendar used
-  const h = sheet('Holiday Calendar');
-  head(h, [{ h: 'Date', w: 12 }, { h: 'Day', w: 11 }, { h: 'Holiday', w: 46 }, { h: 'Source', w: 24 }, { h: 'Reference', w: 46 }, { h: 'Status', w: 11 }, { h: 'Approved by', w: 24 }]);
-  for (const x2 of x.holidays) h.addRow([dmy(x2.date), new Date(`${x2.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), x2.name, x2.source, x2.reference ?? '', x2.status, x2.approvedBy ?? '']);
 }
 
 const clean = (v: unknown) => String(v ?? '').replace(/[–—]/g, '-').replace(/[÷]/g, '/').replace(/[≥]/g, '>=').replace(/[^\x00-\xFF]/g, '');

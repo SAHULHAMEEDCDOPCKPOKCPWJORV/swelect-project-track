@@ -2,8 +2,8 @@
 // Page-wise downloads. The header's Excel / PDF buttons download the page that is open:
 //   Project Dashboard / Overall Dashboard → dashboard sheets / pages      Gantt Chart → the Gantt chart
 //   Delays & Hold Impact → delays and critical activities                 Manpower → manpower records
-//   Contractor & Payments → vendor-wise contracts, PO / invoice / payments Holiday Calendar → the holidays
-//   Project Storage → the project list
+//   Contractor & Payments → vendor-wise contracts, PO / invoice / payments
+//   Project Storage → the project list (the holiday calendars are not in any download)
 //   Master Schedule → everything above in one workbook / one PDF (all pages combined).
 import type { Activity, Holiday, Project } from './types';
 import type { ExportCtx } from './exportExcel';
@@ -14,10 +14,10 @@ import type { ManpowerData } from './api';
 import { activityViews, dashboardOf, DEFAULT_MANPOWER_LABEL, manpowerActivities } from './manpower';
 import { fileSafe } from './pdfKit';
 
-export type ExportPage = 'schedule' | 'dashboard' | 'overall' | 'gantt' | 'delays' | 'manpower' | 'contracts' | 'calendar' | 'projects';
-export const EXPORT_PAGES: ExportPage[] = ['schedule', 'dashboard', 'overall', 'gantt', 'delays', 'manpower', 'contracts', 'calendar', 'projects'];
+export type ExportPage = 'schedule' | 'dashboard' | 'overall' | 'gantt' | 'delays' | 'manpower' | 'contracts' | 'projects';
+export const EXPORT_PAGES: ExportPage[] = ['schedule', 'dashboard', 'overall', 'gantt', 'delays', 'manpower', 'contracts', 'projects'];
 export const PAGE_NAME: Record<ExportPage, string> = {
-  schedule: 'All_pages', dashboard: 'Dashboard', overall: 'Overall_Dashboard', gantt: 'Gantt_Chart', delays: 'Delays_and_Hold', manpower: 'Manpower', contracts: 'Contractor_Payments', calendar: 'Holiday_Calendar', projects: 'Projects',
+  schedule: 'All_pages', dashboard: 'Dashboard', overall: 'Overall_Dashboard', gantt: 'Gantt_Chart', delays: 'Delays_and_Hold', manpower: 'Manpower', contracts: 'Contractor_Payments', projects: 'Projects',
 };
 
 export interface PageExportDeps {
@@ -70,7 +70,6 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
     if (mp) { (await import('./manpowerExport')).addManpowerSheets(wb, mp, all ? 'Manpower ' : ''); parts.push('manpower'); }
     if (ct) { (await import('./contractsReport')).addContractSheets(wb, ct); parts.push('contracts'); }
     const pr = await import('./pageReports');
-    if (want('calendar')) { pr.addHolidaySheet(wb, d.holidays); parts.push('holidays'); }
     if (page === 'projects') { pr.addProjectsSheet(wb, d.projects); parts.push('projects'); }
     await finishWorkbook(wb, file);
   } else {
@@ -83,7 +82,6 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
     if (want('delays')) { await (await import('./exportPdf')).drawReportPdf(s, r(), { delays: true }); parts.push('delays'); }
     if (mp) { await (await import('./manpowerExport')).drawManpowerPdf(s, mp); parts.push('manpower'); }
     if (ct) { await (await import('./contractsReport')).drawContractsPdf(s, ct); parts.push('contracts'); }
-    if (want('calendar')) { await pr.drawHolidaysPdf(s, d.holidays, name, d.today); parts.push('holidays'); }
     if (page === 'projects') { await pr.drawProjectsPdf(s, d.projects, d.today); parts.push('projects'); }
     finishPdf(s, file);
   }

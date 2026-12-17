@@ -542,23 +542,6 @@ export async function addReportSheets(wb: WS, x: ExportCtx, parts: ExcelParts) {
     colourStatus(ws, top + 1, late.length, 5);
   }
 
-  // 7. AI Duration Impact & Protocols
-  if (parts.delays) {
-    const ws = wb.addWorksheet('AI Duration Impact & Protocols');
-    title(ws, 'AI-assisted Duration Impact Analysis & Recovery Protocols', `${stamp} · Health: ${x.report.health}`, 12, '#f43f5e');
-    let r = 4;
-    ws.getCell(r, 1).value = x.report.headline;
-    ws.getCell(r, 1).font = { bold: true, size: 12 };
-    r++;
-    for (const s of x.report.summary) { ws.getCell(r++, 1).value = `• ${s}`; }
-    r++;
-    r = table(ws, r, [{ h: 'Activity ID', w: 11 }, { h: 'Activity', w: 42 }, { h: 'Section', w: 26 }, { h: 'Dept', w: 7 }, { h: 'Severity', w: 10 }, { h: 'Status', w: 11 }, { h: 'Delay (wd)', w: 9 },
-      { h: 'Own slip', w: 9 }, { h: 'Float', w: 7 }, { h: 'Finish impact (wd)', w: 10 }, { h: 'Crash factor', w: 9 }, { h: 'Recovery protocol', w: 80 }],
-      x.report.risks.map((q) => [q.activityId, q.activityName, q.section, q.department, q.severity, q.status, q.delayDays, q.ownSlip, q.totalFloat, q.finishImpact, q.crashFactor, q.mitigation.join(' | ')]), '#f43f5e');
-    ws.getCell(r, 1).value = 'Recommendations';
-    ws.getCell(r, 1).font = { bold: true, size: 12 };
-    x.report.recommendations.forEach((t, i) => (ws.getCell(r + 1 + i, 1).value = `${i + 1}. ${t}`));
-  }
 
   // 8. One sheet per section, in the section colour
   if (parts.dashboard) x.sections.forEach((s, i) => {

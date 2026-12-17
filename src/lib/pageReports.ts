@@ -1,8 +1,8 @@
 'use client';
 // Excel sheets and PDF pages for the pages that had no download of their own:
-//   Master Schedule register (PDF), Gantt chart (PDF), Holiday Calendar, Activity History and the project list.
+//   Master Schedule register (PDF), Gantt chart (PDF), Activity History and the project list.
 // All of them draw into a shared workbook / PDF document, so the Master Schedule's combined download can hold them.
-import type { Activity, AuditLog, Holiday, Project } from './types';
+import type { Activity, AuditLog, Project } from './types';
 import type { ExportCtx } from './exportExcel';
 import { fmt } from './calendar';
 import { isPlanned } from './schedule';
@@ -135,29 +135,6 @@ export function drawGanttPdf(s: PdfSession, x: ExportCtx) {
     }
     if (todayX != null) { doc.setDrawColor(225, 29, 72); doc.setLineWidth(0.4); doc.line(todayX, TOP - 4, todayX, y); }
   }
-}
-
-// ── Holiday calendar ──────────────────────────────────────────────────────
-const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function addHolidaySheet(wb: any, holidays: Holiday[], name = 'Holiday Calendar') {
-  const ws = wb.addWorksheet(name.slice(0, 31));
-  ws.columns = [{ header: 'Date', width: 13 }, { header: 'Day', width: 12 }, { header: 'Holiday', width: 44 }, { header: 'Type', width: 14 }];
-  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B33' } };
-  for (const h of [...holidays].sort((a, b) => a.date.localeCompare(b.date))) ws.addRow([fmt(h.date), weekday(h.date), h.name, h.type]);
-  ws.addRow([]);
-  ws.addRow(['All 7 days are working days (Sundays included); only these holidays are skipped in the working calendar.']);
-}
-export async function drawHolidaysPdf(s: PdfSession, holidays: Holiday[], projectName: string, today: string) {
-  const { autoTable } = await import('jspdf-autotable');
-  nextPage(s);
-  banner(s, 'Holiday Calendar', `${projectName}  |  ${fmt(today)}`, 'All 7 days are working days (Sundays included); only these holidays are skipped.');
-  autoTable(s.doc, {
-    startY: 28, theme: 'grid', styles: { fontSize: 8.5 }, headStyles: { fillColor: NAVY },
-    head: [['Date', 'Day', 'Holiday', 'Type']],
-    body: [...holidays].sort((a, b) => a.date.localeCompare(b.date)).map((h) => [fmt(h.date), weekday(h.date), clean(h.name), clean(h.type)]),
-  });
 }
 
 // ── Activity history ──────────────────────────────────────────────────────

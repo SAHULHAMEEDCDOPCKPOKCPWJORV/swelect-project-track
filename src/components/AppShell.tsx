@@ -370,7 +370,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   };
   /** Excel / PDF of the page that is open (Master Schedule: every page combined). */
   const exportFile = async (kind: 'pdf' | 'xlsx', page: ExportPage = (EXPORT_PAGES as string[]).includes(view) ? (view as ExportPage) : 'schedule') => {
-    if (page !== 'projects' && page !== 'calendar' && (!project || !model)) return toast('Open a project first', 'err');
+    if (page !== 'projects' && (!project || !model)) return toast('Open a project first', 'err');
     setBusy(kind);
     try {
       const report = project && model ? { project, activities: visible, cal: model.cal, today: model.today, an: model.an, kpis: model.kpis, sections: model.sections, depts: model.depts, curve: model.curve, hist: model.hist, validation: model.validation, report: generateReport(project, visible, model.an, model.kpis, model.sections, model.depts), user: user.email } : undefined;
