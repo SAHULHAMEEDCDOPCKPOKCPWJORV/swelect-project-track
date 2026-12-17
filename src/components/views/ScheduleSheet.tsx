@@ -13,7 +13,6 @@ import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
 import { INSERT_AT_START, firstStart, lastEnd, weightsFor, type ActivityMetrics } from '@/lib/schedule';
-import { generateReport } from '@/lib/report';
 import { activityPct, isManualPct, isNA, isQtyNA, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
@@ -66,7 +65,7 @@ function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch 
 const actualDur = (cal: WorkCalendar, a: Activity) => (a.actualStartDate && a.actualEndDate && a.actualEndDate >= a.actualStartDate ? cal.countWorking(a.actualStartDate, a.actualEndDate) : null);
 
 export default function ScheduleSheet() {
-  const { activities, project, model, user, applyUpdate, toast, cal, registerSave, setView } = useApp();
+  const { activities, project, model, user, applyUpdate, toast, cal, registerSave, setView, exportPage } = useApp();
   const m = model!;
   const [draft, setDraft] = useState<Record<string, Patch>>({});
   const [q, setQ] = useState('');
@@ -165,16 +164,9 @@ export default function ScheduleSheet() {
 
   const exportSuite = async () => {
     setBusy('xlsx');
-    try {
-      const report = generateReport(project!, activities, m.an, m.kpis, m.sections, m.depts);
-      await (await import('@/lib/exportExcel')).exportExcel({ project: project!, activities, cal: m.cal, today: m.today, an: m.an, kpis: m.kpis, sections: m.sections, depts: m.depts, curve: m.curve, hist: m.hist, validation: m.validation, report, user: user.email });
-      toast('Excel workbook downloaded');
-    } catch (e) {
-      toast((e as Error).message, 'err');
-    } finally {
-      setBusy('');
-    }
+    try { await exportPage('xlsx', 'schedule'); } finally { setBusy(''); }
   };
+
 
   const rows = activities.filter((a) => (!section || a.section === section) && (!q || `${a.activityId} ${a.activityName}`.toLowerCase().includes(q.toLowerCase())));
   const groups = [...new Set(rows.map((a) => a.section))].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));

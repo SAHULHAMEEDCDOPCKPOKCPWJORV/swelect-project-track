@@ -1,0 +1,215 @@
+'use client';
+// Excel sheets and PDF pages for the pages that had no download of their own:
+//   Master Schedule register (PDF), Gantt chart (PDF), Holiday Calendar, Activity History and the project list.
+// All of them draw into a shared workbook / PDF document, so the Master Schedule's combined download can hold them.
+import type { Activity, AuditLog, Holiday, Project } from './types';
+import type { ExportCtx } from './exportExcel';
+import { fmt } from './calendar';
+import { isPlanned } from './schedule';
+import { sectionColorMap } from './sectionColors';
+import { nextPage, type PdfSession } from './pdfKit';
+
+const clean = (v: unknown) => String(v ?? '').replace(/₹/g, 'Rs ').replace(/[–—]/g, '-').replace(/→/g, '->').replace(/[^\x00-\xFF]/g, '');
+const NAVY: [number, number, number] = [15, 27, 51];
+type RGB = [number, number, number];
+const rgb = (hex: string): RGB => { const h = hex.replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB; };
+const tintRgb = (hex: string, a: number): RGB => rgb(hex).map((v) => Math.round(v + (255 - v) * a)) as RGB;
+
+function banner(s: PdfSession, title: string, right: string, sub?: string) {
+  const doc = s.doc;
+  const W = doc.internal.pageSize.getWidth();
+  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 18, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+  doc.text(clean(`SWELECT Project Control - ${title}`), 10, 11.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  doc.text(clean(right), W - 10, 11.5, { align: 'right' });
+  doc.setTextColor(30, 41, 59);
+  if (sub) { doc.setFontSize(8.5); doc.setTextColor(100, 116, 139); doc.text(clean(sub), 10, 24); doc.setTextColor(30, 41, 59); }
+}
+const pctText = (a: Activity) => (a.notApplicable ? 'NA' : `${Math.round(Number(a.progressPercent) * 10) / 10}%`);
+
+// ── Master Schedule register ──────────────────────────────────────────────
+export async function drawSchedulePdf(s: PdfSession, x: ExportCtx) {
+  const { autoTable } = await import('jspdf-autotable');
+  const doc = s.doc;
+  nextPage(s);
+  banner(s, 'Master Schedule', `${x.project.name}  |  ${fmt(x.today)}`, `${x.activities.length} activities  |  Overall progress ${x.kpis.overallProgress}%  |  Planned ${x.kpis.plannedProgress}%  |  NA = not applicable (not counted)`);
+  const colors = sectionColorMap(x.sections.map((q) => q.key));
+  const body: (string | number)[][] = [];
+  const secRows = new Map<number, string>();
+  for (const sec of x.sections) {
+    const acts = x.activities.filter((a) => a.section === sec.key);
+    if (!acts.length) continue;
+    secRows.set(body.length, sec.key);
+    body.push([clean(`${sec.key}  (${acts.length} activities, actual ${sec.actual}% vs planned ${sec.planned}%)`), '', '', '', '', '', '', '', '', '']);
+    for (const a of acts) {
+      const m = x.an.byId.get(a.activityId);
+      body.push([a.sNo, a.activityId, clean(a.activityName), a.isMilestone ? 'MS' : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate), fmt(a.actualStartDate), fmt(a.actualEndDate), pctText(a),
+        a.notApplicable ? 'NA' : clean(`${m?.status ?? a.status}${m && m.delayDays > 0 ? ` +${m.delayDays}d` : ''}`)]);
+    }
+  }
+  autoTable(doc, {
+    startY: 28, theme: 'grid', styles: { fontSize: 7, cellPadding: 1.2 }, headStyles: { fillColor: NAVY },
+    head: [['S.No', 'ID', 'Activity', 'Dur.', 'Planned start', 'Planned end', 'Actual start', 'Actual end', 'Progress', 'Status']],
+    body,
+    columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 16 }, 2: { cellWidth: 92 }, 3: { cellWidth: 11, halign: 'right' }, 8: { halign: 'right' } },
+    didParseCell: (c) => {
+      if (c.section !== 'body') return;
+      const key = secRows.get(c.row.index);
+      if (key != null) {
+        if (c.column.index === 0) c.cell.colSpan = 10;
+        c.cell.styles.fillColor = tintRgb(colors.get(key) ?? '#64748b', 0.8); c.cell.styles.fontStyle = 'bold';
+      } else if (c.column.index === 9) {
+        const t = String(c.cell.raw ?? '');
+        c.cell.styles.textColor = t.startsWith('Delayed') ? [190, 18, 60] : t.startsWith('Completed') ? [4, 120, 87] : t === 'NA' ? [100, 116, 139] : [30, 41, 59];
+      }
+    },
+  });
+}
+
+// ── Gantt chart ───────────────────────────────────────────────────────────
+export function drawGanttPdf(s: PdfSession, x: ExportCtx) {
+  const doc = s.doc;
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const acts = x.activities.filter((a) => isPlanned(a) || a.actualStartDate);
+  const dates = acts.flatMap((a) => [a.plannedStartDate, a.plannedEndDate, a.actualStartDate, a.actualEndDate, x.an.byId.get(a.activityId)?.forecastEnd].filter((d): d is string => !!d));
+  if (!dates.length) { nextPage(s); banner(s, 'Gantt Chart', x.project.name, 'No planned activities.'); return; }
+  const lo = dates.reduce((m, d) => (d < m ? d : m)).slice(0, 7) + '-01';
+  const hiD = dates.reduce((m, d) => (d > m ? d : m));
+  const hi = new Date(Date.UTC(Number(hiD.slice(0, 4)), Number(hiD.slice(5, 7)), 1)).toISOString().slice(0, 10); // first day of the month after
+  const t0 = Date.parse(lo), t1 = Date.parse(hi);
+  const L = 10, NAMEW = 78, X0 = L + NAMEW, X1 = W - 10, TOP = 34, ROWH = 4.6, BOTTOM = H - 12;
+  const xOf = (d: string) => X0 + ((Date.parse(d) - t0) / (t1 - t0)) * (X1 - X0);
+  const colors = sectionColorMap(x.sections.map((q) => q.key));
+  type Line = { kind: 'sec'; key: string } | { kind: 'act'; a: Activity };
+  const lines: Line[] = [];
+  for (const sec of x.sections) {
+    const list = acts.filter((a) => a.section === sec.key);
+    if (!list.length) continue;
+    lines.push({ kind: 'sec', key: sec.key });
+    for (const a of list) lines.push({ kind: 'act', a });
+  }
+  const perPage = Math.floor((BOTTOM - TOP) / ROWH);
+  const months: string[] = [];
+  for (let d = new Date(t0); d.getTime() < t1; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) months.push(d.toISOString().slice(0, 10));
+  const todayX = x.today >= lo && x.today <= hi ? xOf(x.today) : null;
+  for (let i0 = 0; i0 < lines.length; i0 += perPage) {
+    nextPage(s);
+    banner(s, 'Gantt Chart', `${x.project.name}  |  ${fmt(x.today)}`, 'Grey bar = planned  |  coloured bar = actual (filled to the progress %)  |  red line = today  |  NA activities are not shown');
+    // month header + grid
+    doc.setFontSize(6.5); doc.setFont('helvetica', 'bold');
+    months.forEach((m) => {
+      const mx = xOf(m);
+      doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.2); doc.line(mx, TOP - 4, mx, BOTTOM);
+      const label = new Date(`${m}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+      doc.setTextColor(71, 85, 105); doc.text(label, mx + 1, TOP - 1.2);
+    });
+    doc.setTextColor(30, 41, 59); doc.text('Activity', L, TOP - 1.2);
+    let y = TOP;
+    for (const ln of lines.slice(i0, i0 + perPage)) {
+      if (ln.kind === 'sec') {
+        const c = colors.get(ln.key) ?? '#64748b';
+        doc.setFillColor(...tintRgb(c, 0.82)); doc.rect(L, y, X1 - L, ROWH, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...rgb(c));
+        doc.text(clean(ln.key).slice(0, 90), L + 1, y + 3.3);
+      } else {
+        const a = ln.a, c = colors.get(a.section) ?? '#64748b';
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(30, 41, 59);
+        const nm = clean(`${a.sNo}. ${a.activityName}`);
+        doc.text(nm.length > 58 ? `${nm.slice(0, 57)}...` : nm, L + 1, y + 3.2);
+        if (isPlanned(a)) {
+          const px = xOf(a.plannedStartDate), pw = Math.max(0.8, xOf(a.plannedEndDate) - px + 0.4);
+          doc.setFillColor(203, 213, 225); doc.rect(px, y + 0.7, pw, 1.4, 'F');
+        }
+        if (a.actualStartDate) {
+          const end = a.actualEndDate ?? x.an.byId.get(a.activityId)?.forecastEnd ?? x.today;
+          const ax = xOf(a.actualStartDate), aw = Math.max(0.8, xOf(end < a.actualStartDate ? a.actualStartDate : end) - ax + 0.4);
+          doc.setFillColor(...tintRgb(c, 0.6)); doc.rect(ax, y + 2.4, aw, 1.6, 'F');
+          const p = Math.min(100, Math.max(0, Number(a.progressPercent) || 0));
+          if (p > 0) { doc.setFillColor(...rgb(c)); doc.rect(ax, y + 2.4, (aw * p) / 100, 1.6, 'F'); }
+          doc.setFontSize(5.5); doc.setTextColor(71, 85, 105); doc.text(`${Math.round(p)}%`, Math.min(X1 - 6, ax + aw + 0.8), y + 3.9);
+        }
+      }
+      doc.setDrawColor(241, 245, 249); doc.setLineWidth(0.1); doc.line(L, y + ROWH, X1, y + ROWH);
+      y += ROWH;
+    }
+    if (todayX != null) { doc.setDrawColor(225, 29, 72); doc.setLineWidth(0.4); doc.line(todayX, TOP - 4, todayX, y); }
+  }
+}
+
+// ── Holiday calendar ──────────────────────────────────────────────────────
+const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function addHolidaySheet(wb: any, holidays: Holiday[], name = 'Holiday Calendar') {
+  const ws = wb.addWorksheet(name.slice(0, 31));
+  ws.columns = [{ header: 'Date', width: 13 }, { header: 'Day', width: 12 }, { header: 'Holiday', width: 44 }, { header: 'Type', width: 14 }];
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B33' } };
+  for (const h of [...holidays].sort((a, b) => a.date.localeCompare(b.date))) ws.addRow([fmt(h.date), weekday(h.date), h.name, h.type]);
+  ws.addRow([]);
+  ws.addRow(['All 7 days are working days (Sundays included); only these holidays are skipped in the working calendar.']);
+}
+export async function drawHolidaysPdf(s: PdfSession, holidays: Holiday[], projectName: string, today: string) {
+  const { autoTable } = await import('jspdf-autotable');
+  nextPage(s);
+  banner(s, 'Holiday Calendar', `${projectName}  |  ${fmt(today)}`, 'All 7 days are working days (Sundays included); only these holidays are skipped.');
+  autoTable(s.doc, {
+    startY: 28, theme: 'grid', styles: { fontSize: 8.5 }, headStyles: { fillColor: NAVY },
+    head: [['Date', 'Day', 'Holiday', 'Type']],
+    body: [...holidays].sort((a, b) => a.date.localeCompare(b.date)).map((h) => [fmt(h.date), weekday(h.date), clean(h.name), clean(h.type)]),
+  });
+}
+
+// ── Activity history ──────────────────────────────────────────────────────
+const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function addAuditSheet(wb: any, logs: AuditLog[], label: (a: string) => string) {
+  const ws = wb.addWorksheet('Activity History');
+  ws.columns = [{ header: 'Date & time', width: 20 }, { header: 'Email', width: 28 }, { header: 'What happened', width: 24 }, { header: 'Project', width: 30 }, { header: 'Section', width: 26 },
+    { header: 'Activity', width: 36 }, { header: 'Field', width: 16 }, { header: 'Old value', width: 26 }, { header: 'New value', width: 30 }];
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B33' } };
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+  for (const l of logs) ws.addRow([when(l.timestamp), l.userEmail ?? 'system', label(l.action), l.projectName ?? '', l.section ?? '', [l.activityId, l.activityName].filter(Boolean).join(' '), l.fieldName ?? '',
+    l.valuesHidden ? '(locked)' : l.oldValue ?? '', l.valuesHidden ? '(locked)' : l.newValue ?? '']);
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 9 } };
+}
+export async function drawAuditPdf(s: PdfSession, logs: AuditLog[], label: (a: string) => string, today: string, scope: string) {
+  const { autoTable } = await import('jspdf-autotable');
+  nextPage(s);
+  banner(s, 'Activity History', `${scope}  |  ${fmt(today)}`, `${logs.length} entries (newest first)`);
+  autoTable(s.doc, {
+    startY: 28, theme: 'grid', styles: { fontSize: 6.8, cellPadding: 1.1, overflow: 'linebreak' }, headStyles: { fillColor: NAVY },
+    head: [['Date & time', 'Email', 'What happened', 'Project', 'Section', 'Activity', 'Field', 'Old value', 'New value']],
+    body: logs.map((l) => [when(l.timestamp), clean(l.userEmail ?? 'system'), clean(label(l.action)), clean(l.projectName ?? ''), clean(l.section ?? ''), clean([l.activityId, l.activityName].filter(Boolean).join(' ')), clean(l.fieldName ?? ''),
+      l.valuesHidden ? '(locked)' : clean(l.oldValue ?? '').slice(0, 120), l.valuesHidden ? '(locked)' : clean(l.newValue ?? '').slice(0, 160)]),
+    columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 30 }, 2: { cellWidth: 24 }, 3: { cellWidth: 30 }, 4: { cellWidth: 26 }, 5: { cellWidth: 40 }, 6: { cellWidth: 18 } },
+  });
+}
+
+// ── Project list ──────────────────────────────────────────────────────────
+export interface ProjectRow { project: Project; activities?: number; completed?: number; delayed?: number; onHold?: number; progress?: number }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function addProjectsSheet(wb: any, rows: ProjectRow[]) {
+  const ws = wb.addWorksheet('Projects');
+  ws.columns = [{ header: 'Project', width: 40 }, { header: 'Project ID', width: 14 }, { header: 'Capacity (MW)', width: 13 }, { header: 'Type', width: 12 }, { header: 'Location', width: 30 },
+    { header: 'Planned start', width: 13 }, { header: 'Planned end', width: 13 }, { header: 'Status', width: 13 }, { header: 'Activities', width: 10 }, { header: 'Completed', width: 10 },
+    { header: 'Delayed', width: 9 }, { header: 'On hold', width: 9 }, { header: 'Progress %', width: 11 }];
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B33' } };
+  for (const r of rows) {
+    const p = r.project;
+    ws.addRow([p.name, p.projectCode ?? '', p.capacityMw, p.projectType, [p.village, p.district, p.state].filter(Boolean).join(', '), fmt(p.plannedStartDate), fmt(p.plannedEndDate), p.status,
+      r.activities ?? '', r.completed ?? '', r.delayed ?? '', r.onHold ?? '', r.progress == null ? '' : Math.round(r.progress * 100) / 100]);
+  }
+}
+export async function drawProjectsPdf(s: PdfSession, rows: ProjectRow[], today: string) {
+  const { autoTable } = await import('jspdf-autotable');
+  nextPage(s);
+  banner(s, 'Project Storage', fmt(today), `${rows.length} projects`);
+  autoTable(s.doc, {
+    startY: 28, theme: 'grid', styles: { fontSize: 8 }, headStyles: { fillColor: NAVY },
+    head: [['Project', 'Project ID', 'MW', 'Type', 'Location', 'Planned start', 'Planned end', 'Status', 'Activities', 'Completed', 'Delayed', 'Progress %']],
+    body: rows.map((r) => { const p = r.project; return [clean(p.name), clean(p.projectCode ?? ''), p.capacityMw, clean(p.projectType), clean([p.village, p.district, p.state].filter(Boolean).join(', ')), fmt(p.plannedStartDate), fmt(p.plannedEndDate), clean(p.status), r.activities ?? '', r.completed ?? '', r.delayed ?? '', r.progress == null ? '' : `${r.progress.toFixed(2)}%`]; }),
+  });
+}

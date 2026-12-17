@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Search, History } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, RefreshCw, Search, History } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { Card, Button, C, DEPT_COLORS, Select, Input, Badge, Spinner, Segmented } from '../ui';
 import { api } from '@/lib/api';
@@ -97,6 +97,28 @@ export default function AuditView() {
     downloadBlob([head.join(','), ...rows].join('\n'), `swelect_audit_${todayIso()}.csv`, 'text/csv');
   };
 
+  const [busyX, setBusyX] = useState<'' | 'xlsx' | 'pdf'>('');
+  /** Excel / PDF of the entries shown (filters applied). */
+  const exportView = async (kind: 'xlsx' | 'pdf') => {
+    setBusyX(kind);
+    try {
+      const pr = await import('@/lib/pageReports');
+      const file = `SWELECT_Activity_History_${todayIso()}.${kind}`;
+      if (kind === 'xlsx') {
+        const { newWorkbook, finishWorkbook } = await import('@/lib/exportExcel');
+        const wb = await newWorkbook();
+        pr.addAuditSheet(wb, view, actionLabel);
+        await finishWorkbook(wb, file);
+      } else {
+        const { newPdf, finishPdf } = await import('@/lib/pdfKit');
+        const s = await newPdf();
+        await pr.drawAuditPdf(s, view.slice(0, 3000), actionLabel, todayIso(), scope === 'project' && project ? project.name : 'All activity');
+        finishPdf(s, file);
+      }
+      toast(`Activity History downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
+    } catch (e) { toast((e as Error).message, 'err'); } finally { setBusyX(''); }
+  };
+
   if (!logs) return <Spinner label="Loading audit trail…" />;
   return (
     <div className="space-y-4">
@@ -106,6 +128,8 @@ export default function AuditView() {
         <div className="ml-auto flex gap-2">
           <Button variant="outline" size="sm" onClick={load}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
           <Button variant="outline" size="sm" onClick={exportCsv}><Download className="h-3.5 w-3.5" />CSV</Button>
+          <Button variant="outline" size="sm" loading={busyX === 'xlsx'} onClick={() => void exportView('xlsx')}><FileSpreadsheet className="h-3.5 w-3.5" />Excel</Button>
+          <Button variant="outline" size="sm" loading={busyX === 'pdf'} onClick={() => void exportView('pdf')}><FileText className="h-3.5 w-3.5" />PDF</Button>
         </div>
       </div>
 

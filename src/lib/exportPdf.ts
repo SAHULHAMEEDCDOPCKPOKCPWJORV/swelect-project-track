@@ -13,6 +13,7 @@ import { criticalView, SEVERITY_HEX } from './critical';
 import { chartPoints } from './scurveView';
 import { sectionColorMap, trimCurve } from './sectionColors';
 import { ringPng, siteSCurvePng, weekBarsPng, type WeekRow } from './reportCharts';
+import { finishPdf, fileSafe, newPdf, nextPage, type PdfSession } from './pdfKit';
 
 // Standard PDF fonts only cover WinAnsi; replace characters they cannot draw.
 const clean = (v: unknown): string =>
@@ -37,15 +38,24 @@ async function logoDataUrl(): Promise<string | null> {
 }
 
 
-export async function exportPdf(x: ExportCtx) {
-  const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+/** Parts of the project report: the dashboard pages (1–4) and the delay pages (critical activities). */
+export interface ReportParts { dashboard?: boolean; delays?: boolean }
+
+/** The whole project report as a PDF (dashboard and critical-activity pages). */
+export async function exportPdf(x: ExportCtx, parts: ReportParts = { dashboard: true, delays: true }, file?: string) {
+  const s = await newPdf();
+  await drawReportPdf(s, x, parts);
+  finishPdf(s, file ?? `SWELECT_${fileSafe(x.project.name)}_Report_${x.today}.pdf`);
+}
+
+/** Draw the report pages into a shared document. */
+export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportParts) {
+  const doc = s.doc;
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 10;
   const p = x.project, k = x.kpis, r = x.report, today = x.today;
   const logo = await logoDataUrl();
-  const TOTAL = 6;
 
   // Same engine and options as the website dashboard.
   const scOpts: SCurveOptions = { cal: x.cal, today, hint: (a) => x.an.byId.get(a.activityId) };
@@ -73,8 +83,8 @@ export async function exportPdf(x: ExportCtx) {
     doc.roundedRect(cx, cy, cw, ch, 2.5, 2.5, 'FD');
     if (accent) { doc.setFillColor(...rgb(accent)); doc.roundedRect(cx, cy, cw, 1.6, 0.8, 0.8, 'F'); }
   };
-  const page = (no: number, title: string, sub: string) => {
-    if (no > 1) doc.addPage();
+  const page = (_no: number, title: string, sub: string) => {
+    const no = nextPage(s);
     doc.setFillColor(248, 250, 252);
     doc.rect(0, 0, W, H, 'F');
     doc.setFillColor(11, 18, 32);
@@ -98,7 +108,6 @@ export async function exportPdf(x: ExportCtx) {
     doc.setLineWidth(0.3);
     doc.line(M, H - 8, W - M, H - 8);
     text(`SWELECT Energy Systems Limited  •  Confidential  •  Generated ${fmt(today)} by ${x.user}`, M, H - 4, { size: 7, color: MUTED });
-    text(`Page ${no} of ${TOTAL}`, W - M, H - 4, { size: 7, color: MUTED, align: 'right' });
   };
   const chip = (label: string, cx: number, cy: number, color: string, o: { fg?: RGB; size?: number } = {}) => {
     doc.setFont('helvetica', 'bold');
@@ -112,6 +121,7 @@ export async function exportPdf(x: ExportCtx) {
 
   const healthHex = r.health === 'On Track' ? GREEN : r.health === 'At Risk' ? AMBER : ROSE;
 
+  if (parts.dashboard) {
   // ── Page 1: dashboard + overall S-curve ───────────────────────────────
   page(1, 'Project Dashboard', `${p.projectCode ? `Project ID ${p.projectCode}  |  ` : ''}${p.capacityMw} MW ${p.projectType}  |  ${[p.village, p.district, p.state].filter(Boolean).join(', ') || 'Location not set'}  |  Planned ${fmt(p.plannedStartDate)} to ${fmt(sc.baselineTarget)}`);
   doc.setFillColor(...rgb(healthHex));
@@ -357,6 +367,9 @@ export async function exportPdf(x: ExportCtx) {
   });
   if (items.length > shown.length) text(`+ ${items.length - shown.length} more activities`, lx + 6, iy, { size: 7.5, bold: true, color: MUTED });
 
+  }
+
+  if (parts.delays) {
   // ── Page 5: critical activities ─────────────────────────────────────
   const cv = criticalView(x.activities, x.an, secKeys, x.cal);
   page(5, 'Critical Activities', 'Delayed work graded by its threat to the finish: Critical (critical path, >10 days late or on hold) and High (critical path late, or >15 days late)');
@@ -516,5 +529,5 @@ export async function exportPdf(x: ExportCtx) {
     if (cv.items.length > rowsD.length) text(`+ ${cv.items.length - rowsD.length} more critical / high activities (see the Master Schedule)`, M + 6, ry + 4, { size: 7.5, bold: true, color: MUTED });
   }
 
-  doc.save(`SWELECT_${p.name.replace(/[^\w-]+/g, '_')}_Report_${today}.pdf`);
+  }
 }

@@ -1,6 +1,7 @@
 'use client';
 // Manpower Management exports: Excel (every daily record + summaries) and PDF (project details + summaries).
 import { downloadBlob } from './excelImport';
+import { finishPdf, newPdf, nextPage, type PdfSession } from './pdfKit';
 import { actualPerDay, deploymentOf, dmy, fmtCount, fmtPct, periodReport, type ActivityView, type CompanyHoliday, type Dashboard, type DayRow } from './manpower';
 
 export interface ManpowerExportCtx {
@@ -23,6 +24,13 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SWELECT Project Control';
+  addManpowerSheets(wb, x);
+  downloadBlob(await wb.xlsx.writeBuffer(), `${fileBase(x)}.xlsx`);
+}
+
+/** Add the manpower sheets to a workbook (prefix: e.g. "Manpower " when combined with other pages). */
+export function addManpowerSheets(wb: import('exceljs').Workbook, x: ManpowerExportCtx, prefix = '') {
+  const sheet = (n: string) => wb.addWorksheet(`${prefix}${n}`.slice(0, 31));
   const navy = 'FF0F1B33', pink = 'FFFDE2E7', white = 'FFFFFFFF';
   const head = (ws: import('exceljs').Worksheet, cols: { h: string; w: number }[]) => {
     ws.columns = cols.map((c) => ({ header: c.h, width: c.w }));
@@ -35,7 +43,7 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
   };
 
   // 1. Summary
-  const s = wb.addWorksheet('Summary');
+  const s = sheet('Summary');
   s.columns = [{ width: 34 }, { width: 46 }];
   const rows: [string, string | number][] = [
     ['Project', x.project.name], ['Location', x.project.location || '—'], ['Capacity (MW)', x.project.capacityMw],
@@ -52,7 +60,7 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
   for (const r of rows) { const row = s.addRow(r); row.getCell(1).font = { bold: true }; }
 
   // 2. Activities
-  const a = wb.addWorksheet('Activity-wise');
+  const a = sheet('Activity-wise');
   head(a, [{ h: 'S.No', w: 7 }, { h: 'Activity', w: 48 }, { h: 'Actual Start Date', w: 14 }, { h: 'Actual End Date', w: 14 }, { h: 'Actual Manpower / Day', w: 13 }, { h: 'Days Worked', w: 12 }, { h: 'Working Days So Far', w: 12 }, { h: 'Manpower %', w: 12 }, { h: 'Site Incharge', w: 22 }, { h: 'Total Manpower (man-days)', w: 14 }, { h: 'Notes', w: 30 }]);
   for (const v of x.views) {
     const r = a.addRow([v.activity.sNo, v.activity.activityName, v.range ? dmy(v.range.start) : '—', v.range ? (v.range.open ? `${dmy(v.range.end)} (open)` : dmy(v.range.end)) : '—', actualPerDay(v) ?? '—', v.totals.daysWorked, v.totals.daysTotal, pctOf2(v.totals.pct), v.siteIncharge ?? '', v.totals.actual, v.flagged ? `${v.flagged} record(s) outside current dates – review` : !v.range ? 'Not started (no actual start date)' : '']);
@@ -61,7 +69,7 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
   }
 
   // 3. Every daily record (all days of every activity, Sundays and holidays included)
-  const d = wb.addWorksheet('Daily Records');
+  const d = sheet('Daily Records');
   head(d, [{ h: 'Date', w: 12 }, { h: 'Day', w: 11 }, { h: 'Day Type', w: 30 }, { h: 'S.No', w: 7 }, { h: 'Activity', w: 44 }, { h: 'Actual Daily Manpower', w: 12 }, { h: 'Site Incharge', w: 20 }, { h: 'Remarks', w: 30 }, { h: 'Holiday worked', w: 10 }, { h: 'Last updated by', w: 24 }, { h: 'Flag', w: 26 }]);
   for (const v of x.views) for (const day of v.days) {
     const rec = day.record;
@@ -71,7 +79,7 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
 
   // 4–6. Daily / weekly / monthly reports
   for (const [name, by] of [['Daily Report', 'day'], ['Weekly Report', 'week'], ['Monthly Report', 'month']] as const) {
-    const w = wb.addWorksheet(name);
+    const w = sheet(name);
     head(w, [{ h: by === 'day' ? 'Date' : by === 'week' ? 'Week (Mon–Sun)' : 'Month', w: 26 }, { h: 'Manpower (man-days)', w: 14 }, { h: 'Days with manpower', w: 14 }, { h: 'Working days', w: 12 }, { h: 'Manpower %', w: 12 }]);
     for (const p of periodReport(x.views, by, x.today)) w.addRow([p.label, p.actual, p.daysWorked, p.daysTotal, pctOf2(p.pct)]);
     const t = deploymentOf(x.views.flatMap((v) => v.days), x.today);
@@ -80,19 +88,24 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
   }
 
   // 7. Holiday calendar used
-  const h = wb.addWorksheet('Holiday Calendar');
+  const h = sheet('Holiday Calendar');
   head(h, [{ h: 'Date', w: 12 }, { h: 'Day', w: 11 }, { h: 'Holiday', w: 46 }, { h: 'Source', w: 24 }, { h: 'Reference', w: 46 }, { h: 'Status', w: 11 }, { h: 'Approved by', w: 24 }]);
   for (const x2 of x.holidays) h.addRow([dmy(x2.date), new Date(`${x2.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), x2.name, x2.source, x2.reference ?? '', x2.status, x2.approvedBy ?? '']);
-
-  downloadBlob(await wb.xlsx.writeBuffer(), `${fileBase(x)}.xlsx`);
 }
 
 const clean = (v: unknown) => String(v ?? '').replace(/[–—]/g, '-').replace(/[÷]/g, '/').replace(/[≥]/g, '>=').replace(/[^\x00-\xFF]/g, '');
 
 export async function exportManpowerPdf(x: ManpowerExportCtx) {
-  const { jsPDF } = await import('jspdf');
+  const s = await newPdf();
+  await drawManpowerPdf(s, x);
+  finishPdf(s, `${fileBase(x)}.pdf`);
+}
+
+/** Draw the manpower pages into a shared document. */
+export async function drawManpowerPdf(s: PdfSession, x: ManpowerExportCtx) {
   const { autoTable } = await import('jspdf-autotable');
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const doc = s.doc;
+  const first = s.doc.getNumberOfPages() + (s.started ? 1 : 0);
   const W = doc.internal.pageSize.getWidth();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lastY = () => ((doc as any).lastAutoTable?.finalY ?? 40) as number;
@@ -112,6 +125,7 @@ export async function exportManpowerPdf(x: ManpowerExportCtx) {
   const heading = (t: string, y: number) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(clean(t), 10, y); return y + 3; };
   const colourPct = (cell: { text: string[] }, pct: number | null) => { void cell; return pct == null ? undefined : pct >= 100 ? [5, 150, 105] : pct >= 75 ? [217, 119, 6] : [220, 38, 38]; };
 
+  nextPage(s);
   banner();
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -157,6 +171,6 @@ export async function exportManpowerPdf(x: ManpowerExportCtx) {
     didParseCell: (c) => { if (c.section === 'body' && daily[c.row.index] && daily[c.row.index].d.kind !== 'work') c.cell.styles.fillColor = [253, 226, 231]; },
   });
   const pages = doc.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i} of ${pages}  |  SWELECT Energy Systems Limited  |  Confidential`, W / 2, doc.internal.pageSize.getHeight() - 5, { align: 'center' }); }
-  doc.save(`${fileBase(x)}.pdf`);
+  for (let i = first; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text('SWELECT Energy Systems Limited  |  Confidential', W / 2, doc.internal.pageSize.getHeight() - 5, { align: 'center' }); }
+  doc.setPage(pages);
 }

@@ -14,6 +14,7 @@ import { DEPARTMENT_NAMES, bypassesProjectLock, isActualsOnly, isCredit, isViewO
 import { WorkCalendar, todayIso } from '@/lib/calendar';
 import { analyzeProject, buildSCurve, computeKpis, historyFromAudit, summarizeBy, validateModel, type GroupSummary, type Kpis, type ProgressHistory, type ProjectAnalysis, type SPoint, type ValidationReport } from '@/lib/schedule';
 import { generateReport } from '@/lib/report';
+import { EXPORT_PAGES, type ExportPage } from '@/lib/pageExport';
 import { canEditModule, canSeeActivity, canView, hasFullAccess, type ModuleKey } from '@/lib/access';
 import { Button, Field, Input, Modal, SecretInput, Spinner } from './ui';
 import { Logo, SidebarLogo } from './Brand';
@@ -82,6 +83,8 @@ interface Ctx {
   toast: (msg: string, kind?: 'ok' | 'err') => void;
   /** A page with unsaved edits registers its save function so the top-bar Save button can run it. */
   registerSave: (fn: (() => Promise<unknown>) | null) => void;
+  /** Excel / PDF download of a page (Master Schedule: all pages combined). */
+  exportPage: (kind: 'pdf' | 'xlsx', page?: ExportPage) => Promise<void>;
   markSaved: () => void;
 }
 
@@ -339,6 +342,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
       markSaved();
     },
     toast,
+    exportPage: (kind, page) => exportFile(kind, page),
     registerSave: (fn) => {
       saveFn.current = fn;
       (window as unknown as { __swelectUnsaved?: boolean }).__swelectUnsaved = !!fn; // the auto-updater waits while edits are unsaved
@@ -364,15 +368,20 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
       setBusy('');
     }
   };
-  const exportFile = async (kind: 'pdf' | 'xlsx') => {
-    if (!project || !model) return toast('Open a project first', 'err');
+  /** Excel / PDF of the page that is open (Master Schedule: every page combined). */
+  const exportFile = async (kind: 'pdf' | 'xlsx', page: ExportPage = (EXPORT_PAGES as string[]).includes(view) ? (view as ExportPage) : 'schedule') => {
+    if (page !== 'projects' && page !== 'calendar' && (!project || !model)) return toast('Open a project first', 'err');
     setBusy(kind);
     try {
-      const report = generateReport(project, visible, model.an, model.kpis, model.sections, model.depts);
-      const x = { project, activities: visible, cal: model.cal, today: model.today, an: model.an, kpis: model.kpis, sections: model.sections, depts: model.depts, curve: model.curve, hist: model.hist, validation: model.validation, report, user: user.email };
-      if (kind === 'pdf') await (await import('@/lib/exportPdf')).exportPdf(x);
-      else await (await import('@/lib/exportExcel')).exportExcel(x);
-      toast(kind === 'pdf' ? 'PDF report downloaded' : 'Excel workbook downloaded');
+      const report = project && model ? { project, activities: visible, cal: model.cal, today: model.today, an: model.an, kpis: model.kpis, sections: model.sections, depts: model.depts, curve: model.curve, hist: model.hist, validation: model.validation, report: generateReport(project, visible, model.an, model.kpis, model.sections, model.depts), user: user.email } : undefined;
+      const { exportPage } = await import('@/lib/pageExport');
+      await exportPage(page, kind, {
+        report, project, activities: visible, holidays, user: user.email, today: todayIso(),
+        projects: projects.map((p) => ({ project: p, ...summaries[p.id] })),
+        canContracts: allowed(user, 'contracts'), canManpower: allowed(user, 'manpower'),
+        loadManpower: (id) => api.manpower(id), loadContracts: (id) => api.contracts(id),
+      });
+      toast(`${page === 'schedule' ? 'All pages' : 'This page'} downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
     } catch (e) {
       toast(`Export failed: ${(e as Error).message}`, 'err');
     } finally {
@@ -517,12 +526,12 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
               {user.canEdit && <button onClick={save} disabled={!!busy} aria-label="Save" title="Save" className="flex items-center gap-1.5 rounded-lg border border-solar-amber/50 bg-solar-amber/10 px-3 py-1.5 text-sm font-semibold text-solar-gold hover:bg-solar-amber/20">
                 {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}<span className="hidden sm:inline">Save</span>
               </button>}
-              {user.canExport && (
+              {user.canExport && (EXPORT_PAGES as string[]).includes(current.view) && (
                 <>
-                  <button onClick={() => exportFile('xlsx')} disabled={!!busy} aria-label="Export Excel" title="Export Excel" className="flex items-center gap-1.5 rounded-lg border border-brand-emerald/50 bg-brand-emerald/10 px-3 py-1.5 text-sm font-semibold text-emerald-300 hover:bg-brand-emerald/20">
+                  <button onClick={() => exportFile('xlsx')} disabled={!!busy} aria-label="Export Excel" title={current.view === 'schedule' ? 'Excel: all pages combined' : `Excel: ${current.label} only`} className="flex items-center gap-1.5 rounded-lg border border-brand-emerald/50 bg-brand-emerald/10 px-3 py-1.5 text-sm font-semibold text-emerald-300 hover:bg-brand-emerald/20">
                     {busy === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}<span className="hidden sm:inline">Excel</span>
                   </button>
-                  <button onClick={() => exportFile('pdf')} disabled={!!busy} aria-label="Export PDF" title="Export PDF" className="flex items-center gap-1.5 rounded-lg border border-brand-rose/50 bg-brand-rose/10 px-3 py-1.5 text-sm font-semibold text-rose-300 hover:bg-brand-rose/20">
+                  <button onClick={() => exportFile('pdf')} disabled={!!busy} aria-label="Export PDF" title={current.view === 'schedule' ? 'PDF: all pages combined' : `PDF: ${current.label} only`} className="flex items-center gap-1.5 rounded-lg border border-brand-rose/50 bg-brand-rose/10 px-3 py-1.5 text-sm font-semibold text-rose-300 hover:bg-brand-rose/20">
                     {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}<span className="hidden sm:inline">PDF</span>
                   </button>
                 </>

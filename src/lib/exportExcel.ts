@@ -137,11 +137,38 @@ function pngSize(dataUrl: string): [number, number] {
 }
 const ROW_PX = 20;
 
-export async function exportExcel(x: ExportCtx) {
+/** Parts of the project workbook: dashboard sheets, the Gantt chart, the schedule registers and the delay analysis. */
+export interface ExcelParts { dashboard?: boolean; gantt?: boolean; schedule?: boolean; delays?: boolean }
+export const ALL_REPORT_PARTS: ExcelParts = { dashboard: true, gantt: true, schedule: true, delays: true };
+
+export async function newWorkbook(): Promise<WS> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SWELECT Project Control';
   wb.created = new Date();
+  return wb;
+}
+
+/** Whole sheets (no frozen panes, one page wide when printed), then download. */
+export async function finishWorkbook(wb: WS, file: string) {
+  if (!wb.worksheets.length) wb.addWorksheet('Empty').getCell(1, 1).value = 'Nothing to show.';
+  for (const w of wb.worksheets) {
+    w.views = [{ state: 'normal', showGridLines: !['Dashboard', 'S-Curves', 'Gantt Chart', 'Executive Overview & EVM'].includes(w.name) }];
+    const portrait = w.name === 'Dashboard' || w.name === 'S-Curves';
+    w.pageSetup = { ...(w.pageSetup ?? {}), orientation: portrait ? 'portrait' : 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: (w.name === 'Gantt Chart' ? 8 : 9) as never };
+  }
+  downloadBlob(await wb.xlsx.writeBuffer(), file);
+}
+
+/** The whole project workbook (or only the given parts). */
+export async function exportExcel(x: ExportCtx, parts: ExcelParts = ALL_REPORT_PARTS, file?: string) {
+  const wb = await newWorkbook();
+  await addReportSheets(wb, x, parts);
+  await finishWorkbook(wb, file ?? `SWELECT_${x.project.name.replace(/[^\w-]+/g, '_')}_${x.today}.xlsx`);
+}
+
+/** Add the project report sheets to a workbook. */
+export async function addReportSheets(wb: WS, x: ExportCtx, parts: ExcelParts) {
   const k = x.kpis;
   const p = x.project;
   const stamp = `${p.name}${p.projectCode ? ` · Project ID ${p.projectCode}` : ''} · ${p.capacityMw} MW ${p.projectType} · Data date ${fmt(x.today)} · Exported by ${x.user}`;
@@ -151,7 +178,7 @@ export async function exportExcel(x: ExportCtx) {
   const secCurves = x.sections.map((s) => ({ s, curve: buildSCurve(x.activities.filter((a) => a.section === s.key), x.cal, x.an, x.hist) }));
 
   // 1. DASHBOARD (same view as the website dashboard)
-  {
+  if (parts.dashboard) {
     const N = 20;
     const ws = wb.addWorksheet('Dashboard', { properties: { tabColor: { argb: argb(AMBER) } }, views: [{ showGridLines: false }] });
     for (let c = 1; c <= N; c++) ws.getColumn(c).width = 6.6;
@@ -241,7 +268,7 @@ export async function exportExcel(x: ExportCtx) {
   }
 
   // 2. GANTT CHART (colourful weekly bars, grouped and coloured by section)
-  {
+  if (parts.gantt) {
     const ws = wb.addWorksheet('Gantt Chart', { properties: { tabColor: { argb: argb('#06b6d4') } }, views: [{ showGridLines: false }] });
     const base: Col[] = [
       { h: 'S.No', w: 5 }, { h: 'Activity ID', w: 10 }, { h: 'Activity Name', w: 42 }, { h: 'Dept', w: 6 }, { h: 'Incharge', w: 14 }, { h: 'Dur (d)', w: 6 },
@@ -398,7 +425,7 @@ export async function exportExcel(x: ExportCtx) {
   }
 
   // 3. S-CURVES (overall + every section, each in its own colour)
-  {
+  if (parts.dashboard) {
     const ws = wb.addWorksheet('S-Curves', { properties: { tabColor: { argb: argb('#10b981') } }, views: [{ showGridLines: false }] });
     for (let c = 1; c <= 20; c++) ws.getColumn(c).width = 6.6;
     title(ws, `S-Curves – ${p.name}`, `${stamp} · overall and section-wise cumulative progress`, 20, '#10b981');
@@ -455,7 +482,7 @@ export async function exportExcel(x: ExportCtx) {
   }
 
   // 4. Executive Overview & EVM
-  {
+  if (parts.dashboard) {
     const ws = wb.addWorksheet('Executive Overview & EVM', { properties: { tabColor: { argb: argb('#8b5cf6') } }, views: [{ showGridLines: false }] });
     title(ws, 'Executive Overview & Earned Value', stamp, 8, '#8b5cf6');
     let r = 4;
@@ -484,7 +511,7 @@ export async function exportExcel(x: ExportCtx) {
   }
 
   // 5. Master Baseline Schedule
-  {
+  if (parts.schedule) {
     const ws = wb.addWorksheet('Master Baseline Schedule');
     title(ws, 'Master Baseline Schedule – baseline vs current plan vs forecast', stamp, 11, '#3b82f6');
     table(ws, 4, [{ h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity Name', w: 46 }, { h: 'Section', w: 28 }, { h: 'Baseline Start', w: 13 }, { h: 'Baseline End', w: 13 },
@@ -499,8 +526,20 @@ export async function exportExcel(x: ExportCtx) {
     x.activities.forEach((a, i) => (ws.getCell(5 + i, 4).font = { bold: true, color: { argb: argb(colorOf(a.section)) } }));
   }
 
-  // 6. AI Duration Impact & Protocols
-  {
+  // 6. Delays & hold: every delayed / on-hold activity with its delay, reason and impact
+  if (parts.delays) {
+    const ws = wb.addWorksheet('Delays & Hold', { properties: { tabColor: { argb: argb('#f43f5e') } } });
+    title(ws, 'Delays & Hold Impact', `${stamp} · Project delay ${k.projectDelay} working days · Forecast finish ${fmt(k.forecastFinish)}`, 12, '#f43f5e');
+    const late = x.activities.filter((a) => !a.notApplicable).map((a) => ({ a, m: x.an.byId.get(a.activityId)! })).filter(({ m }) => m && (m.status === 'Delayed' || m.status === 'On Hold'))
+      .sort((p1, p2) => (p2.m.status === 'On Hold' ? 1 : 0) - (p1.m.status === 'On Hold' ? 1 : 0) || p2.m.delayDays - p1.m.delayDays);
+    table(ws, 4, [{ h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity', w: 44 }, { h: 'Section', w: 26 }, { h: 'Status', w: 11 }, { h: 'Delay (wd)', w: 9 }, { h: 'Planned end', w: 12 },
+      { h: 'Forecast end', w: 12 }, { h: 'Critical', w: 8 }, { h: 'Activities held up', w: 10 }, { h: 'Finish impact (wd)', w: 10 }, { h: 'Delay / hold reason', w: 60, align: 'left' }],
+      late.map(({ a, m }) => [a.sNo, a.activityId, a.activityName, a.section, m.status, m.delayDays, fmt(a.plannedEndDate), fmt(m.forecastEnd), m.critical ? 'Yes' : '', m.downstream.length || '', m.finishImpact || '', a.delayReason || a.remarks || '']), '#f43f5e');
+    colourStatus(ws, 5, late.length, 5);
+  }
+
+  // 7. AI Duration Impact & Protocols
+  if (parts.delays) {
     const ws = wb.addWorksheet('AI Duration Impact & Protocols');
     title(ws, 'AI-assisted Duration Impact Analysis & Recovery Protocols', `${stamp} · Health: ${x.report.health}`, 12, '#f43f5e');
     let r = 4;
@@ -517,8 +556,8 @@ export async function exportExcel(x: ExportCtx) {
     x.report.recommendations.forEach((t, i) => (ws.getCell(r + 1 + i, 1).value = `${i + 1}. ${t}`));
   }
 
-  // 7. One sheet per section, in the section colour
-  x.sections.forEach((s, i) => {
+  // 8. One sheet per section, in the section colour
+  if (parts.dashboard) x.sections.forEach((s, i) => {
     const c = colorOf(s.key);
     const ws = wb.addWorksheet(safeSheet(`S${i + 1} ${s.key}`), { properties: { tabColor: { argb: argb(c) } } });
     title(ws, `Section ${i + 1}: ${s.key}`, `${s.total} activities · Actual ${s.actual}% vs planned ${s.planned}% · SPI ${s.spi} · Forecast finish ${fmt(s.forecastFinish)}`, 12, c);
@@ -529,7 +568,7 @@ export async function exportExcel(x: ExportCtx) {
   });
 
   // Monthly progress (earned in the month vs cumulative) and the accuracy report
-  {
+  if (parts.dashboard) {
     const ws = wb.addWorksheet('Monthly Progress', { properties: { tabColor: { argb: argb('#0ea5e9') } } });
     title(ws, 'Monthly and yearly progress', `${stamp} · Earned in period and cumulative are shown separately`, 6, '#0ea5e9');
     const cols = [{ h: 'Period', w: 14 }, { h: 'Planned earned (pp)' }, { h: 'Planned cumulative %' }, { h: 'Actual earned (pp)' }, { h: 'Actual cumulative %' }];
@@ -537,7 +576,7 @@ export async function exportExcel(x: ExportCtx) {
     let r = table(ws, 4, cols, periodProgress(x.curve, 'month').map((m) => [m.period, f(m.plannedEarned), f(m.plannedCumulative), f(m.actualEarned), f(m.actualCumulative)]), '#0ea5e9');
     table(ws, r, [{ h: 'Year', w: 14 }, ...cols.slice(1)], periodProgress(x.curve, 'year').map((m) => [m.period, f(m.plannedEarned), f(m.plannedCumulative), f(m.actualEarned), f(m.actualCumulative)]), '#0ea5e9');
   }
-  if (x.validation) {
+  if (x.validation && parts.dashboard) {
     const v = x.validation;
     const ws = wb.addWorksheet('Validation Report', { properties: { tabColor: { argb: argb(v.verdict === 'Failed' ? '#f43f5e' : v.verdict === 'Verified' ? '#10b981' : '#10b981') } } });
     title(ws, 'Calculation validation report', `${stamp} · Result: ${v.verdict} · History coverage ${v.historyCoverage.toFixed(0)}% · Weights: ${v.weightSource}`, 4, '#10b981');
@@ -548,7 +587,7 @@ export async function exportExcel(x: ExportCtx) {
   }
 
   // Full register last
-  {
+  if (parts.schedule) {
     const ws = wb.addWorksheet('All Activities');
     title(ws, 'Complete activity register', stamp, 12);
     table(ws, 4, actCols(x), x.activities.map((a) => activityRow(a, x)));
@@ -558,11 +597,4 @@ export async function exportExcel(x: ExportCtx) {
     colourStatus(ws, 5, x.activities.length, 15);
   }
 
-  // Whole sheets: no frozen/split panes, and each sheet prints one page wide.
-  for (const w of wb.worksheets) {
-    w.views = [{ state: 'normal', showGridLines: !['Dashboard', 'S-Curves', 'Gantt Chart', 'Executive Overview & EVM'].includes(w.name) }];
-    const portrait = w.name === 'Dashboard' || w.name === 'S-Curves';
-    w.pageSetup = { ...(w.pageSetup ?? {}), orientation: portrait ? 'portrait' : 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: (w.name === 'Gantt Chart' ? 8 : 9) as never };
-  }
-  downloadBlob(await wb.xlsx.writeBuffer(), `SWELECT_${p.name.replace(/[^\w-]+/g, '_')}_${x.today}.xlsx`);
 }
