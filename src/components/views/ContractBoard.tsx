@@ -84,18 +84,20 @@ export default function ContractBoard({ packages, activities, entries = [], canE
                         )}
                       </td>
                     )}
-                    <td className={clsx(td, 'min-w-[440px] whitespace-normal align-top')}>
+                    <td className={clsx(td, 'min-w-[330px] whitespace-normal align-top')}>
                       <div className="font-medium">{r.pkg.name}</div>
-                      <EntryLines pos={pos.get(r.pkg.id)} invoices={byKind.invoice.get(r.pkg.id)} payments={byKind.payment.get(r.pkg.id)} canEdit={canEdit && !!onPo} name={r.pkg.name} onPo={onPo} />
+                      <EntryLines pos={pos.get(r.pkg.id)} canEdit={canEdit && !!onPo} name={r.pkg.name} onPo={onPo} />
                     </td>
                     <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
                     <td className={clsx(td, num, 'align-top text-blue-300')}>
                       <Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} />
+                      <AmountLines list={byKind.invoice.get(r.pkg.id)} testId="contract-invoices" />
                     </td>
                     <td className={clsx(td, num, 'align-top text-emerald-300')}>
                       <Editable kind="money" align="right" value={r.paid} canEdit={canEdit} label={`Paid for ${r.pkg.name}`} display={rupees(r.paid)} onCommit={(x) => onAmount(r.pkg, 'paid', x as number | null)} />
                       {advOf(r.pkg.id) > 0 && <div className="mt-0.5 text-xs font-semibold text-amber-300" title="Part of the paid amount is advance">(Advance {rupees(advOf(r.pkg.id))})</div>}
+                      <AmountLines list={byKind.payment.get(r.pkg.id)} testId="contract-payments" />
                     </td>
                     <td className={clsx(td, num, 'text-solar-gold', r.balance != null && r.balance < 0 && 'text-rose-300')}>{rupees(r.balance)}</td>
                     {canEdit && (
@@ -124,13 +126,12 @@ export default function ContractBoard({ packages, activities, entries = [], canE
   );
 }
 
-/** Under the contract name: its POs, invoices and payments (number, date, amount); advances in brackets.
- * PO no. and PO date can be changed by double-click. */
-function EntryLines({ pos = [], invoices = [], payments = [], canEdit, name, onPo }: {
-  pos?: ContractPayment[]; invoices?: ContractPayment[]; payments?: ContractPayment[]; canEdit: boolean; name: string;
+/** Under the contract name: its POs (number, date, amount); PO no. and PO date can be changed by double-click. */
+function EntryLines({ pos = [], canEdit, name, onPo }: {
+  pos?: ContractPayment[]; canEdit: boolean; name: string;
   onPo?: (entryId: string, patch: { paidOn?: string; ref?: string }) => Promise<unknown>;
 }) {
-  if (!pos.length && !invoices.length && !payments.length) return null;
+  if (!pos.length) return null;
   const row = (e: ContractPayment, tag: string, tone: string, editable: boolean) => (
     <tr key={e.id} className="align-top">
       <td className={clsx('whitespace-nowrap py-0.5 pr-2 font-semibold', tone)}>{tag}</td>
@@ -141,17 +142,30 @@ function EntryLines({ pos = [], invoices = [], payments = [], canEdit, name, onP
         {editable ? <Editable kind="date" allowEmpty value={e.paidOn || null} canEdit={canEdit} label={`PO date of ${name}${e.ref ? ` (${e.ref})` : ''}`} display={e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>} onCommit={(x) => onPo?.(e.id, { paidOn: x == null ? '' : String(x) })} />
           : e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>}
       </td>
-      <td className="whitespace-nowrap py-0.5 text-right font-mono text-slate-200">{rupees(e.amount)}{isAdvance(e) && <span className="ml-1 text-amber-300">(Advance)</span>}</td>
+      <td className="whitespace-nowrap py-0.5 text-right font-mono text-slate-200">{rupees(e.amount)}</td>
     </tr>
   );
   return (
     <table className="mt-1.5 w-full text-xs" data-testid="contract-pos">
       <tbody>
         {pos.map((e) => row(e, 'PO', 'text-slate-400', true))}
-        {invoices.map((e) => row(e, 'Invoice', 'text-blue-300', false))}
-        {payments.map((e) => row(e, 'Paid', 'text-emerald-300', false))}
       </tbody>
     </table>
+  );
+}
+
+/** Under the Invoiced / Paid total: each invoice or payment — its number, then date and amount; advances in brackets. */
+function AmountLines({ list, testId }: { list?: ContractPayment[]; testId: string }) {
+  if (!list?.length) return null;
+  return (
+    <div className="mt-1.5 space-y-1 text-right text-xs font-normal" data-testid={testId}>
+      {list.map((e) => (
+        <div key={e.id} className="border-t border-dark-600/60 pt-1" title={e.note || undefined}>
+          <div className="whitespace-nowrap font-mono text-slate-200">{e.ref || '—'}</div>
+          <div className="whitespace-nowrap font-mono text-slate-400">{e.paidOn ? dmy(e.paidOn) : 'date not given'} · <span className="text-slate-200">{rupees(e.amount)}</span>{isAdvance(e) && <span className="ml-1 text-amber-300">(Advance)</span>}</div>
+        </div>
+      ))}
+    </div>
   );
 }
 
