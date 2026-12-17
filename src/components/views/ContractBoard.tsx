@@ -8,18 +8,22 @@ import { Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
 import { Button, Card } from '../ui';
 import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
-import type { ContractPackage } from '@/lib/contracts';
+import type { ContractPackage, ContractPayment } from '@/lib/contracts';
 import { pct, rupees } from '@/lib/contracts';
 import { boardRow, boardTotals, byVendor, shortRupees } from '@/lib/contractBoard';
-import { Editable, Tile, num, tableCls, td, th, totalRow } from './contractsUi';
+import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
 
 type Field = 'contractValue' | 'invoiced' | 'paid';
 /** progress has its own colour (violet), different from all the money bars */
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
 const lakhTxt = shortRupees;
 
-export default function ContractBoard({ packages, activities, canEdit, onAmount, onVendor, onEdit, onDelete, onAdd }: {
+export default function ContractBoard({ packages, activities, entries = [], canEdit, onAmount, onVendor, onEdit, onDelete, onAdd, onPo }: {
   packages: ContractPackage[]; activities: Activity[]; canEdit: boolean;
+  /** PO / invoice / payment entries: the POs are shown under each contract's name */
+  entries?: ContractPayment[];
+  /** change a PO's number or date (double-click) */
+  onPo?: (entryId: string, patch: { paidOn?: string; ref?: string }) => Promise<unknown>;
   onAmount: (pkg: ContractPackage, field: Field, v: number | null) => Promise<unknown>;
   /** rename the vendor of these contracts */
   onVendor: (pkgs: ContractPackage[], vendor: string) => Promise<unknown>;
@@ -31,6 +35,13 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
+  // POs of each contract, oldest date first (no date last)
+  const pos = useMemo(() => {
+    const m = new Map<string, ContractPayment[]>();
+    for (const e of entries) if (e.kind === 'po') m.set(e.packageId, [...(m.get(e.packageId) ?? []), e]);
+    for (const l of m.values()) l.sort((a, b) => (a.paidOn || '9999').localeCompare(b.paidOn || '9999') || (a.ref || '').localeCompare(b.ref || ''));
+    return m;
+  }, [entries]);
 
 
   return (
@@ -46,7 +57,7 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
       <VendorGraph vendors={vendors} />
 
 
-      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid or the vendor to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
+      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid, the vendor, or a PO no. / PO date to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
         right={canEdit ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => onAdd('vendor')}><UserPlus className="h-4 w-4" />Add vendor</Button><Button size="sm" onClick={() => onAdd('contract')}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}>
         <div className="overflow-x-auto">
           <table className={tableCls} data-testid="vendor-table">
@@ -71,7 +82,22 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                         )}
                       </td>
                     )}
-                    <td className={clsx(td, 'min-w-[150px] whitespace-normal')}>{r.pkg.name}</td>
+                    <td className={clsx(td, 'min-w-[230px] whitespace-normal align-top')}>
+                      <div className="font-medium">{r.pkg.name}</div>
+                      {(pos.get(r.pkg.id) ?? []).length > 0 && (
+                        <table className="mt-1.5 w-full text-xs" data-testid="contract-pos">
+                          <tbody>
+                            {(pos.get(r.pkg.id) ?? []).map((e) => (
+                              <tr key={e.id} className="align-top">
+                                <td className="whitespace-nowrap py-0.5 pr-1.5 text-slate-500">PO</td>
+                                <td className="py-0.5 pr-2 font-mono text-slate-200"><Editable value={e.ref || ''} canEdit={canEdit && !!onPo} label={`PO no. of ${r.pkg.name}`} display={e.ref || <span className="text-slate-500">no. not given</span>} placeholder="PO no." onCommit={(x) => onPo?.(e.id, { ref: String(x ?? '') })} /></td>
+                                <td className="whitespace-nowrap py-0.5 font-mono text-slate-300"><Editable kind="date" allowEmpty value={e.paidOn || null} canEdit={canEdit && !!onPo} label={`PO date of ${r.pkg.name}${e.ref ? ` (${e.ref})` : ''}`} display={e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>} onCommit={(x) => onPo?.(e.id, { paidOn: x == null ? '' : String(x) })} /></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </td>
                     <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
                     <td className={clsx(td, num, 'text-blue-300')}><Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} /></td>

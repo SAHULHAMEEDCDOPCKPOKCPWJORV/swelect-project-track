@@ -60,17 +60,16 @@ export default function ContractsView() {
       />
 
       {data.packages.length ? (
-        <ContractBoard packages={data.packages} activities={activities} canEdit={canEdit}
+        <ContractBoard packages={data.packages} activities={activities} entries={data.payments} canEdit={canEdit}
+          onPo={(eid, patch) => run(() => api.updateContractPayment(pid!, eid, patch), patch.paidOn !== undefined ? 'PO date saved' : 'PO no. saved')}
           onAmount={(pkg, field, v) => quick((d) => ({ ...d, packages: d.packages.map((x) => (x.id === pkg.id ? { ...x, [field]: v } : x)) }), () => api.setContractAmount(pid!, pkg.id, field, v))}
           onVendor={async (pkgs, vendor) => { for (const p of pkgs) if (!(await savePkg(p, { contractor: vendor.trim() }))) break; }}
           onEdit={(pkg) => setEditing(pkg)} onDelete={(pkg) => setDeleting(pkg)}
           onAdd={(add, vendor) => setEditing({ add, vendor })} />
       ) : null}
       {data.packages.length ? (
-        <ContractEntries packages={data.packages} entries={data.payments} canEdit={canEdit} busy={busy}
-          onAdd={(e) => run(() => api.addContractEntry(pid!, e), `${e.kind === 'po' ? 'PO' : e.kind === 'invoice' ? 'Invoice' : 'Payment'} added`)}
-          onChange={(eid, patch) => run(() => api.updateContractPayment(pid!, eid, patch), patch.paidOn !== undefined ? 'Date saved' : 'Number saved')}
-          onDelete={(entryId) => run(() => api.deleteContractEntry(pid!, entryId), 'Entry deleted')} />
+        <ContractEntries packages={data.packages} canEdit={canEdit} busy={busy}
+          onAdd={(e) => run(() => api.addContractEntry(pid!, e), `${e.kind === 'po' ? 'PO' : e.kind === 'invoice' ? 'Invoice' : 'Payment'} added`)} />
       ) : (
         <Empty icon={<HandCoins className="h-8 w-8" />} title="No contracts yet" text="A contract is a vendor and the Master Schedule activities of its work. Its progress % comes from those activities; PO value, invoiced and paid are entered in the table." action={canEdit ? <div className="flex flex-wrap justify-center gap-2"><Button variant="outline" onClick={() => setEditing({ add: 'vendor' })}><UserPlus className="h-4 w-4" />Add vendor</Button><Button onClick={() => setEditing({ add: 'contract' })}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined} />
       )}
