@@ -5,7 +5,7 @@ import { finishPdf, newPdf, nextPage, type PdfSession } from './pdfKit';
 import { manpowerPng, pdfPicture, sheetPicture } from './pageCharts';
 
 /** "Manpower on site" chart of the Manpower page (bars: man-days, line: manpower %) for one period kind. */
-function manpowerChart(x: ManpowerExportCtx, by: 'day' | 'week' | 'month'): string {
+export function manpowerChart(x: ManpowerExportCtx, by: 'day' | 'week' | 'month'): string {
   const rows = periodReport(x.views, by, x.today).filter((r) => r.daysTotal || r.actual).map((r) => ({ name: r.label, mandays: r.actual, pct: r.pct == null ? null : Math.round(r.pct * 10) / 10 }));
   const t = { day: 'Daily', week: 'Weekly', month: 'Monthly' }[by];
   return manpowerPng(by === 'day' ? rows.slice(-60) : rows, `Manpower on site — ${t}`, `${x.project.name} · bars: man-days · line: manpower % = days with manpower ÷ working days${by === 'day' && rows.length > 60 ? ' · last 60 days' : ''}`);

@@ -17,13 +17,13 @@ const KIND = { po: 'PO', invoice: 'Invoice', payment: 'Payment' } as const;
 const inr = (v: number | null | undefined) => (v == null ? '-' : `Rs ${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const clean = (v: unknown) => String(v ?? '').replace(/₹/g, 'Rs ').replace(/[–—]/g, '-').replace(/[^\x00-\xFF]/g, '');
 
-function rowsOf(x: ContractsCtx) {
+export function rowsOf(x: ContractsCtx) {
   const rows = x.packages.map((p) => boardRow(p, x.activities));
   const advance = (id: string) => x.payments.filter((e) => e.packageId === id && isAdvance(e)).reduce((s, e) => s + e.amount, 0);
   return { vendors: byVendor(rows, x.activities), total: boardTotals(rows, x.activities), advance };
 }
 /** The vendor graph of the page (vendors with a real name; N/A left out, as on the page). */
-function vendorGraph(x: ContractsCtx): string | null {
+export function vendorGraph(x: ContractsCtx): string | null {
   const { vendors, advance } = rowsOf(x);
   const list = vendors.filter((v) => !/^n\/?a$/i.test(v.vendor.trim()));
   if (!list.length) return null;

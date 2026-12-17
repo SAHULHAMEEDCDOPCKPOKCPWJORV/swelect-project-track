@@ -4,7 +4,7 @@ import { enableDragScroll } from '@/lib/dragScroll';
 import clsx from 'clsx';
 import {
   DatabaseBackup, Download, LayoutGrid, GanttChartSquare, FileSpreadsheet, AlertCircle, FolderOpen, CalendarDays, History, Users, LogOut, KeyRound, Menu, PanelLeftClose, PanelLeftOpen,
-  CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Loader2, Home, HardHat, HandCoins, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
+  CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Presentation, Loader2, Home, HardHat, HandCoins, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
   Layers3,
 } from 'lucide-react';
 import { api, ApiError, type LiveChange, type ProjectSummary } from '@/lib/api';
@@ -369,18 +369,25 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     }
   };
   /** Excel / PDF of the page that is open (Master Schedule: every page combined). */
-  const exportFile = async (kind: 'pdf' | 'xlsx', page: ExportPage = (EXPORT_PAGES as string[]).includes(view) ? (view as ExportPage) : 'schedule') => {
-    if (page !== 'projects' && (!project || !model)) return toast('Open a project first', 'err');
+  const exportFile = async (kind: 'pdf' | 'xlsx' | 'pptx', page: ExportPage = (EXPORT_PAGES as string[]).includes(view) ? (view as ExportPage) : 'schedule') => {
+    if ((kind === 'pptx' || page !== 'projects') && (!project || !model)) return toast('Open a project first', 'err');
     setBusy(kind);
     try {
       const report = project && model ? { project, activities: visible, cal: model.cal, today: model.today, an: model.an, kpis: model.kpis, sections: model.sections, depts: model.depts, curve: model.curve, hist: model.hist, validation: model.validation, report: generateReport(project, visible, model.an, model.kpis, model.sections, model.depts), user: user.email } : undefined;
-      const { exportPage } = await import('@/lib/pageExport');
-      await exportPage(page, kind, {
+      const deps = {
         report, project, activities: visible, holidays, user: user.email, today: todayIso(),
         projects: projects.map((p) => ({ project: p, ...summaries[p.id] })),
         canContracts: allowed(user, 'contracts'), canManpower: allowed(user, 'manpower'),
-        loadManpower: (id) => api.manpower(id), loadContracts: (id) => api.contracts(id),
-      });
+        loadManpower: (id: string) => api.manpower(id), loadContracts: (id: string) => api.contracts(id),
+      };
+      if (kind === 'pptx') {
+        // Customer presentation of the open project (same on every page)
+        await (await import('@/lib/exportPptx')).exportPptx(deps);
+        toast('Presentation downloaded as PowerPoint');
+        return;
+      }
+      const { exportPage } = await import('@/lib/pageExport');
+      await exportPage(page, kind, deps);
       toast(`${page === 'schedule' ? 'All pages' : 'This page'} downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
     } catch (e) {
       toast(`Export failed: ${(e as Error).message}`, 'err');
@@ -534,6 +541,9 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
                   <button onClick={() => exportFile('pdf')} disabled={!!busy} aria-label="Export PDF" title={current.view === 'schedule' ? 'PDF: all pages combined' : `PDF: ${current.label} only`} className="flex items-center gap-1.5 rounded-lg border border-brand-rose/50 bg-brand-rose/10 px-3 py-1.5 text-sm font-semibold text-rose-300 hover:bg-brand-rose/20">
                     {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}<span className="hidden sm:inline">PDF</span>
                   </button>
+                  {project && <button onClick={() => exportFile('pptx')} disabled={!!busy} aria-label="Export PowerPoint" title="PowerPoint: customer presentation of this project" className="flex items-center gap-1.5 rounded-lg border border-orange-500/50 bg-orange-500/10 px-3 py-1.5 text-sm font-semibold text-orange-300 hover:bg-orange-500/20">
+                    {busy === 'pptx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Presentation className="h-4 w-4" />}<span className="hidden sm:inline">PPT</span>
+                  </button>}
                 </>
               )}
               </>}
