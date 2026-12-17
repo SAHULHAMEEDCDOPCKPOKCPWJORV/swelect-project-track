@@ -54,7 +54,7 @@ function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch 
     case 'actualEndDate':
       return { [k]: v ? (v as string) : null };
     case 'progressPercent':
-      if (isNA(v) || (typeof v === 'string' && /^\s*n/i.test(v))) return { notApplicable: true }; // NA (typing N is enough): the activity does not apply
+      if (isNA(v) || (typeof v === 'string' && /n/i.test(v))) return { notApplicable: true }; // NA (an N anywhere is enough, e.g. "0N" while typing over 0): the activity does not apply
       if (v === '' || v == null) return { progressPercent: 0, notApplicable: false };
       if (!Number.isFinite(Number(v))) return {}; // still typing
       return { progressPercent: Math.min(100, Math.max(0, Number(v) || 0)), notApplicable: false };
