@@ -86,19 +86,13 @@ import { WorkCalendar } from '../../src/lib/calendar';
     assert.ok(['D2', 'D3', 'D4'].every((id) => an.byId.get(id)!.forecastEnd >= today)));
 }
 
-// Activities added for the project follow the one above them in the same section.
+// Activities added for the project are not linked: a later actual end of one never moves the next one.
 {
   const wc = new WorkCalendar([]);
   const f = [
     act('C1', '2026-12-01', '2026-12-05', 5, 100, { sNo: 1, actualStartDate: '2026-12-01', actualEndDate: '2026-12-12' }),
     act('C2', '2026-12-06', '2026-12-10', 5, 0, { sNo: 2 }),
-    act('C3', '2026-12-11', '2026-12-15', 5, 0, { sNo: 3 }),
-    act('X1', '2026-12-06', '2026-12-10', 5, 0, { sNo: 4, section: 'Other' }),
   ];
   const an = analyzeProject(f, wc, '2026-12-03');
-  test('a later actual end moves the activities below in the same section', () => {
-    assert.equal(an.byId.get('C2')!.forecastStart, '2026-12-13');
-    assert.equal(an.byId.get('C3')!.forecastStart, wc.addWorking(an.byId.get('C2')!.forecastEnd, 1));
-  });
-  test('another section is not moved', () => assert.equal(an.byId.get('X1')!.forecastStart, '2026-12-06'));
+  test('a later actual end does not move the activity below', () => assert.equal(an.byId.get('C2')!.forecastStart, '2026-12-06'));
 }

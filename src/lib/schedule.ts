@@ -31,31 +31,12 @@ export function predsOf(a: Pick<Activity, 'activityId'>, present: Set<string>): 
 type Linkable = Pick<Activity, 'activityId' | 'sNo'> & { section?: string; plannedStartDate?: string | null; plannedEndDate?: string | null; isMilestone?: boolean };
 
 /**
- * Logic links of every activity. Master-schedule activities keep their own links. An activity added for the
- * project (or imported) has no master logic: it follows the activity above it in the same section that its plan
- * comes after (the latest planned end before its planned start), so a change to that activity's dates carries
- * on to the activities below. Activities planned in parallel stay in parallel.
+ * Logic links of every activity: the master-schedule links only. Activities added for the project (or imported)
+ * have no links, so a changed date never moves other activities.
  */
 export function logicLinks(acts: Linkable[]): Map<string, string[]> {
   const present = new Set(acts.map((a) => a.activityId));
-  const above = new Map<string, Linkable[]>();
-  const seen = new Map<string, Linkable[]>();
-  for (const a of [...acts].sort((x, y) => x.sNo - y.sNo)) {
-    const sec = a.section ?? '';
-    above.set(a.activityId, [...(seen.get(sec) ?? [])]);
-    seen.set(sec, [...(seen.get(sec) ?? []), a]);
-  }
-  const planAbove = (a: Linkable): string[] => {
-    if (!isValidIso(a.plannedStartDate)) return [];
-    let best: Linkable | null = null;
-    for (const b of above.get(a.activityId) ?? []) {
-      if (!isValidIso(b.plannedEndDate)) continue;
-      const before = b.plannedEndDate < a.plannedStartDate! || (b.plannedEndDate === a.plannedStartDate && (a.isMilestone || b.isMilestone));
-      if (before && (!best || b.plannedEndDate! >= best.plannedEndDate!)) best = b;
-    }
-    return best ? [best.activityId] : [];
-  };
-  return new Map(acts.map((a) => [a.activityId, hasCatalogLogic(a.activityId) ? predsOf(a, present) : planAbove(a)]));
+  return new Map(acts.map((a) => [a.activityId, hasCatalogLogic(a.activityId) ? predsOf(a, present) : []]));
 }
 
 /** Topological order (Kahn). Activities whose logic can't be resolved keep their S.No order. */
@@ -738,31 +719,6 @@ export function validateModel(acts: Activity[], cal: WorkCalendar, an: ProjectAn
   return { checks, verdict, historyCoverage: coverage, weightSource: wa.source, generatedFor: today };
 }
 
-/**
- * Following activities whose actual start fills in automatically after an actual end changed:
- * logic successors of a changed activity, with no actual start yet, not on hold, whose predecessors all have
- * an actual end. The start is the first working day after the latest of those ends, and never after today.
- */
-export function fillSuccessorStarts(acts: Activity[], before: Activity[], cal: WorkCalendar, today: string): { activityId: string; date: string; after: string }[] {
-  const old = new Map(before.map((a) => [a.activityId, a.actualEndDate ?? null]));
-  const changed = acts.filter((a) => a.actualEndDate && old.get(a.activityId) !== a.actualEndDate).map((a) => a.activityId);
-  if (!changed.length) return [];
-  const links = logicLinks(acts);
-  const byId = new Map(acts.map((a) => [a.activityId, a]));
-  const out: { activityId: string; date: string; after: string }[] = [];
-  for (const s of acts) {
-    if (s.actualStartDate || s.status === 'On Hold') continue;
-    const preds = links.get(s.activityId) ?? [];
-    if (!preds.length || !preds.some((p) => changed.includes(p))) continue;
-    const ends = preds.map((p) => byId.get(p)?.actualEndDate ?? null);
-    if (ends.some((e) => !e)) continue;
-    const last = (ends as string[]).reduce((m, e) => (e > m ? e : m));
-    const date = cal.nextWorking(addDays(last, 1));
-    if (date > today || (s.actualEndDate && date > s.actualEndDate)) continue;
-    out.push({ activityId: s.activityId, date, after: preds.find((p) => byId.get(p)!.actualEndDate === last)! });
-  }
-  return out;
-}
 
 /** "Insert after" value for the first place in a section. */
 export const INSERT_AT_START = '^';
