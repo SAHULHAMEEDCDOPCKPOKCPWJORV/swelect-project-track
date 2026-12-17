@@ -22,6 +22,11 @@ import { AlertTriangle, UserRound } from 'lucide-react';
 
 type Patch = Partial<Activity> & { actualDuration?: number | null };
 const ORDER = [...SECTION_NAMES, CUSTOM_SECTION];
+/** The project's own sections in Master Schedule order (as numbered on the sheet), then the custom section. */
+export function projectSectionList(activities: { section: string }[]): string[] {
+  const own = [...new Set(activities.map((a) => a.section))].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
+  return own.includes(CUSTOM_SECTION) ? own : [...own, CUSTOM_SECTION];
+}
 
 /** Keeps dates and durations consistent on the working calendar when one field changes. */
 function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch {
@@ -286,7 +291,7 @@ export default function ScheduleSheet() {
         {canPlan && <Button variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4" />Import Excel File</Button>}
         <Button variant="outline" className="!border-brand-emerald/50 !text-emerald-300" onClick={() => downloadTemplate(project!.name, activities)}><Download className="h-4 w-4" />Template</Button>
         <Button variant="outline" loading={busy === 'xlsx'} onClick={exportSuite}><FileDown className="h-4 w-4" />Export Excel</Button>
-        {canPlan && <Button onClick={() => setAddSec(CUSTOM_SECTION)}><Plus className="h-4 w-4" />Add Activity</Button>}
+        {canPlan && <Button onClick={() => setAddSec(section || CUSTOM_SECTION)}><Plus className="h-4 w-4" />Add Activity</Button>}
         {canEdit && <Button variant="outline" className={clsx(colEdit ? '!border-brand-cyan !bg-brand-cyan/20 !text-cyan-200' : '!border-brand-cyan/50 !text-cyan-300')} onClick={() => setColEdit(!colEdit)}><Columns3 className="h-4 w-4" />{colEdit ? 'Exit Column Edit' : 'Column Edit'}</Button>}
         {dirty > 0 ? (
           <>
@@ -377,7 +382,7 @@ export default function ScheduleSheet() {
 const UOMS = ['Nos', 'No', 'Set', 'LS', 'Meters', 'Acres', 'Pairs', 'Kg', 'MT', 'Sqm', 'Cum', 'Km', 'Lot'];
 
 function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => void }) {
-  const { project, applyUpdate, toast, cal, user } = useApp();
+  const { project, activities, applyUpdate, toast, cal, user } = useApp();
   // Completed Qty marked NA shows as "NA" in the dialog; typing a number (or clearing it) undoes the NA.
   const [init] = useState<Activity>(() => (act.qtyNa ? ({ ...act, completedQty: 'NA' as unknown as number }) : act));
   const [r, setR] = useState<Activity>(init);
@@ -422,7 +427,7 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
     <Modal open onClose={onClose} title={<span>Edit activity <span className="font-mono text-solar-gold">{act.activityId}</span></span>} wide>
       <div className="grid gap-3 md:grid-cols-3">
         <div className="md:col-span-3"><Field label="Activity name"><Input className="w-full" disabled={lock} value={r.activityName} onChange={(e) => set('activityName', e.target.value)} /></Field></div>
-        <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...ORDER])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
+        <Field label="Section"><Select disabled={lock} value={r.section} onChange={(e) => set('section', e.target.value)}>{[...new Set([r.section, ...projectSectionList(activities)])].map((s) => <option key={s}>{s}</option>)}</Select></Field>
         <Field label="Department"><Select disabled={lock} value={String(r.department)} onChange={(e) => set('department', e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
         {pmMode === 'quantity' ? (
           <Field label={isQtyNA(r) ? 'Progress % (NA — enter directly)' : r.pctManual ? 'Progress % (typed directly)' : 'Progress % (from quantity — or type to set directly)'}>
@@ -475,6 +480,7 @@ export function AddActivityModal({ open, onClose, initialSection = CUSTOM_SECTIO
   const { project, activities, applyUpdate, toast, user, cal } = useApp();
   const [f, setF] = useState({ activityName: '', section: initialSection, department: user.department, plannedStartDate: project?.plannedStartDate ?? '', plannedDuration: 5 });
   const [busy, setBusy] = useState(false);
+  const secList = projectSectionList(activities);
   const nextId = () => {
     const ids = new Set(activities.map((a) => a.activityId));
     let n = activities.filter((a) => a.activityId.startsWith('CUS-')).length;
@@ -500,7 +506,7 @@ export function AddActivityModal({ open, onClose, initialSection = CUSTOM_SECTIO
     <Modal open={open} onClose={onClose} title="Add project-specific activity">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2"><Field label="Activity name"><Input className="w-full" value={f.activityName} onChange={(e) => setF({ ...f, activityName: e.target.value })} /></Field></div>
-        <Field label="Section"><Select value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>{ORDER.map((s) => <option key={s}>{s}</option>)}</Select></Field>
+        <Field label="Section"><Select value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>{secList.map((s, i) => <option key={s} value={s}>{s === CUSTOM_SECTION ? s : `${i + 1}. ${s}`}</option>)}</Select></Field>
         <Field label="Department"><Select value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</Select></Field>
         <Field label="Planned start"><Input className="w-full" type="date" value={f.plannedStartDate} onChange={(e) => setF({ ...f, plannedStartDate: e.target.value })} /></Field>
         <Field label="Duration (working days)"><Input className="w-full" type="number" min={0} value={f.plannedDuration} onChange={(e) => setF({ ...f, plannedDuration: Number(e.target.value) })} /></Field>
