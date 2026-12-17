@@ -3,7 +3,7 @@ import type { Activity, AuditLog, Project, SessionUser } from '@/lib/types';
 import { ACTUAL_FIELDS, isActualsOnly } from '@/lib/types';
 import { WorkCalendar, addDays, diffDays, isValidIso, todayIso, fmt } from '@/lib/calendar';
 import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/lib/master';
-import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, withDerivedFields } from '@/lib/schedule';
+import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, fillSuccessorStarts, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting } from './db';
 import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
@@ -423,6 +423,20 @@ export async function updateActivities(
     }
   }
 
+  // An actual end entered or changed: the activities that follow it in the logic and have no actual start yet
+  // get one, the next working day after the latest actual end of their predecessors, once all of them have
+  // finished. Actual dates already entered are never changed, and an actual start is never put in the future.
+  if (action === 'edit') {
+    for (const f of fillSuccessorStarts([...byId.values()], current, cal, today)) {
+      const a = byId.get(f.activityId)!;
+      a.actualStartDate = f.date;
+      a.actualDuration = a.actualEndDate ? cal.countWorking(f.date, a.actualEndDate) : null;
+      a.updatedBy = u.email;
+      touched.add(a.activityId);
+      logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: a.activityId, activityName: a.activityName, section: a.section, fieldName: 'actualStartDate', oldValue: null, newValue: `${f.date} (after ${f.after})` }));
+    }
+  }
+
   let list = [...byId.values()];
   const deleteIds = (opts.deleteIds ?? []).map((x) => str(x, 40).toUpperCase()).filter((x) => byId.has(x));
   for (const d of deleteIds) if (!canSeeActivity(u, byId.get(d)!)) throw new HttpError(403, `${d} belongs to another department`);
@@ -520,3 +534,4 @@ export async function updateActivities(
   ]);
   return { project: pm ? { ...newProject, progressModel: pm } : newProject, activities: list.sort((a, b) => a.sNo - b.sNo), changed: touched.size };
 }
+

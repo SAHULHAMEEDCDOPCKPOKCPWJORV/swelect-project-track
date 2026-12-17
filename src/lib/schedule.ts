@@ -705,3 +705,29 @@ export function validateModel(acts: Activity[], cal: WorkCalendar, an: ProjectAn
   const verdict = checks.some((c) => c.status === 'fail') ? 'Failed' : checks.some((c) => c.status === 'warn') ? 'Verified with warnings' : 'Verified';
   return { checks, verdict, historyCoverage: coverage, weightSource: wa.source, generatedFor: today };
 }
+
+/**
+ * Following activities whose actual start fills in automatically after an actual end changed:
+ * logic successors of a changed activity, with no actual start yet, not on hold, whose predecessors all have
+ * an actual end. The start is the first working day after the latest of those ends, and never after today.
+ */
+export function fillSuccessorStarts(acts: Activity[], before: Activity[], cal: WorkCalendar, today: string): { activityId: string; date: string; after: string }[] {
+  const old = new Map(before.map((a) => [a.activityId, a.actualEndDate ?? null]));
+  const changed = acts.filter((a) => a.actualEndDate && old.get(a.activityId) !== a.actualEndDate).map((a) => a.activityId);
+  if (!changed.length) return [];
+  const present = new Set(acts.map((a) => a.activityId));
+  const byId = new Map(acts.map((a) => [a.activityId, a]));
+  const out: { activityId: string; date: string; after: string }[] = [];
+  for (const s of acts) {
+    if (s.actualStartDate || s.status === 'On Hold') continue;
+    const preds = predsOf(s, present);
+    if (!preds.length || !preds.some((p) => changed.includes(p))) continue;
+    const ends = preds.map((p) => byId.get(p)?.actualEndDate ?? null);
+    if (ends.some((e) => !e)) continue;
+    const last = (ends as string[]).reduce((m, e) => (e > m ? e : m));
+    const date = cal.nextWorking(addDays(last, 1));
+    if (date > today || (s.actualEndDate && date > s.actualEndDate)) continue;
+    out.push({ activityId: s.activityId, date, after: preds.find((p) => byId.get(p)!.actualEndDate === last)! });
+  }
+  return out;
+}
