@@ -731,3 +731,18 @@ export function fillSuccessorStarts(acts: Activity[], before: Activity[], cal: W
   }
   return out;
 }
+
+/**
+ * Renumber S.No so each moved (added or re-sectioned) activity sits right after the last activity of its section;
+ * the others keep their order. A section new to the project goes at the end. Returns the activities whose S.No changed.
+ */
+export function renumberBySection<T extends Pick<Activity, 'activityId' | 'sNo' | 'section'>>(acts: T[], moved: Set<string>): T[] {
+  const order = acts.filter((a) => !moved.has(a.activityId)).sort((x, y) => x.sNo - y.sNo);
+  for (const m of acts.filter((a) => moved.has(a.activityId)).sort((x, y) => x.sNo - y.sNo)) {
+    const at = order.map((a) => a.section).lastIndexOf(m.section);
+    order.splice(at < 0 ? order.length : at + 1, 0, m);
+  }
+  const changed: T[] = [];
+  order.forEach((a, i) => { if (a.sNo !== i + 1) { a.sNo = i + 1; changed.push(a); } });
+  return changed;
+}

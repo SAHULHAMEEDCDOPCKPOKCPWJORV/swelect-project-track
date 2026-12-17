@@ -3,7 +3,7 @@ import type { Activity, AuditLog, Project, SessionUser } from '@/lib/types';
 import { ACTUAL_FIELDS, isActualsOnly } from '@/lib/types';
 import { WorkCalendar, addDays, diffDays, isValidIso, todayIso, fmt } from '@/lib/calendar';
 import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/lib/master';
-import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, fillSuccessorStarts, withDerivedFields } from '@/lib/schedule';
+import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, fillSuccessorStarts, renumberBySection, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting } from './db';
 import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
@@ -443,6 +443,17 @@ export async function updateActivities(
   if (deleteIds.length) {
     list = list.filter((a) => !deleteIds.includes(a.activityId));
     for (const d of deleteIds) logs.push(audit(u, { action: 'ACTIVITY_DELETED', projectId, projectName: project.name, activityId: d, activityName: byId.get(d)!.activityName, section: byId.get(d)!.section }));
+  }
+
+  // S.No follows the sections: an added activity, or one moved to another section, comes right after the last
+  // activity of its section and the S.Nos below move down by one; a deleted activity closes its gap.
+  if (action === 'edit') {
+    const before = new Map(current.map((a) => [a.activityId, a.section]));
+    const moved = new Set(list.filter((a) => before.get(a.activityId) !== a.section).map((a) => a.activityId));
+    if (moved.size || deleteIds.length) {
+      for (const a of renumberBySection(list, moved)) { touched.add(a.activityId); a.updatedBy = u.email; }
+      list = list.sort((a, b) => a.sNo - b.sNo);
+    }
   }
 
   // "Re-plan from logic" was removed: it rewrote every planned date from the logic links.
