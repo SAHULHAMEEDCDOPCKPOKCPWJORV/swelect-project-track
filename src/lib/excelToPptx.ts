@@ -5,8 +5,9 @@
 import type PptxGenJS from 'pptxgenjs';
 
 const W = 13.333, M = 0.5, CW = W - 2 * M, TOP = 1.15, BOT = 6.9;
-const ROW_H = 0.27, FONT = 8.5, CHARS_PER_IN = 15.5; // Calibri 8.5 pt
-const MAX_SLIDES_PER_SHEET = 10;
+const ROW_H = 0.31, FONT = 10, CHAR_W = 0.074; // Calibri 10 pt: about 13.5 characters per inch
+const MAX_COLS = 12, MIN_COL = 0.5, MAX_COL = 3.4;
+const MAX_SLIDES_PER_SHEET = 12;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -52,6 +53,8 @@ export interface SheetSlidesOpts {
   /** title prefix of every slide, e.g. "Excel · " */
   prefix?: string;
   onSlide?: (s: PptxGenJS.Slide) => void;
+  /** sheets left out (e.g. ones that repeat another sheet's rows) */
+  skip?: RegExp;
 }
 
 /** Add the slides of every sheet of the workbook. Returns the number of slides added. */
@@ -66,7 +69,7 @@ export function addWorkbookSlides(pres: PptxGenJS, wb: Any, o: SheetSlidesOpts):
   };
 
   for (const ws of wb.worksheets as Any[]) {
-    if (ws.name === 'Empty') continue;
+    if (ws.name === 'Empty' || o.skip?.test(ws.name)) continue;
     // ── pictures (charts) of the sheet, one per slide, in sheet order ──
     const pics = (ws.getImages?.() ?? []) as Any[];
     pics.sort((a, b) => (a.range?.tl?.nativeRow ?? a.range?.tl?.row ?? 0) - (b.range?.tl?.nativeRow ?? b.range?.tl?.row ?? 0));
@@ -113,14 +116,28 @@ export function addWorkbookSlides(pres: PptxGenJS, wb: Any, o: SheetSlidesOpts):
     // keep columns that have a value below the header (drops colour-only timeline columns)
     let keep = used.map((u, c) => u && (body.some((r) => r[c]?.text) || !body.length));
     let cols = keep.map((k2, c) => (k2 ? c : -1)).filter((c) => c >= 0);
-    if (cols.length > 16) cols = cols.slice(0, 16);
-    keep = keep.map((_, c) => cols.includes(c));
     // nothing but titles / notes (every row one cell): the sheet's charts are already on slides
     if (!cols.length || !body.some((r) => cols.filter((c) => r[c]?.text).length >= 2)) continue;
-    const widths = cols.map((c) => Math.max(4, Math.min(60, Number(ws.getColumn(c + 1).width) || 10)));
-    const tw = widths.reduce((t, x) => t + x, 0);
-    const colW = widths.map((x) => (x / tw) * CW);
-    const fit = (t: string, w: number) => { const n = Math.max(3, Math.floor(w * CHARS_PER_IN)); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+    // column widths from their content (header words and the longest value), so dates and amounts show in full
+    const need = (c: number) => {
+      const longest = Math.max(...body.slice(0, 400).map((r) => (r[c]?.span ? 0 : (r[c]?.text ?? '').length)), 0);
+      const headWord = Math.max(...(header[c]?.text ?? '').split(/\s+/).map((w2) => w2.length), 0);
+      return Math.min(MAX_COL, Math.max(MIN_COL, (Math.max(longest, headWord) + 2.2) * CHAR_W));
+    };
+    let widths = cols.map(need);
+    while (cols.length > 2 && (cols.length > MAX_COLS || widths.reduce((t, x) => t + Math.min(x, 1.2), 0) > CW)) { cols = cols.slice(0, -1); widths = widths.slice(0, -1); }
+    keep = keep.map((_, c) => cols.includes(c));
+    const sum = widths.reduce((t, x) => t + x, 0);
+    let colW = widths.map((x) => (x * CW) / sum);
+    if (sum > CW) {
+      // too wide: shrink only the long text columns, keep short ones (dates, numbers) whole
+      const fixed = widths.map((x) => x <= 1.0), fixedW = widths.reduce((t, x, j) => t + (fixed[j] ? x : 0), 0);
+      const flexW = widths.reduce((t, x, j) => t + (fixed[j] ? 0 : x), 0);
+      colW = widths.map((x, j) => (fixed[j] ? x : (x * Math.max(0.5, CW - fixedW)) / flexW));
+      const tot = colW.reduce((t, x) => t + x, 0); colW = colW.map((x) => (x * CW) / tot);
+    }
+    // capitals are wider than average text: allow for them so a cell never wraps onto a second line
+    const fit = (t: string, w: number) => { const cw = /[A-Z]/.test(t) && !/[a-z]/.test(t) ? CHAR_W * 1.22 : CHAR_W; const n = Math.max(3, Math.floor((w - 0.12) / cw)); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
     const toCells = (r: Cell[], isHead: boolean, zebra: boolean) => {
       // a heading row (one merged cell across the table, e.g. a Gantt section row) spans the whole width
       const filled = cols.filter((c) => r[c]?.text);
@@ -130,26 +147,28 @@ export function addWorkbookSlides(pres: PptxGenJS, wb: Any, o: SheetSlidesOpts):
       }
       return cols.map((c, j) => {
       const q = r[c] ?? { text: '', bold: false, right: false };
-      return { text: fit(q.text, colW[j] - 0.1), options: {
+      // header names wrap onto a second line instead of being cut
+      return { text: isHead ? q.text.slice(0, 40) : fit(q.text, colW[j]), options: {
         bold: isHead || q.bold, fontSize: FONT, color: q.color && q.color !== '000000' ? q.color : isHead ? '334155' : '0F172A',
         fill: { color: q.fill ?? (isHead ? 'E2E8F0' : zebra ? 'F8FAFC' : 'FFFFFF') }, align: (q.right && !isHead ? 'right' : 'left') as PptxGenJS.HAlign,
       } };
       });
     };
     const noteH = notes.length ? 0.3 : 0;
-    const perSlide = Math.max(1, Math.floor((BOT - TOP - noteH) / ROW_H) - 1);
+    const HEAD_H = 0.48;
+    const perSlide = Math.max(1, Math.floor((BOT - TOP - noteH - HEAD_H) / ROW_H) - 1);
     const pages = Math.max(1, Math.ceil(body.length / perSlide));
     const shownPages = Math.min(pages, MAX_SLIDES_PER_SHEET);
     for (let pg = 0; pg < shownPages; pg++) {
       const s = slide(`${ws.name}${pages > 1 ? ` (${pg + 1}/${shownPages})` : ''}`);
-      if (notes.length) s.addText(fit(notes.slice(0, 2).join('   |   '), CW), { isTextBox: true, x: M, y: TOP - 0.05, w: CW, h: 0.28, margin: 0, fontSize: 10, color: '64748B', fontFace: 'Calibri' });
+      if (notes.length) s.addText(fit(notes.slice(0, 2).join('   |   '), CW * 1.05), { isTextBox: true, x: M, y: TOP - 0.05, w: CW, h: 0.28, margin: 0, fontSize: 10, color: '64748B', fontFace: 'Calibri' });
       const more = pg === shownPages - 1 && pages > shownPages;
       const part = body.slice(pg * perSlide, (pg + 1) * perSlide - (more ? 1 : 0));
       const tableRows = [toCells(header, true, false), ...part.map((r, i) => toCells(r, false, i % 2 === 1))];
       if (more) {
         tableRows.push([{ text: `+ ${body.length - (shownPages * perSlide - 1)} more rows: see the Excel download`, options: { bold: true, fontSize: FONT, color: '64748B', fill: { color: 'FFFFFF' }, colspan: cols.length, align: 'left' as PptxGenJS.HAlign } } as never]);
       }
-      s.addTable(tableRows, { x: M, y: TOP + noteH, w: CW, colW, rowH: ROW_H, fontFace: 'Calibri', border: { type: 'solid', pt: 0.5, color: 'E2E8F0' }, valign: 'middle', margin: [0.02, 0.05, 0.02, 0.05] });
+      s.addTable(tableRows, { x: M, y: TOP + noteH, w: CW, colW, rowH: [HEAD_H, ...tableRows.slice(1).map(() => ROW_H)], fontFace: 'Calibri', border: { type: 'solid', pt: 0.5, color: 'E2E8F0' }, valign: 'middle', margin: [0.02, 0.06, 0.02, 0.06] });
     }
   }
   return count;

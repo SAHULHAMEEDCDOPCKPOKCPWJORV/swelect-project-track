@@ -23,7 +23,9 @@ import type { Activity } from './types';
 type Slide = PptxGenJS.Slide;
 const W = 13.333, M = 0.5, CW = W - 2 * M, TOP = 1.2, BOT = 6.95, CH = BOT - TOP;
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-const PX = 96; // chart pictures are drawn at 96 px per inch (and twice that inside the renderer)
+const PX = 96;
+/** Excel sheets not repeated as slides: the Gantt table and the section sheets list the same activities as "All Activities". */
+const SKIP_SHEETS = /^(Gantt Chart|S\d+ .*)$/;
 const HEX = {
   ink: '0F172A', body: '334155', mute: '64748B', line: 'E2E8F0', soft: 'F8FAFC', white: 'FFFFFF',
   emerald: '10B981', green: '059669', blue: '3B82F6', dblue: '2563EB', plan: '2F80ED', act: 'FBBF24', cyan: '0891B2',
@@ -417,14 +419,14 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
     const { projectWorkbook } = await import('./pageExport');
     const wb = await projectWorkbook({ ...d, report: x });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const names = (wb.worksheets as any[]).map((w) => String(w.name)).filter((n) => n !== 'Empty');
+    const names = (wb.worksheets as any[]).map((w) => String(w.name)).filter((n) => n !== 'Empty' && !SKIP_SHEETS.test(n));
     if (names.length) {
       const s = slide('Project data: the Excel download as slides', 'The following slides are the sheets of the project\'s Excel download (Master Schedule: all pages), converted sheet by sheet: charts first, then the table with its colours.');
       const half = Math.ceil(names.length / 2);
       [names.slice(0, half), names.slice(half)].forEach((list, c) => txt(s, list.map((n, i) => ({ text: `${c * half + i + 1}.  ${n}`, options: { breakLine: i < list.length - 1 } })),
         { x: M + c * (CW / 2), y: TOP + 0.1, w: CW / 2 - 0.2, h: CH - 0.2, fontSize: names.length > 24 ? 12 : 15, color: HEX.body, valign: 'top', paraSpaceAfter: 4 }));
       const { addWorkbookSlides } = await import('./excelToPptx');
-      addWorkbookSlides(pres, wb, { masterName: 'SW_CONTENT' });
+      addWorkbookSlides(pres, wb, { masterName: 'SW_CONTENT', skip: SKIP_SHEETS });
       made.push(`Excel data (${names.length} sheets)`);
     }
   }
