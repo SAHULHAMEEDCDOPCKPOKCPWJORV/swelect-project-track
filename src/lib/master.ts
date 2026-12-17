@@ -341,6 +341,11 @@ export const STANDARD_COUNT = templateActivities(false).length;
 export const PO_COUNT = MASTER_ACTIVITIES.filter((a) => a.optional).length;
 
 /** Logic links for an activity: the standard template, else the earlier master list (older projects). */
+/** True when the activity comes from the master (or legacy) schedule, whose logic links are known. */
+export function hasCatalogLogic(activityId: string): boolean {
+  return MASTER_BY_ID.has(activityId) || LEGACY_BY_ID.has(activityId);
+}
+
 export function predecessorsFor(activityId: string): string[] {
   return MASTER_BY_ID.get(activityId)?.predecessors ?? LEGACY_BY_ID.get(activityId)?.predecessors ?? [];
 }

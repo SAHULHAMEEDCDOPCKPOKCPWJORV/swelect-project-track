@@ -1,6 +1,6 @@
 // Scheduling engine: schedule generation, CPM float, forecast/ripple analysis, S-curves.
 import { WorkCalendar, WorkIndex, addDays, isValidIso, toDate, toIso } from './calendar';
-import { SECTION_NAMES, CUSTOM_SECTION, predecessorsFor, templateActivities } from './master';
+import { SECTION_NAMES, CUSTOM_SECTION, hasCatalogLogic, predecessorsFor, templateActivities } from './master';
 import { LEGACY_SECTION_NAMES } from './legacyMaster';
 import type { Activity, ActivityStatus } from './types';
 
@@ -26,14 +26,43 @@ export function predsOf(a: Pick<Activity, 'activityId'>, present: Set<string>): 
   return predecessorsFor(a.activityId).filter((p) => present.has(p));
 }
 
-/** Topological order (Kahn). Activities whose logic can't be resolved keep their S.No order. */
-export function topoOrder<T extends Pick<Activity, 'activityId' | 'sNo'>>(acts: T[]): T[] {
+type Linkable = Pick<Activity, 'activityId' | 'sNo'> & { section?: string; plannedStartDate?: string | null; plannedEndDate?: string | null; isMilestone?: boolean };
+
+/**
+ * Logic links of every activity. Master-schedule activities keep their own links. An activity added for the
+ * project (or imported) has no master logic: it follows the activity above it in the same section that its plan
+ * comes after (the latest planned end before its planned start), so a change to that activity's dates carries
+ * on to the activities below. Activities planned in parallel stay in parallel.
+ */
+export function logicLinks(acts: Linkable[]): Map<string, string[]> {
   const present = new Set(acts.map((a) => a.activityId));
+  const above = new Map<string, Linkable[]>();
+  const seen = new Map<string, Linkable[]>();
+  for (const a of [...acts].sort((x, y) => x.sNo - y.sNo)) {
+    const sec = a.section ?? '';
+    above.set(a.activityId, [...(seen.get(sec) ?? [])]);
+    seen.set(sec, [...(seen.get(sec) ?? []), a]);
+  }
+  const planAbove = (a: Linkable): string[] => {
+    if (!isValidIso(a.plannedStartDate)) return [];
+    let best: Linkable | null = null;
+    for (const b of above.get(a.activityId) ?? []) {
+      if (!isValidIso(b.plannedEndDate)) continue;
+      const before = b.plannedEndDate < a.plannedStartDate! || (b.plannedEndDate === a.plannedStartDate && (a.isMilestone || b.isMilestone));
+      if (before && (!best || b.plannedEndDate! >= best.plannedEndDate!)) best = b;
+    }
+    return best ? [best.activityId] : [];
+  };
+  return new Map(acts.map((a) => [a.activityId, hasCatalogLogic(a.activityId) ? predsOf(a, present) : planAbove(a)]));
+}
+
+/** Topological order (Kahn). Activities whose logic can't be resolved keep their S.No order. */
+export function topoOrder<T extends Linkable>(acts: T[], links: Map<string, string[]> = logicLinks(acts)): T[] {
   const byId = new Map(acts.map((a) => [a.activityId, a]));
   const indeg = new Map<string, number>();
   const succ = new Map<string, string[]>();
   for (const a of acts) {
-    const ps = predsOf(a, present);
+    const ps = links.get(a.activityId) ?? [];
     indeg.set(a.activityId, ps.length);
     for (const p of ps) succ.set(p, [...(succ.get(p) ?? []), a.activityId]);
   }
@@ -59,11 +88,11 @@ export function computeWeights<T extends { plannedDuration: number; isMilestone:
 
 /** Forward-pass planned dates from logic + durations, starting at projectStart. */
 export function forwardSchedule<T extends Activity>(acts: T[], cal: WorkCalendar, projectStart: string): T[] {
-  const present = new Set(acts.map((a) => a.activityId));
+  const links = logicLinks(acts);
   const ends = new Map<string, string>();
   const result = new Map<string, T>();
-  for (const a of topoOrder(acts)) {
-    const preds = predsOf(a, present);
+  for (const a of topoOrder(acts, links)) {
+    const preds = links.get(a.activityId) ?? [];
     const predEnd = preds.length ? preds.map((p) => ends.get(p)!).filter(Boolean).reduce(maxIso) : null;
     let start: string;
     let end: string;
@@ -158,9 +187,8 @@ export function isStarted(a: Activity) {
 
 export function analyzeProject(allActs: Activity[], cal: WorkCalendar, today: string): ProjectAnalysis {
   const acts = allActs.filter(isPlanned);
-  const present = new Set(acts.map((a) => a.activityId));
-  const order = topoOrder(acts);
-  const preds = new Map(acts.map((a) => [a.activityId, predsOf(a, present)]));
+  const preds = logicLinks(acts);
+  const order = topoOrder(acts, preds);
   const succs = new Map<string, string[]>();
   for (const a of acts) for (const p of preds.get(a.activityId)!) succs.set(p, [...(succs.get(p) ?? []), a.activityId]);
 
@@ -715,12 +743,12 @@ export function fillSuccessorStarts(acts: Activity[], before: Activity[], cal: W
   const old = new Map(before.map((a) => [a.activityId, a.actualEndDate ?? null]));
   const changed = acts.filter((a) => a.actualEndDate && old.get(a.activityId) !== a.actualEndDate).map((a) => a.activityId);
   if (!changed.length) return [];
-  const present = new Set(acts.map((a) => a.activityId));
+  const links = logicLinks(acts);
   const byId = new Map(acts.map((a) => [a.activityId, a]));
   const out: { activityId: string; date: string; after: string }[] = [];
   for (const s of acts) {
     if (s.actualStartDate || s.status === 'On Hold') continue;
-    const preds = predsOf(s, present);
+    const preds = links.get(s.activityId) ?? [];
     if (!preds.length || !preds.some((p) => changed.includes(p))) continue;
     const ends = preds.map((p) => byId.get(p)?.actualEndDate ?? null);
     if (ends.some((e) => !e)) continue;

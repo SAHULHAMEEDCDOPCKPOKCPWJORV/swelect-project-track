@@ -63,15 +63,16 @@ import { analyzeProject } from '../../src/lib/schedule';
 import { WorkCalendar } from '../../src/lib/calendar';
 {
   const wc = new WorkCalendar([]); // Sundays are working days; no holidays
+  // Each in its own section: no logic link between them (activities in one section follow the one above).
   const today = '2026-12-02';
   const f = [
     act('D1', '2026-11-01', '2026-11-10', 10, 100, { actualStartDate: '2026-11-01', actualEndDate: '2026-11-10' }),
     // 3% done, actual end typed in the past: 97% of 10 days = 10 days still to go, counted from today
-    act('D2', '2026-11-11', '2026-11-20', 10, 3, { actualStartDate: '2026-11-11', actualEndDate: '2026-11-19' }),
+    act('D2', '2026-11-11', '2026-11-20', 10, 3, { section: 'S2', actualStartDate: '2026-11-11', actualEndDate: '2026-11-19' }),
     // not started, planned in the past: starts today
-    act('D3', '2026-11-15', '2026-11-24', 10, 0),
+    act('D3', '2026-11-15', '2026-11-24', 10, 0, { section: 'S3' }),
     // in progress, actual end typed in the future: that date is the forecast
-    act('D4', '2026-11-20', '2026-12-05', 16, 50, { actualStartDate: '2026-11-20', actualEndDate: '2026-12-20' }),
+    act('D4', '2026-11-20', '2026-12-05', 16, 50, { section: 'S4', actualStartDate: '2026-11-20', actualEndDate: '2026-12-20' }),
   ];
   const an = analyzeProject(f, wc, today);
   test('finished activity keeps its actual end as forecast', () => assert.equal(an.byId.get('D1')!.forecastEnd, '2026-11-10'));
@@ -83,4 +84,21 @@ import { WorkCalendar } from '../../src/lib/calendar';
   test('a future actual end date is used as the forecast', () => assert.equal(an.byId.get('D4')!.forecastEnd, '2026-12-20'));
   test('no forecast finish is before the reporting date for open work', () =>
     assert.ok(['D2', 'D3', 'D4'].every((id) => an.byId.get(id)!.forecastEnd >= today)));
+}
+
+// Activities added for the project follow the one above them in the same section.
+{
+  const wc = new WorkCalendar([]);
+  const f = [
+    act('C1', '2026-12-01', '2026-12-05', 5, 100, { sNo: 1, actualStartDate: '2026-12-01', actualEndDate: '2026-12-12' }),
+    act('C2', '2026-12-06', '2026-12-10', 5, 0, { sNo: 2 }),
+    act('C3', '2026-12-11', '2026-12-15', 5, 0, { sNo: 3 }),
+    act('X1', '2026-12-06', '2026-12-10', 5, 0, { sNo: 4, section: 'Other' }),
+  ];
+  const an = analyzeProject(f, wc, '2026-12-03');
+  test('a later actual end moves the activities below in the same section', () => {
+    assert.equal(an.byId.get('C2')!.forecastStart, '2026-12-13');
+    assert.equal(an.byId.get('C3')!.forecastStart, wc.addWorking(an.byId.get('C2')!.forecastEnd, 1));
+  });
+  test('another section is not moved', () => assert.equal(an.byId.get('X1')!.forecastStart, '2026-12-06'));
 }
