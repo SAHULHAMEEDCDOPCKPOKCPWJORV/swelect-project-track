@@ -51,8 +51,8 @@ export interface SiteCurveOpts {
   today: string;
   baseline: string;
   forecast: string;
-  /** Actual COD: latest actual end date (violet line, like Planned COD) */
-  actualCod?: string | null;
+  /** Expected COD: actual end date of the last activity (violet line, like Planned COD) */
+  expectedCod?: string | null;
   /** smaller type and dots for the section grid */
   compact?: boolean;
 }
@@ -62,8 +62,8 @@ export function siteSCurvePng(data: ChartPoint[], o: SiteCurveOpts): string {
   const { width: W, height: H, compact } = o;
   const [cv, g] = surface(W, H);
   const fs = compact ? 10 : 12;
-  // an Actual COD label needs one more text row above the plot
-  const L = compact ? 40 : 48, R = compact ? 14 : 20, T = (compact ? 22 : 28) + (o.actualCod ? fs + 4 : 0), B = compact ? 46 : 52;
+  // an Expected COD label needs one more text row above the plot
+  const L = compact ? 40 : 48, R = compact ? 14 : 20, T = (compact ? 22 : 28) + (o.expectedCod ? fs + 4 : 0), B = compact ? 46 : 52;
   const pw = W - L - R, ph = H - T - B;
   // grid + y axis
   font(g, fs);
@@ -112,7 +112,7 @@ export function siteSCurvePng(data: ChartPoint[], o: SiteCurveOpts): string {
   const ci = data.findIndex((p) => p.date === o.baseline) >= 0 ? data.findIndex((p) => p.date === o.baseline) : data.findIndex((p) => p.date && p.date >= o.baseline);
   if (ti >= 0) vline(ti, '#34d399', [2, 3]);
   if (ci >= 0) vline(ci, AMBER, [6, 3]);
-  const ai = o.actualCod ? (data.findIndex((p) => p.date === o.actualCod) >= 0 ? data.findIndex((p) => p.date === o.actualCod) : data.findIndex((p) => p.date && p.date >= o.actualCod!)) : -1;
+  const ai = o.expectedCod ? (data.findIndex((p) => p.date === o.expectedCod) >= 0 ? data.findIndex((p) => p.date === o.expectedCod) : data.findIndex((p) => p.date && p.date >= o.expectedCod!)) : -1;
   if (ai >= 0) vline(ai, '#a855f7', [6, 3]);
 
   const series = (key: 'planned' | 'actual' | 'forecast', color: string, dash: number[], dots: boolean, width: number) => {
@@ -153,7 +153,7 @@ export function siteSCurvePng(data: ChartPoint[], o: SiteCurveOpts): string {
     const right = ai / Math.max(1, n - 1) > 0.5;
     g.fillStyle = '#9333ea';
     g.textAlign = right ? 'right' : 'left';
-    g.fillText(`Actual COD ${fmt(o.actualCod!)}`, X(ai) + (right ? -5 : 5), T - 7 - (fs + 4));
+    g.fillText(`Expected COD ${fmt(o.expectedCod!)}`, X(ai) + (right ? -5 : 5), T - 7 - (fs + 4));
   }
   // legend
   font(g, fs);

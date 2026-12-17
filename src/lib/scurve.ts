@@ -31,8 +31,12 @@ export interface SCurveResult {
   baselineTarget: string;
   /** Latest forecast / actual finish of the work. */
   forecastDate: string;
-  /** Actual COD: the latest actual end date entered among these activities (null while none has one). */
-  actualCod: string | null;
+  /**
+   * Expected COD: the actual end date of the LAST activity of these activities in the Master Schedule
+   * (highest S.No: for the whole project the last activity of the schedule, for a section the last one of that
+   * section). It follows that date whenever anyone changes it; null while it has no actual end date.
+   */
+  expectedCod: string | null;
   plannedToday: number;
   actualToday: number;
   /** actual - planned at today, percentage points. */
@@ -93,12 +97,20 @@ function monthEnd(d: string) {
  * Planned baseline, actual earned and forecast curve.
  * Checkpoints: every Sunday (weekly view), every month end (monthly view), today, the baseline target and the forecast date.
  */
+/** Expected COD: actual end date of the last activity (highest S.No). For combined stations, the latest of their last activities. */
+export function expectedCod(acts: Activity[]): string | null {
+  if (!acts.length) return null;
+  const last = Math.max(...acts.map((a) => Number(a.sNo) || 0));
+  return acts.filter((a) => (Number(a.sNo) || 0) === last).map((a) => a.actualEndDate).filter((d): d is string => !!d)
+    .reduce<string | null>((m, d) => (m == null || d > m ? d : m), null);
+}
+
 export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): SCurveResult {
   // Activities without planned dates are not on the plan yet (their weightage is 0): left out of the curve.
   const acts = allActs.filter(isPlanned);
   const { cal, today } = opt;
   const empty: SCurveResult = {
-    points: [], weights: [], totalPlanDays: 0, activityCount: 0, baselineTarget: today, forecastDate: today, actualCod: null,
+    points: [], weights: [], totalPlanDays: 0, activityCount: 0, baselineTarget: today, forecastDate: today, expectedCod: null,
     plannedToday: 0, actualToday: 0, variance: 0, spi: null, anomalies: [],
   };
   if (!acts.length) return empty;
@@ -217,7 +229,7 @@ export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): 
   if (today < start) actualToday = 0;
   return {
     points, weights: w, totalPlanDays, activityCount: acts.length, baselineTarget, forecastDate,
-    actualCod: acts.map((a) => a.actualEndDate).filter((d): d is string => !!d).reduce<string | null>((m, d) => (m == null || d > m ? d : m), null),
+    expectedCod: expectedCod(allActs),
     plannedToday, actualToday, variance: tidy(actualToday - plannedToday),
     spi: plannedToday > 0 ? actualToday / plannedToday : null,
     anomalies,

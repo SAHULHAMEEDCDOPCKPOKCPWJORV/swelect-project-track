@@ -125,14 +125,14 @@ export async function exportPdf(x: ExportCtx) {
   text(fmt(sc.baselineTarget), M + 28, cY + 13.5, { size: 8, bold: true, color: rgb('#b45309') });
   text('|   Forecast:', M + 45, cY + 13.5, { size: 8, color: MUTED });
   text(fmt(sc.forecastDate), M + 63, cY + 13.5, { size: 8, bold: true, color: rgb(sc.forecastDate > sc.baselineTarget ? '#e11d48' : '#059669') });
-  if (sc.actualCod) {
-    text('|   Actual COD:', M + 80, cY + 13.5, { size: 8, color: MUTED });
-    text(fmt(sc.actualCod), M + 101, cY + 13.5, { size: 8, bold: true, color: rgb('#9333ea') });
+  if (sc.expectedCod) {
+    text('|   Expected COD:', M + 80, cY + 13.5, { size: 8, color: MUTED });
+    text(fmt(sc.expectedCod), M + 101, cY + 13.5, { size: 8, bold: true, color: rgb('#9333ea') });
   }
   chip('WEEKLY S-CURVE', M + cW - 32, cY + 9, BLUE);
-  const overallPts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, actualCod: sc.actualCod });
+  const overallPts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, expectedCod: sc.expectedCod });
   const chW = cW - 6, chH = 110;
-  doc.addImage(siteSCurvePng(overallPts, { width: chW * PX, height: chH * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, actualCod: sc.actualCod }), 'PNG', M + 3, cY + 17, chW, chH, undefined, 'FAST');
+  doc.addImage(siteSCurvePng(overallPts, { width: chW * PX, height: chH * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, expectedCod: sc.expectedCod }), 'PNG', M + 3, cY + 17, chW, chH, undefined, 'FAST');
   const tiles: [string, string, string][] = [
     ['Interval Precision', 'Weekly Tracking', '#0f172a'],
     ['Checkpoint Periods', `${overallPts.filter((q) => q.date && new Date(`${q.date}T00:00:00Z`).getUTCDay() === 0).length} Weeks`, '#b45309'],
@@ -158,7 +158,7 @@ export async function exportPdf(x: ExportCtx) {
     ['Planned Progress', pct(sc.plannedToday), '#2563eb'],
     ['Schedule Variance', pp(sc.variance), sc.variance < -0.005 ? '#e11d48' : '#059669'],
     ['Planned COD', fmt(sc.baselineTarget), '#b45309'],
-    ['Actual COD', sc.actualCod ? fmt(sc.actualCod) : '—', '#9333ea'],
+    ['Expected COD', sc.expectedCod ? fmt(sc.expectedCod) : '—', '#9333ea'],
     ['Forecast Finish', `${fmt(sc.forecastDate)}${fcDelay > 0 ? `  (+${fcDelay} wd)` : ''}`, fcDelay > 0 ? '#e11d48' : '#059669'],
     ['Working Days Left', String(k.workingDaysRemaining)],
     ['Activities Complete', `${k.completed} / ${k.total}`, '#059669'],
@@ -275,10 +275,10 @@ export async function exportPdf(x: ExportCtx) {
       let nm = clean(s.key);
       while (doc.getTextWidth(nm) > w - cw - 8 && nm.length > 4) nm = `${nm.slice(0, -2)}…`;
       text(nm, cx + 5 + cw, cy + 6.6, { size: 7.8, bold: true, color: rgb(color).map((c) => Math.round(c * 0.75)) as RGB });
-      text(`Baseline: ${fmt(cr.baselineTarget)}   |   Forecast: ${fmt(cr.forecastDate)}${cr.actualCod ? `   |   Actual COD: ${fmt(cr.actualCod)}` : ''}`, cx + 3, cy + 10, { size: 6.3, color: MUTED });
-      const pts = chartPoints(curve, { mode: 'week', today, baseline: cr.baselineTarget, actualCod: cr.actualCod });
+      text(`Baseline: ${fmt(cr.baselineTarget)}   |   Forecast: ${fmt(cr.forecastDate)}${cr.expectedCod ? `   |   Expected COD: ${fmt(cr.expectedCod)}` : ''}`, cx + 3, cy + 10, { size: 6.3, color: MUTED });
+      const pts = chartPoints(curve, { mode: 'week', today, baseline: cr.baselineTarget, expectedCod: cr.expectedCod });
       const chartH = h - 11.5 - 8;
-      doc.addImage(siteSCurvePng(pts, { width: (w - 2) * PX, height: chartH * PX, today, baseline: cr.baselineTarget, forecast: cr.forecastDate, actualCod: cr.actualCod, compact: true }), 'PNG', cx + 1, cy + 11.5, w - 2, chartH, undefined, 'FAST');
+      doc.addImage(siteSCurvePng(pts, { width: (w - 2) * PX, height: chartH * PX, today, baseline: cr.baselineTarget, forecast: cr.forecastDate, expectedCod: cr.expectedCod, compact: true }), 'PNG', cx + 1, cy + 11.5, w - 2, chartH, undefined, 'FAST');
       const v = cr.actualToday - cr.plannedToday;
       const st: [string, string, string][] = [['Planned', pct(cr.plannedToday), '#2563eb'], ['Actual', pct(cr.actualToday), '#059669'], ['Variance', v.toFixed(2), v < -0.005 ? '#e11d48' : '#059669'], ['Forecast', fmt(cr.forecastDate), cr.forecastDate > cr.baselineTarget ? '#e11d48' : '#059669']];
       const sw = (w - 6 - 3 * 1.5) / 4;

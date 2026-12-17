@@ -10,14 +10,14 @@ const monthLabel = (d: string) => toDate(d).toLocaleDateString('en-GB', { month:
 const isMonthEnd = (d: string) => toDate(d).getUTCDate() === new Date(Date.UTC(toDate(d).getUTCFullYear(), toDate(d).getUTCMonth() + 1, 0)).getUTCDate();
 
 /**
- * Weekly: Sundays, the reporting date, the Planned / Actual COD dates and the exact dates where a line finishes.
+ * Weekly: Sundays, the reporting date, the Planned / Expected COD dates and the exact dates where a line finishes.
  * Monthly: month ends, the reporting date and the finish dates.
  * Each line stops on its own finish; the planned line never runs past the planned end (COD) date.
  * Every curve starts from 0% at "Start".
  */
-export function chartPoints(curve: SPoint[], o: { mode: 'week' | 'month'; today: string; baseline: string; actualCod?: string | null }): ChartPoint[] {
+export function chartPoints(curve: SPoint[], o: { mode: 'week' | 'month'; today: string; baseline: string; expectedCod?: string | null }): ChartPoint[] {
   const { mode, today, baseline } = o;
-  const cod = o.actualCod ?? '';
+  const cod = o.expectedCod ?? '';
   const pts = endLinesAtFinish(curve).map((p) => (baseline && p.date > baseline ? { ...p, planned: null } : p)) as ChartPoint[];
   const kept =
     mode === 'week'

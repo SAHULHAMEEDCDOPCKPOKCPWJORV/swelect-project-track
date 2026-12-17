@@ -136,7 +136,7 @@ return (
 {/* Overall S-curve */}
 <div className="grid gap-4 xl:grid-cols-3">
 <div className="xl:col-span-2">
-<SCurvePanel plannedPct={sc.plannedToday} curve={sc.points} today={m.today} baseline={sc.baselineTarget} forecast={sc.forecastDate} actualCod={sc.actualCod} actualPct={sc.actualToday} height={300} />
+<SCurvePanel plannedPct={sc.plannedToday} curve={sc.points} today={m.today} baseline={sc.baselineTarget} forecast={sc.forecastDate} expectedCod={sc.expectedCod} actualPct={sc.actualToday} height={300} />
 </div>
 <Card title="Activity Status Distribution" subtitle={`${k.total} activities`}>
 <Donut
@@ -174,7 +174,7 @@ data={(['Completed', 'In Progress', 'Not Started', 'Delayed', 'On Hold'] as cons
 const rs = { spi: r.spi ?? 1, spiValid: r.spi != null };
 return (
 <div key={s.key} className="sw-rise" style={{ ['--i' as string]: i }}>
-<SCurvePanel compact mode={curveMode} curve={curve} today={m.today} baseline={r.baselineTarget} forecast={r.forecastDate} actualCod={r.actualCod} actualPct={r.actualToday} plannedPct={r.plannedToday} height={210} accent={color}
+<SCurvePanel compact mode={curveMode} curve={curve} today={m.today} baseline={r.baselineTarget} forecast={r.forecastDate} expectedCod={r.expectedCod} actualPct={r.actualToday} plannedPct={r.plannedToday} height={210} accent={color}
 title={<><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold !text-slate-950" style={{ background: color }}>{i + 1}</span><span className="truncate" style={{ color }} title={s.key}>{s.key}</span></>}
 badge={<span className="ml-1 shrink-0"><Badge color={!rs.spiValid ? C.slate : rs.spi >= 0.95 ? C.emerald : rs.spi >= 0.85 ? C.amber : C.rose}>SPI {fmtSpi(rs)}</Badge></span>} />
 </div>
