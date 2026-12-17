@@ -51,12 +51,12 @@ export async function getPayment(id: string): Promise<ContractPayment | null> {
   return r ? toPay(r) : null;
 }
 export async function addPayment(p: Omit<ContractPayment, 'id' | 'createdAt' | 'createdBy'>, by: string): Promise<ContractPayment> {
-  const row = { id: randomUUID(), package_id: p.packageId, project_id: p.projectId, paid_on: p.paidOn, ref: p.ref, amount: p.amount, note: p.note, kind: p.kind ?? 'payment', created_at: new Date().toISOString(), created_by: by };
+  const row = { id: randomUUID(), package_id: p.packageId, project_id: p.projectId, paid_on: p.paidOn || null, ref: p.ref, amount: p.amount, note: p.note, kind: p.kind ?? 'payment', created_at: new Date().toISOString(), created_by: by };
   await upsert(PAY, [row]);
   return toPay(row);
 }
 export async function updatePayment(p: ContractPayment) {
-  await upsert(PAY, [{ id: p.id, package_id: p.packageId, project_id: p.projectId, paid_on: p.paidOn, ref: p.ref, amount: p.amount, note: p.note, kind: p.kind ?? 'payment', created_at: p.createdAt ?? new Date().toISOString(), created_by: p.createdBy ?? null }]);
+  await upsert(PAY, [{ id: p.id, package_id: p.packageId, project_id: p.projectId, paid_on: p.paidOn || null, ref: p.ref, amount: p.amount, note: p.note, kind: p.kind ?? 'payment', created_at: p.createdAt ?? new Date().toISOString(), created_by: p.createdBy ?? null }]);
 }
 export async function deletePayment(id: string) {
   if (!id) return;

@@ -85,17 +85,6 @@ export default function ContractBoard({ packages, activities, canEdit, onAmount,
                     )}
                   </tr>
                 )),
-                v.rows.length > 1 && (
-                  <tr key={`${v.vendor}-sub`} className="bg-dark-800/70 font-semibold">
-                    <td className={clsx(td, 'text-slate-300')} colSpan={2}>{v.vendor} — {v.rows.length} contracts</td>
-                    <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={v.progressPct} /></td>
-                    <td className={clsx(td, num)}>{rupees(v.po)}</td>
-                    <td className={clsx(td, num, 'text-blue-300')}>{rupees(v.invoiced)}</td>
-                    <td className={clsx(td, num, 'text-emerald-300')}>{rupees(v.paid)}</td>
-                    <td className={clsx(td, num, 'text-solar-gold')}>{rupees(v.balance)}</td>
-                    {canEdit && <td className={td} />}
-                  </tr>
-                ),
               ])}
               <tr className={totalRow}>
                 <td className={td} colSpan={2}>Total — {vendors.length} vendors, {rows.length} contracts</td>

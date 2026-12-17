@@ -25,6 +25,7 @@ import { packageActivities, rupees, snoListText, type ContractPackage } from '@/
 import { addPayment, deletePackage, deletePayment, getPackage, getPayment, addManualPoLine, deletePoLine, getPoImportInfo, getPoLinks, listPackages, listPayments, listPoLines, newPackageId, patchPoLines, replacePoLines, savePackage, setPoLinks, updatePayment } from '@/server/contracts';
 import { NO_PO_PREFIX, PKG_PO_PREFIX, hasInvoice, normCode, packageContracts, type PoLine, type PoLineInput } from '@/lib/poReport';
 import type { Activity, SessionUser } from '@/lib/types';
+import { todayIso } from '@/lib/calendar';
 
 const ENTRY_FIELD = { po: 'contractValue', invoice: 'invoiced', payment: 'paid' } as const;
 const ENTRY_LABEL = { po: 'PO', invoice: 'Invoice', payment: 'Payment' } as const;
@@ -200,17 +201,20 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Contract not found');
     const kind = b.kind;
     if (kind !== 'po' && kind !== 'invoice' && kind !== 'payment') throw new HttpError(400, 'Choose PO, Invoice or Payment');
-    if (!isDate(b.date)) throw new HttpError(400, 'Date must be a date');
+    // A PO may be entered without its PO date (not known yet); an invoice or payment needs its date.
+    const noDate = kind === 'po' && (b.date == null || b.date === '');
+    if (!noDate && !isDate(b.date)) throw new HttpError(400, kind === 'po' ? 'PO date must be a date' : `${kind === 'invoice' ? 'Invoice' : 'Payment'} date must be a date`);
+    if (!noDate && (b.date as string) > todayIso()) throw new HttpError(400, 'The date cannot be in the future');
     const amount = Number(String(b.amount ?? '').replace(/[,₹\s]/g, ''));
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
     const amt = Math.round(amount * 100) / 100;
-    const entry = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.date as string, ref: text(b.ref, 80, 'PO / invoice / reference no.'), amount: amt, note: text(b.note, 300, 'Remarks'), kind }, u.email);
+    const entry = await addPayment({ packageId: pkg.id, projectId: id, paidOn: noDate ? '' : (b.date as string), ref: text(b.ref, 80, 'PO / invoice / reference no.'), amount: amt, note: text(b.note, 300, 'Remarks'), kind }, u.email);
     const field = ENTRY_FIELD[kind];
     const old = (pkg[field] ?? null) as number | null;
     const next = Math.round(((old ?? 0) + amt) * 100) / 100;
     await savePackage({ ...pkg, [field]: next }, u.email);
     await log({ action: 'CONTRACT_ENTRY_ADDED', activityName: `${pkg.name} – ${pkg.contractor || 'vendor not entered'}`, fieldName: ENTRY_LABEL[kind], oldValue: old == null ? null : rupees(old),
-      newValue: `${rupees(next)} (+${rupees(amt)} ${ENTRY_LABEL[kind]} on ${entry.paidOn}${entry.ref ? `, ${entry.ref}` : ''})` });
+      newValue: `${rupees(next)} (+${rupees(amt)} ${ENTRY_LABEL[kind]}${entry.paidOn ? ` on ${entry.paidOn}` : ''}${entry.ref ? `, ${entry.ref}` : ''})` });
     return ok(await load(id));
   }
 
@@ -236,7 +240,13 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const before = typeof b.id === 'string' ? await getPayment(b.id) : null;
     if (!before || before.projectId !== id) throw new HttpError(404, 'Payment not found');
     const next = { ...before };
-    if (b.paidOn !== undefined) { if (!isDate(b.paidOn)) throw new HttpError(400, 'Payment date must be a date'); next.paidOn = b.paidOn as string; }
+    if (b.paidOn !== undefined) {
+      // a PO's date may be cleared (not known); an invoice or payment keeps a date
+      if ((b.paidOn == null || b.paidOn === '') && before.kind === 'po') next.paidOn = '';
+      else if (!isDate(b.paidOn)) throw new HttpError(400, 'The date must be a date');
+      else if ((b.paidOn as string) > todayIso()) throw new HttpError(400, 'The date cannot be in the future');
+      else next.paidOn = b.paidOn as string;
+    }
     if (b.amount !== undefined) {
       const amount = Number(b.amount);
       if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
@@ -246,7 +256,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (b.note !== undefined) next.note = text(b.note, 300, 'Remarks');
     await updatePayment(next);
     const pkg = await getPackage(next.packageId);
-    const show = (x: typeof next) => `${rupees(x.amount)} on ${x.paidOn}${x.ref ? ` (${x.ref})` : ''}${x.note ? ` – ${x.note}` : ''}`;
+    const show = (x: typeof next) => `${rupees(x.amount)} on ${x.paidOn || 'date not given'}${x.ref ? ` (${x.ref})` : ''}${x.note ? ` – ${x.note}` : ''}`;
     await log({ action: 'CONTRACT_PAYMENT_CHANGED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: show(before), newValue: show(next) });
     return ok(await load(id));
   }

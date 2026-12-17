@@ -33,7 +33,7 @@ export interface ContractPayment {
   id: string;
   packageId: string;
   projectId: string;
-  paidOn: string; // yyyy-mm-dd
+  paidOn: string; // yyyy-mm-dd; '' = date not given (a PO without its date)
   ref: string; // bill no. / cheque / UTR
   amount: number; // ₹
   note: string;
