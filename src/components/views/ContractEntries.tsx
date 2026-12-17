@@ -27,6 +27,7 @@ export default function ContractEntries({ packages, canEdit, busy, onAdd }: {
   const [ref, setRef] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [advance, setAdvance] = useState(false);
 
   const byId = useMemo(() => new Map(packages.map((p) => [p.id, p])), [packages]);
   const amt = Number(amount.replace(/[,₹\s]/g, ''));
@@ -35,8 +36,8 @@ export default function ContractEntries({ packages, canEdit, busy, onAdd }: {
 
   const add = async () => {
     if (!ok) return;
-    if (await onAdd({ packageId, kind, date, ref: ref.trim(), amount: Math.round(amt * 100) / 100, note: note.trim() })) {
-      setRef(''); setAmount(''); setNote(''); setDate('');
+    if (await onAdd({ packageId, kind, date, ref: ref.trim(), amount: Math.round(amt * 100) / 100, note: (kind === 'payment' && advance ? `Advance${note.trim() ? ` · ${note.trim()}` : ''}` : note.trim()) })) {
+      setRef(''); setAmount(''); setNote(''); setDate(''); setAdvance(false);
     }
   };
 
@@ -54,7 +55,7 @@ export default function ContractEntries({ packages, canEdit, busy, onAdd }: {
               <Segmented value={kind} onChange={setKind} options={(['po', 'invoice', 'payment'] as Kind[]).map((k) => ({ value: k, label: KIND[k].label }))} />
               <span className="text-xs text-slate-400">adds to <b className="text-slate-200">{KIND[kind].adds}</b>{sel ? <> of <b className="text-slate-200">{sel.name}</b></> : null}</span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_150px_160px_minmax(0,1.4fr)_auto] lg:items-end">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_150px_160px_minmax(0,1.4fr)_auto_auto] lg:items-end">
               <Field label="Contract">
                 <Select value={packageId} onChange={(e) => setPackageId(e.target.value)} aria-label="Contract">
                   <option value="">Choose contract…</option>
@@ -69,6 +70,7 @@ export default function ContractEntries({ packages, canEdit, busy, onAdd }: {
                 <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} aria-label="Amount" placeholder="e.g. 250000" className="text-right font-mono" />
               </Field>
               <Field label="Remarks"><Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} aria-label="Remarks" placeholder="optional" /></Field>
+              {kind === 'payment' && <label className="flex h-[42px] items-center gap-2 text-sm text-amber-200"><input type="checkbox" checked={advance} onChange={(e) => setAdvance(e.target.checked)} className="h-4 w-4 accent-amber-400" aria-label="Advance payment" />Advance</label>}
               <Button onClick={add} disabled={!ok} loading={busy} className="h-[42px]"><FilePlus2 className="h-4 w-4" />Add {KIND[kind].label}</Button>
             </div>
             {amount && (!Number.isFinite(amt) || amt <= 0) && <p className="mt-2 text-xs text-rose-300">Enter the amount in ₹ (numbers only).</p>}

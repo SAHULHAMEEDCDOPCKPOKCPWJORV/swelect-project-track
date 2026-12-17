@@ -169,3 +169,6 @@ export function lakhs(n: number | null | undefined) {
   const sign = n < 0 ? '−' : '';
   return `${sign}₹\u00a0${a >= 1e7 ? `${(a / 1e7).toFixed(2)} Cr` : a >= 1e5 ? `${(a / 1e5).toFixed(2)} L` : inr.format(Math.round(a))}`;
 }
+
+/** A payment that is an advance (against a PI / before the work is billed): marked "Advance" in its remarks or number. */
+export const isAdvance = (e: Pick<ContractPayment, 'kind' | 'note' | 'ref'>) => (e.kind ?? 'payment') === 'payment' && /\badvance\b/i.test(`${e.note ?? ''} ${e.ref ?? ''}`);

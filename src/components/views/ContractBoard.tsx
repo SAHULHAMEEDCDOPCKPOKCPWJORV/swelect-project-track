@@ -9,7 +9,7 @@ import { Button, Card } from '../ui';
 import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage, ContractPayment } from '@/lib/contracts';
-import { pct, rupees } from '@/lib/contracts';
+import { isAdvance, pct, rupees } from '@/lib/contracts';
 import { boardRow, boardTotals, byVendor, shortRupees } from '@/lib/contractBoard';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
 
@@ -35,13 +35,15 @@ export default function ContractBoard({ packages, activities, entries = [], canE
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
-  // POs of each contract, oldest date first (no date last)
-  const pos = useMemo(() => {
-    const m = new Map<string, ContractPayment[]>();
-    for (const e of entries) if (e.kind === 'po') m.set(e.packageId, [...(m.get(e.packageId) ?? []), e]);
-    for (const l of m.values()) l.sort((a, b) => (a.paidOn || '9999').localeCompare(b.paidOn || '9999') || (a.ref || '').localeCompare(b.ref || ''));
+  // POs, invoices and payments of each contract, oldest date first (no date last)
+  const byKind = useMemo(() => {
+    const m = { po: new Map<string, ContractPayment[]>(), invoice: new Map<string, ContractPayment[]>(), payment: new Map<string, ContractPayment[]>() };
+    for (const e of entries) { const k = m[e.kind ?? 'payment']; k.set(e.packageId, [...(k.get(e.packageId) ?? []), e]); }
+    for (const k of Object.values(m)) for (const l of k.values()) l.sort((a, b) => (a.paidOn || '9999').localeCompare(b.paidOn || '9999') || (a.ref || '').localeCompare(b.ref || ''));
     return m;
   }, [entries]);
+  const pos = byKind.po;
+  const advOf = (id: string) => (byKind.payment.get(id) ?? []).filter(isAdvance).reduce((x, e) => x + e.amount, 0);
 
 
   return (
@@ -82,26 +84,19 @@ export default function ContractBoard({ packages, activities, entries = [], canE
                         )}
                       </td>
                     )}
-                    <td className={clsx(td, 'min-w-[230px] whitespace-normal align-top')}>
+                    <td className={clsx(td, 'min-w-[440px] whitespace-normal align-top')}>
                       <div className="font-medium">{r.pkg.name}</div>
-                      {(pos.get(r.pkg.id) ?? []).length > 0 && (
-                        <table className="mt-1.5 w-full text-xs" data-testid="contract-pos">
-                          <tbody>
-                            {(pos.get(r.pkg.id) ?? []).map((e) => (
-                              <tr key={e.id} className="align-top">
-                                <td className="whitespace-nowrap py-0.5 pr-1.5 text-slate-500">PO</td>
-                                <td className="py-0.5 pr-2 font-mono text-slate-200"><Editable value={e.ref || ''} canEdit={canEdit && !!onPo} label={`PO no. of ${r.pkg.name}`} display={e.ref || <span className="text-slate-500">no. not given</span>} placeholder="PO no." onCommit={(x) => onPo?.(e.id, { ref: String(x ?? '') })} /></td>
-                                <td className="whitespace-nowrap py-0.5 font-mono text-slate-300"><Editable kind="date" allowEmpty value={e.paidOn || null} canEdit={canEdit && !!onPo} label={`PO date of ${r.pkg.name}${e.ref ? ` (${e.ref})` : ''}`} display={e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>} onCommit={(x) => onPo?.(e.id, { paidOn: x == null ? '' : String(x) })} /></td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
+                      <EntryLines pos={pos.get(r.pkg.id)} invoices={byKind.invoice.get(r.pkg.id)} payments={byKind.payment.get(r.pkg.id)} canEdit={canEdit && !!onPo} name={r.pkg.name} onPo={onPo} />
                     </td>
                     <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
-                    <td className={clsx(td, num, 'text-blue-300')}><Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} /></td>
-                    <td className={clsx(td, num, 'text-emerald-300')}><Editable kind="money" align="right" value={r.paid} canEdit={canEdit} label={`Paid for ${r.pkg.name}`} display={rupees(r.paid)} onCommit={(x) => onAmount(r.pkg, 'paid', x as number | null)} /></td>
+                    <td className={clsx(td, num, 'align-top text-blue-300')}>
+                      <Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} />
+                    </td>
+                    <td className={clsx(td, num, 'align-top text-emerald-300')}>
+                      <Editable kind="money" align="right" value={r.paid} canEdit={canEdit} label={`Paid for ${r.pkg.name}`} display={rupees(r.paid)} onCommit={(x) => onAmount(r.pkg, 'paid', x as number | null)} />
+                      {advOf(r.pkg.id) > 0 && <div className="mt-0.5 text-xs font-semibold text-amber-300" title="Part of the paid amount is advance">(Advance {rupees(advOf(r.pkg.id))})</div>}
+                    </td>
                     <td className={clsx(td, num, 'text-solar-gold', r.balance != null && r.balance < 0 && 'text-rose-300')}>{rupees(r.balance)}</td>
                     {canEdit && (
                       <td className={clsx(td, 'w-[1%] whitespace-nowrap py-1')}>
@@ -126,6 +121,37 @@ export default function ContractBoard({ packages, activities, entries = [], canE
         </div>
       </Card>
     </div>
+  );
+}
+
+/** Under the contract name: its POs, invoices and payments (number, date, amount); advances in brackets.
+ * PO no. and PO date can be changed by double-click. */
+function EntryLines({ pos = [], invoices = [], payments = [], canEdit, name, onPo }: {
+  pos?: ContractPayment[]; invoices?: ContractPayment[]; payments?: ContractPayment[]; canEdit: boolean; name: string;
+  onPo?: (entryId: string, patch: { paidOn?: string; ref?: string }) => Promise<unknown>;
+}) {
+  if (!pos.length && !invoices.length && !payments.length) return null;
+  const row = (e: ContractPayment, tag: string, tone: string, editable: boolean) => (
+    <tr key={e.id} className="align-top">
+      <td className={clsx('whitespace-nowrap py-0.5 pr-2 font-semibold', tone)}>{tag}</td>
+      <td className="whitespace-nowrap py-0.5 pr-2 font-mono text-slate-200" title={e.note || undefined}>
+        {editable ? <Editable value={e.ref || ''} canEdit={canEdit} label={`PO no. of ${name}`} display={e.ref || <span className="text-slate-500">no. not given</span>} placeholder="PO no." onCommit={(x) => onPo?.(e.id, { ref: String(x ?? '') })} /> : (e.ref || <span className="text-slate-500">—</span>)}
+      </td>
+      <td className="whitespace-nowrap py-0.5 pr-2 font-mono text-slate-400">
+        {editable ? <Editable kind="date" allowEmpty value={e.paidOn || null} canEdit={canEdit} label={`PO date of ${name}${e.ref ? ` (${e.ref})` : ''}`} display={e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>} onCommit={(x) => onPo?.(e.id, { paidOn: x == null ? '' : String(x) })} />
+          : e.paidOn ? dmy(e.paidOn) : <span className="text-slate-500">date not given</span>}
+      </td>
+      <td className="whitespace-nowrap py-0.5 text-right font-mono text-slate-200">{rupees(e.amount)}{isAdvance(e) && <span className="ml-1 text-amber-300">(Advance)</span>}</td>
+    </tr>
+  );
+  return (
+    <table className="mt-1.5 w-full text-xs" data-testid="contract-pos">
+      <tbody>
+        {pos.map((e) => row(e, 'PO', 'text-slate-400', true))}
+        {invoices.map((e) => row(e, 'Invoice', 'text-blue-300', false))}
+        {payments.map((e) => row(e, 'Paid', 'text-emerald-300', false))}
+      </tbody>
+    </table>
   );
 }
 
