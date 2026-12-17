@@ -8,6 +8,7 @@ import type { AuditLog } from '@/lib/types';
 import { isHistoryOwner } from '@/lib/types';
 import { todayIso } from '@/lib/calendar';
 import { downloadBlob } from '@/lib/excelImport';
+import TodayActivity from './TodayActivity';
 
 const ACTION_COLORS: Record<string, string> = {
   ACTIVITY_UPDATED: C.cyan, SCHEDULE_IMPORTED: C.violet, ACTIVITY_ADDED: C.emerald, ACTIVITY_DELETED: C.rose, HOLD_APPLIED: C.amber, HOLD_RELEASED: C.emerald,
@@ -107,6 +108,8 @@ export default function AuditView() {
           <Button variant="outline" size="sm" onClick={exportCsv}><Download className="h-3.5 w-3.5" />CSV</Button>
         </div>
       </div>
+
+      <TodayActivity />
 
       <Card bodyClass="p-0" title={<span className="flex items-center gap-1.5"><History className="h-4 w-4 text-solar-amber" />Permanent Audit Trail</span>} subtitle={`Who signed in (email), which password was used, which project was opened, and every section and activity change with old and new value${isHistoryOwner(user) ? ` – your own (${user.email}) sign-ins and project opens are not listed; every change you make is` : ''}`}>
         <div className="flex flex-wrap gap-2 border-b border-dark-700 px-4 py-3">

@@ -159,6 +159,8 @@ export const ALLOWED_EMAILS = [MANAGEMENT_EMAIL, 'plan@swelectes.com', 'user@swe
 export const OWNER_EMAILS = [MANAGEMENT_EMAIL];
 /** Activity History: of the live accounts only these may open it; their own sign-ins and opens are left out of it, their changes are listed. */
 export const HISTORY_EMAILS = ['plan@swelectes.com'];
+/** Accounts listed in Activity History → Today (sign-ins, projects opened, changes). */
+export const TODAY_WATCH_EMAILS = ['admin@swelectes.com', 'user@swelectes.com'];
 export const isHistoryOwner = (u: { email?: string } | null | undefined) => !!u?.email && HISTORY_EMAILS.includes(u.email.trim().toLowerCase());
 /** While true, only the allowed accounts can open the app. */
 export const OWNER_ONLY = true;
