@@ -2,6 +2,14 @@
 // Manpower Management exports: Excel (every daily record + summaries) and PDF (project details + summaries).
 import { downloadBlob } from './excelImport';
 import { finishPdf, newPdf, nextPage, type PdfSession } from './pdfKit';
+import { manpowerPng, pdfPicture, sheetPicture } from './pageCharts';
+
+/** "Manpower on site" chart of the Manpower page (bars: man-days, line: manpower %) for one period kind. */
+function manpowerChart(x: ManpowerExportCtx, by: 'day' | 'week' | 'month'): string {
+  const rows = periodReport(x.views, by, x.today).filter((r) => r.daysTotal || r.actual).map((r) => ({ name: r.label, mandays: r.actual, pct: r.pct == null ? null : Math.round(r.pct * 10) / 10 }));
+  const t = { day: 'Daily', week: 'Weekly', month: 'Monthly' }[by];
+  return manpowerPng(by === 'day' ? rows.slice(-60) : rows, `Manpower on site — ${t}`, `${x.project.name} · bars: man-days · line: manpower % = days with manpower ÷ working days${by === 'day' && rows.length > 60 ? ' · last 60 days' : ''}`);
+}
 import { actualPerDay, deploymentOf, dmy, fmtCount, fmtPct, periodReport, type ActivityView, type CompanyHoliday, type Dashboard, type DayRow } from './manpower';
 
 export interface ManpowerExportCtx {
@@ -31,6 +39,12 @@ export async function exportManpowerExcel(x: ManpowerExportCtx) {
 /** Add the manpower sheets to a workbook (prefix: e.g. "Manpower " when combined with other pages). */
 export function addManpowerSheets(wb: import('exceljs').Workbook, x: ManpowerExportCtx, prefix = '') {
   const sheet = (n: string) => wb.addWorksheet(`${prefix}${n}`.slice(0, 31));
+  // Charts first: the same "Manpower on site" graph as the page, daily, weekly and monthly
+  const cs = sheet('Charts');
+  cs.getCell(1, 1).value = `${x.project.name} — Manpower on site`;
+  cs.getCell(1, 1).font = { bold: true, size: 13 };
+  let crow = 2;
+  for (const by of ['day', 'week', 'month'] as const) { const h = sheetPicture(wb, cs, manpowerChart(x, by), 0, crow, 1050); crow += Math.ceil(h / 20) + 2; }
   const navy = 'FF0F1B33', pink = 'FFFDE2E7', white = 'FFFFFFFF';
   const head = (ws: import('exceljs').Worksheet, cols: { h: string; w: number }[]) => {
     ws.columns = cols.map((c) => ({ header: c.h, width: c.w }));
@@ -125,6 +139,10 @@ export async function drawManpowerPdf(s: PdfSession, x: ManpowerExportCtx) {
   const heading = (t: string, y: number) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(clean(t), 10, y); return y + 3; };
   const colourPct = (cell: { text: string[] }, pct: number | null) => { void cell; return pct == null ? undefined : pct >= 100 ? [5, 150, 105] : pct >= 75 ? [217, 119, 6] : [220, 38, 38]; };
 
+  nextPage(s);
+  banner();
+  pdfPicture(doc, manpowerChart(x, 'day'), 10, 22, W - 20, 88);
+  pdfPicture(doc, manpowerChart(x, 'week'), 10, 112, W - 20, 88);
   nextPage(s);
   banner();
   doc.setFont('helvetica', 'normal');

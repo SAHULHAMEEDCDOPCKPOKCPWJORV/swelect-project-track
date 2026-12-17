@@ -6,6 +6,7 @@ import type { Activity, Project } from './types';
 import { isAdvance, type ContractPackage, type ContractPayment } from './contracts';
 import { boardRow, boardTotals, byVendor } from './contractBoard';
 import { finishPdf, fileSafe, newPdf, nextPage, type PdfSession } from './pdfKit';
+import { pdfPicture, sheetPicture, vendorGraphPng } from './pageCharts';
 import { finishWorkbook, newWorkbook } from './exportExcel';
 
 export interface ContractsCtx { project: Project; activities: Activity[]; packages: ContractPackage[]; payments: ContractPayment[]; today: string; user: string }
@@ -20,6 +21,14 @@ function rowsOf(x: ContractsCtx) {
   const rows = x.packages.map((p) => boardRow(p, x.activities));
   const advance = (id: string) => x.payments.filter((e) => e.packageId === id && isAdvance(e)).reduce((s, e) => s + e.amount, 0);
   return { vendors: byVendor(rows, x.activities), total: boardTotals(rows, x.activities), advance };
+}
+/** The vendor graph of the page (vendors with a real name; N/A left out, as on the page). */
+function vendorGraph(x: ContractsCtx): string | null {
+  const { vendors, advance } = rowsOf(x);
+  const list = vendors.filter((v) => !/^n\/?a$/i.test(v.vendor.trim()));
+  if (!list.length) return null;
+  return vendorGraphPng(list.map((v) => ({ vendor: v.vendor, contracts: v.rows.map((r) => r.pkg.name).join(', '), progressPct: v.progressPct, po: v.po, workDone: v.workDone, invoiced: v.invoiced, paid: v.paid, balance: v.balance,
+    advance: v.rows.reduce((t, r) => t + advance(r.pkg.id), 0) })), `${x.project.name} · progress % from the Master Schedule · one ₹ scale for every vendor · as on ${dmy(x.today)}`);
 }
 const register = (x: ContractsCtx) => {
   const byId = new Map(x.packages.map((p) => [p.id, p]));
@@ -61,6 +70,13 @@ export function addContractSheets(wb: any, x: ContractsCtx, prefix = '') {
   style(tr, false, 'FFE2E8F0');
   ws.columns.forEach((c: { width?: number }, i: number) => (c.width = [26, 28, 12, 18, 18, 18, 16, 18][i]));
 
+  const img = vendorGraph(x);
+  if (img) {
+    const gs = wb.addWorksheet(`${prefix}Vendor graph`.slice(0, 31));
+    title(gs, 'Vendor-wise graph', 14);
+    sheetPicture(wb, gs, img, 0, 3, 1100);
+  }
+
   const rs = wb.addWorksheet(`${prefix}PO, invoices & payments`.slice(0, 31));
   title(rs, 'PO, invoice and payment register', 8);
   rs.addRow([]);
@@ -94,6 +110,12 @@ export async function drawContractsPdf(s: PdfSession, x: ContractsCtx) {
     doc.setTextColor(30, 41, 59);
   };
   const { vendors, total, advance } = rowsOf(x);
+  const img = vendorGraph(x);
+  if (img) {
+    nextPage(s);
+    banner('Contractor & Payments - Vendor-wise graph');
+    pdfPicture(doc, img, 10, 23, W - 20, doc.internal.pageSize.getHeight() - 33);
+  }
   nextPage(s);
   banner('Contractor & Payments');
   doc.setFontSize(9);

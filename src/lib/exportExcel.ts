@@ -8,6 +8,7 @@ import type { WorkCalendar } from './calendar';
 import { downloadBlob } from './excelImport';
 import { sCurvePng, donutPng, barsPng } from './chartImage';
 import { sectionColorMap, tint, trimCurve } from './sectionColors';
+import { delaysPng } from './pageCharts';
 
 export interface ExportCtx {
   project: Project;
@@ -532,10 +533,13 @@ export async function addReportSheets(wb: WS, x: ExportCtx, parts: ExcelParts) {
     title(ws, 'Delays & Hold Impact', `${stamp} · Project delay ${k.projectDelay} working days · Forecast finish ${fmt(k.forecastFinish)}`, 12, '#f43f5e');
     const late = x.activities.filter((a) => !a.notApplicable).map((a) => ({ a, m: x.an.byId.get(a.activityId)! })).filter(({ m }) => m && (m.status === 'Delayed' || m.status === 'On Hold'))
       .sort((p1, p2) => (p2.m.status === 'On Hold' ? 1 : 0) - (p1.m.status === 'On Hold' ? 1 : 0) || p2.m.delayDays - p1.m.delayDays);
-    table(ws, 4, [{ h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity', w: 44 }, { h: 'Section', w: 26 }, { h: 'Status', w: 11 }, { h: 'Delay (wd)', w: 9 }, { h: 'Planned end', w: 12 },
+    // the same picture as the Delays page: delay per activity (on hold, delayed, critical path)
+    const img = delaysPng(late.map(({ a, m }) => ({ name: `${a.sNo}. ${a.activityName}`, delay: m.delayDays, status: m.status, critical: m.critical })), `${p.name} · ${late.length} delayed / on-hold activities · longest 25 shown · data date ${fmt(x.today)}`);
+    const top = 4 + Math.ceil(picture(wb, ws, img, 0, 3, 1100) / ROW_PX) + 2;
+    table(ws, top, [{ h: 'S.No', w: 6 }, { h: 'Activity ID', w: 11 }, { h: 'Activity', w: 44 }, { h: 'Section', w: 26 }, { h: 'Status', w: 11 }, { h: 'Delay (wd)', w: 9 }, { h: 'Planned end', w: 12 },
       { h: 'Forecast end', w: 12 }, { h: 'Critical', w: 8 }, { h: 'Activities held up', w: 10 }, { h: 'Finish impact (wd)', w: 10 }, { h: 'Delay / hold reason', w: 60, align: 'left' }],
       late.map(({ a, m }) => [a.sNo, a.activityId, a.activityName, a.section, m.status, m.delayDays, fmt(a.plannedEndDate), fmt(m.forecastEnd), m.critical ? 'Yes' : '', m.downstream.length || '', m.finishImpact || '', a.delayReason || a.remarks || '']), '#f43f5e');
-    colourStatus(ws, 5, late.length, 5);
+    colourStatus(ws, top + 1, late.length, 5);
   }
 
   // 7. AI Duration Impact & Protocols
