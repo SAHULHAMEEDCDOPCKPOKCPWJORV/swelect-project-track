@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import type { Activity, AppUser, AuditLog, Holiday, Project } from '@/lib/types';
 import { OWNER_ONLY } from '@/lib/types';
 import { DEFAULT_HOLIDAYS } from '@/lib/calendar';
+import { earnedPct, round2 } from '@/lib/schedule';
 import { resilientFetch, TtlCache } from './resilience';
 
 export type UserRecord = AppUser & { passwordHash: string | null };
@@ -42,19 +43,32 @@ export interface ProjectSummary {
   progress: number;
 }
 
-function summarise(rows: { project_id: string; progress_percent: number; weightage: number; status: string }[]): ProjectSummary[] {
-  const m = new Map<string, ProjectSummary & { w: number; ew: number }>();
-  for (const r of rows) {
-    const s = m.get(r.project_id) ?? { projectId: r.project_id, activities: 0, completed: 0, delayed: 0, onHold: 0, progress: 0, w: 0, ew: 0 };
-    s.activities++;
-    if (Number(r.progress_percent) >= 100) s.completed++;
-    if (r.status === 'Delayed') s.delayed++;
-    if (r.status === 'On Hold') s.onHold++;
-    s.w += Number(r.weightage) || 0;
-    s.ew += ((Number(r.weightage) || 0) * Number(r.progress_percent)) / 100;
-    m.set(r.project_id, s);
-  }
-  return [...m.values()].map(({ w, ew, ...s }) => ({ ...s, progress: w > 0 ? Math.round((ew / w) * 1000) / 10 : 0 }));
+type SummaryRow = {
+  project_id: string; progress_percent: number; weightage: number; status: string;
+  planned_duration?: number | null; is_milestone?: boolean | null; planned_start_date?: string | null; planned_end_date?: string | null; not_applicable?: boolean | null;
+};
+const SUMMARY_COLUMNS = 'project_id,progress_percent,weightage,status,planned_duration,is_milestone,planned_start_date,planned_end_date,not_applicable';
+
+/** Project cards: the progress is the dashboard's own figure (earnedPct: approved weights, undated and NA activities
+ *  left out), to 2 decimals, so Project Storage and the dashboard always show the same %. */
+function summarise(rows: SummaryRow[]): ProjectSummary[] {
+  const by = new Map<string, SummaryRow[]>();
+  for (const r of rows) (by.get(r.project_id) ?? by.set(r.project_id, []).get(r.project_id)!).push(r);
+  return [...by.entries()].map(([projectId, list]) => {
+    const live = list.filter((r) => !r.not_applicable); // NA activities are not counted (as on the dashboard)
+    const acts = list.map((r) => ({
+      progressPercent: Number(r.progress_percent) || 0, weightage: Number(r.weightage) || 0, plannedDuration: Number(r.planned_duration) || 0, isMilestone: !!r.is_milestone,
+      plannedStartDate: r.planned_start_date ?? '', plannedEndDate: r.planned_end_date ?? '', notApplicable: r.not_applicable ?? null,
+    })) as unknown as Activity[];
+    return {
+      projectId,
+      activities: list.length,
+      completed: live.filter((r) => Number(r.progress_percent) >= 100).length,
+      delayed: live.filter((r) => r.status === 'Delayed').length,
+      onHold: live.filter((r) => r.status === 'On Hold').length,
+      progress: round2(earnedPct(acts)),
+    };
+  });
 }
 
 export class HttpError extends Error {
@@ -191,9 +205,9 @@ class SupabaseStore implements Store {
     return (this.check(await this.db.from('swelect_activities').select('*').eq('project_id', projectId).order('s_no').limit(2000)) ?? []).map(rowToActivity);
   }
   async activitySummaries() {
-    const rows: { project_id: string; progress_percent: number; weightage: number; status: string }[] = [];
+    const rows: SummaryRow[] = [];
     for (let from = 0; ; from += 1000) {
-      const page = this.check(await this.db.from('swelect_activities').select('project_id,progress_percent,weightage,status').range(from, from + 999)) ?? [];
+      const page = this.check(await this.db.from('swelect_activities').select(SUMMARY_COLUMNS).range(from, from + 999)) ?? [];
       rows.push(...page);
       if (page.length < 1000) break;
     }
@@ -286,7 +300,8 @@ class MemoryStore implements Store {
     return [...this.m.activities.values()].filter((a) => a.projectId === projectId).sort((a, b) => a.sNo - b.sNo);
   }
   async activitySummaries() {
-    return summarise([...this.m.activities.values()].map((a) => ({ project_id: a.projectId, progress_percent: a.progressPercent, weightage: a.weightage, status: String(a.status) })));
+    return summarise([...this.m.activities.values()].map((a) => ({ project_id: a.projectId, progress_percent: a.progressPercent, weightage: a.weightage, status: String(a.status),
+      planned_duration: a.plannedDuration, is_milestone: a.isMilestone, planned_start_date: a.plannedStartDate, planned_end_date: a.plannedEndDate, not_applicable: a.notApplicable ?? null })));
   }
   async upsertActivities(acts: Activity[]) {
     for (const a of acts) this.m.activities.set(a.id, { ...a, updatedAt: new Date().toISOString() });
