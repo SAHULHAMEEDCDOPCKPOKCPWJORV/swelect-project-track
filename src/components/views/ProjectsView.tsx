@@ -68,7 +68,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
 
   const totalMw = Math.round(projects.reduce((t, p) => t + Number(p.capacityMw || 0), 0) * 100) / 100;
   const openSums = projects.filter((p) => !(p.locked && !p.unlocked)).map((p) => summaries[p.id]?.progress ?? 0);
-  const avgProg = openSums.length ? Math.round((openSums.reduce((a, b) => a + b, 0) / openSums.length) * 10) / 10 : 0;
+  const avgProg = openSums.length ? Math.round(openSums.reduce((a, b) => a + b, 0) / openSums.length) : 0; // whole %, like the cards
   const active = projects.filter((p) => p.status === 'In Progress').length;
   const WHITE = { color: '#fff' } as const;
 
@@ -91,7 +91,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
         const s = summaries[p.id];
         const sel = current?.id === p.id;
         const hidden = p.locked && !p.unlocked;
-        const prog = s?.progress ?? 0; // same figure and decimals as the project dashboard
+        const prog = s?.progress ?? 0; // the project dashboard's figure, shown rounded to a whole %
         const statusColor = STATUS_COL[p.status] ?? C.emerald;
         return (
           <div key={p.id} data-testid="project-card" style={{ height: CARD_H }} className={clsx('group flex shrink-0 flex-col overflow-hidden rounded-2xl border bg-dark-900/90 shadow-xl shadow-black/30 backdrop-blur-md transition duration-200 hover:-translate-y-1', sel ? 'border-brand-emerald shadow-[0_0_28px_-6px_rgba(16,185,129,0.55)]' : 'border-dark-700 hover:border-brand-emerald/50')}>
@@ -151,7 +151,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                     <span className="shrink-0 rounded-md border border-rose-400/30 bg-rose-500/10 px-1.5 py-1 font-semibold text-rose-300">{s?.delayed ?? 0} Delayed</span>
                   </div>
                   <div className="mb-2 mt-2">
-                    <div className="flex items-center justify-between text-xs"><span className="flex items-center gap-1.5 font-semibold text-slate-300"><TrendingUp className="h-3.5 w-3.5 text-brand-emerald" />Physical Progress</span><span className="font-mono font-bold text-emerald-300">{prog.toFixed(2)}%</span></div>
+                    <div className="flex items-center justify-between text-xs"><span className="flex items-center gap-1.5 font-semibold text-slate-300"><TrendingUp className="h-3.5 w-3.5 text-brand-emerald" />Physical Progress</span><span className="font-mono font-bold text-emerald-300">{Math.round(prog)}%</span></div>
                     <div className="mt-1 h-2 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400" style={{ width: `${Math.min(100, prog)}%` }} /></div>
                     <div className="mt-1 text-right font-mono text-[10px] text-slate-500">Modified {fmt((p.updatedAt ?? p.createdAt ?? todayIso()).slice(0, 10))}</div>
                   </div>
@@ -236,7 +236,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                             <span className="block h-full" style={{ width: `${lockedP ? 0 : prog}%`, background: col }} />
                           </span>
                         </span>
-                        <span className="w-14 shrink-0 text-right font-mono" style={{ color: '#eef2f6' }}>{lockedP ? <Lock className="ml-auto h-3 w-3" style={{ color: '#fcd34d' }} /> : `${prog.toFixed(2)}%`}</span>
+                        <span className="w-10 shrink-0 text-right font-mono" style={{ color: '#eef2f6' }}>{lockedP ? <Lock className="ml-auto h-3 w-3" style={{ color: '#fcd34d' }} /> : `${Math.round(prog)}%`}</span>
                       </div>
                     );
                   })}
@@ -740,7 +740,7 @@ function ProgressRing({ value, color }: { value: number | null; color: string })
         <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="6" />
         <circle cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-extrabold" style={{ color: '#fff' }}>{value == null ? <Lock className="h-4 w-4" style={{ color: '#fcd34d' }} /> : `${v.toFixed(2)}%`}</span>
+      <span className="absolute inset-0 flex items-center justify-center font-mono text-sm font-extrabold" style={{ color: '#fff' }}>{value == null ? <Lock className="h-4 w-4" style={{ color: '#fcd34d' }} /> : `${Math.round(v)}%`}</span>
     </div>
   );
 }
