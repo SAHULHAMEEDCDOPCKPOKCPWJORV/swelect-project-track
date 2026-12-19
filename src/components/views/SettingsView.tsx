@@ -44,9 +44,9 @@ export default function SettingsView() {
   useEffect(() => { api.settings().then(apply).catch((e) => toast(e.message, 'err')); }, [toast]);
   if (!data) return <Spinner label="Loading settings…" />;
 
-  const save = async (what: string, body: Record<string, unknown>) => {
+  const save = async (what: string, body: Record<string, unknown>, done = 'Saved') => {
     setBusy(what);
-    try { apply(await api.saveSettings(body)); toast('Saved'); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+    try { apply(await api.saveSettings(body)); toast(done); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
   };
   // send typed values, and empty values only for keys the admin chose to remove
   const saveSecrets = (keys: SecretName[], what: string) => save(what, { secrets: Object.fromEntries([
@@ -121,6 +121,21 @@ export default function SettingsView() {
           </div>
         </Card>
       </div>
+
+      <Card title="WhatsApp alerts" subtitle={<>A WhatsApp message with date and time when a watched account signs in, opens a project or changes anything. Uses Meta's official <a className="text-solar-gold underline" href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" target="_blank" rel="noopener noreferrer">WhatsApp Cloud API</a>.</>}
+        right={<Status ok={isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE')}>{isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE') ? 'On' : 'Not set up'}</Status>}>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SecretInput {...sv('WHATSAPP_TOKEN')} label="Access token" hint="Permanent token of a system user (WhatsApp Manager)" />
+          <SecretInput {...sv('WHATSAPP_PHONE_ID')} plain label="Phone number ID" hint="WhatsApp > API Setup, under the sender number" />
+          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With country code, e.g. 919876543210" />
+          <SecretInput {...sv('WHATSAPP_TEMPLATE')} plain label="Message template name" hint='Approved template with body "SWELECT alert: {{1}}", e.g. swelect_alert' />
+          <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_PHONE', 'WHATSAPP_TEMPLATE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
+          <Button size="sm" variant="outline" loading={busy === 'wa-test'} onClick={() => save('wa-test', { whatsappTest: true }, 'Test message sent. Check your WhatsApp.')}>Send test message</Button>
+        </div>
+      </Card>
 
       <Card title="Sales team" subtitle="New leads go to the person covering the lead's state, otherwise to whoever has the fewest open leads. Each person gets a morning email with their follow-ups.">
         <div className="space-y-2">

@@ -1,0 +1,106 @@
+/**
+ * WhatsApp alerts: when a watched account (by default user@ and admin@) signs in, opens a project
+ * or changes anything, the owner gets a WhatsApp message with the date and time (India time).
+ * Sent through Meta's WhatsApp Cloud API: the access token, phone number ID, the owner's number and
+ * the message template are kept in Connections & Settings (or the env vars of the same names).
+ */
+import type { AuditLog } from '@/lib/types';
+import { getSecrets } from './config';
+
+export const DEFAULT_WATCH = ['user@swelectes.com', 'admin@swelectes.com'];
+
+const LABEL: Record<string, string> = {
+  LOGIN: 'Signed in',
+  LOGIN_FAILED: 'FAILED sign-in attempt',
+  LOGOUT: 'Signed out',
+  PROJECT_UNLOCKED: 'Opened project',
+  PROJECT_UNLOCK_FAILED: 'Wrong project password',
+  ACTIVITY_UPDATED: 'Edited activity',
+};
+const label = (a: string) => LABEL[a] ?? a.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
+/** 19-12-2026 11:25:04 AM, India time. */
+export function istTime(iso: string): string {
+  const d = new Date(iso);
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? '';
+  return `${g('day')}-${g('month')}-${g('year')} ${g('hour')}:${g('minute')}:${g('second')} ${g('dayPeriod').toUpperCase()}`;
+}
+
+const FIELD: Record<string, string> = {
+  progressPercent: 'Progress %', actualStartDate: 'Actual start', actualEndDate: 'Actual end', actualDuration: 'Actual duration',
+  plannedStartDate: 'Planned start', plannedEndDate: 'Planned end', plannedDuration: 'Planned duration', completedQty: 'Completed qty',
+  remarks: 'Remarks', status: 'Status', delayReason: 'Delay reason', incharge: 'In-charge', activityName: 'Activity name', notApplicable: 'NA',
+};
+const cut = (s: unknown, n: number) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+function line(l: AuditLog): string {
+  const parts = [`${istTime(l.timestamp)} · ${label(l.action)}`];
+  if (l.projectName) parts.push(`Project: ${cut(l.projectName, 60)}`);
+  if (l.activityId || l.activityName) parts.push(`Activity: ${cut([l.activityId, l.activityName].filter(Boolean).join(' '), 70)}`);
+  if (l.fieldName && l.fieldName !== 'signIn' && l.fieldName !== 'projectPassword') parts.push(`${FIELD[l.fieldName] ?? cut(l.fieldName, 40)}: ${cut(l.oldValue ?? '—', 40)} → ${cut(l.newValue ?? '—', 60)}`);
+  else if (l.action !== 'LOGIN' && l.action !== 'PROJECT_UNLOCKED' && l.newValue) parts.push(cut(l.newValue, 100));
+  return parts.join('\n');
+}
+
+/** The messages to send for these log rows: one per account, at most 8 changes listed each. */
+export function buildMessages(logs: AuditLog[], watch: string[]): string[] {
+  const w = new Set(watch.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const by = new Map<string, AuditLog[]>();
+  for (const l of logs) {
+    const e = String(l.userEmail ?? '').trim().toLowerCase();
+    if (!w.has(e)) continue;
+    by.set(e, [...(by.get(e) ?? []), l]);
+  }
+  return [...by.entries()].map(([email, rows]) => {
+    const shown = rows.slice(0, 8).map(line);
+    const more = rows.length > 8 ? `\n…and ${rows.length - 8} more change(s). See Activity History.` : '';
+    return `🔔 SWELECT alert\nAccount: ${email}\n\n${shown.join('\n\n')}${more}`;
+  });
+}
+
+export async function whatsappConfig() {
+  const s = await getSecrets();
+  const watch = (s.WHATSAPP_WATCH ? s.WHATSAPP_WATCH.split(/[\s,;]+/) : DEFAULT_WATCH).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return { to: s.WHATSAPP_PHONE?.replace(/\D/g, ''), token: s.WHATSAPP_TOKEN, phoneId: s.WHATSAPP_PHONE_ID?.replace(/\D/g, ''), template: s.WHATSAPP_TEMPLATE?.trim(), watch };
+}
+type Cfg = Awaited<ReturnType<typeof whatsappConfig>>;
+
+/** A template variable cannot hold new lines, tabs or more than 4 spaces in a row. */
+export const oneLine = (t: string) => t.replace(/\n{2,}/g, ' ‖ ').replace(/\n/g, ' · ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+
+/** Sends one WhatsApp message through Meta's WhatsApp Cloud API. Throws with a readable reason when it fails. */
+export async function sendWhatsApp(text: string, cfg?: Cfg): Promise<void> {
+  const c = cfg ?? (await whatsappConfig());
+  if (!c.to || !c.token || !c.phoneId) throw new Error('WhatsApp is not set up: add the access token, phone number ID and your number in Connections & Settings.');
+  const msg = c.template
+    ? { type: 'template', template: { name: c.template, language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: oneLine(text) }] }] } }
+    : { type: 'text', text: { preview_url: false, body: text.slice(0, 4000) } };
+  const r = await fetch(`https://graph.facebook.com/v25.0/${c.phoneId}/messages`, {
+    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: c.to, ...msg }),
+  });
+  if (r.ok) return;
+  const j = (await r.json().catch(() => null)) as { error?: { message?: string; error_data?: { details?: string } } } | null;
+  throw new Error(`WhatsApp send failed (${r.status}): ${j?.error?.error_data?.details || j?.error?.message || 'no answer'}`);
+}
+
+async function notify(logs: AuditLog[]) {
+  if (process.env.SWELECT_STORE === 'memory' && !process.env.WHATSAPP_TOKEN) return; // local/tests: nothing to send
+  const cfg = await whatsappConfig();
+  if (!cfg.to || !cfg.token || !cfg.phoneId) return;
+  for (const m of buildMessages(logs, cfg.watch)) await sendWhatsApp(m, cfg).catch((e) => console.error('[whatsapp]', (e as Error).message));
+}
+
+/** Called for every new activity-history row; never slows down or breaks the change itself. */
+export function queueWhatsApp(logs: AuditLog[]): void {
+  // Only fresh changes: restored history rows (old timestamps) are never sent.
+  const now = Date.now();
+  logs = logs.filter((l) => l.userEmail && Math.abs(now - Date.parse(l.timestamp)) < 5 * 60_000);
+  if (!logs.length) return;
+  const job = () => notify(logs).catch((e) => console.error('[whatsapp]', (e as Error).message));
+  import('next/server')
+    .then(({ after }) => { try { after(job); } catch { void job(); } })
+    .catch(() => void job());
+}

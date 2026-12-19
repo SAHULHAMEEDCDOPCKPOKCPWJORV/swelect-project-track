@@ -5,6 +5,7 @@ import type { Activity, AppUser, AuditLog, Holiday, Project } from '@/lib/types'
 import { OWNER_ONLY } from '@/lib/types';
 import { DEFAULT_HOLIDAYS } from '@/lib/calendar';
 import { earnedPct, round2 } from '@/lib/schedule';
+import { queueWhatsApp } from './whatsapp';
 import { resilientFetch, TtlCache } from './resilience';
 
 export type UserRecord = AppUser & { passwordHash: string | null };
@@ -236,6 +237,7 @@ class SupabaseStore implements Store {
   }
   async addAudit(logs: AuditLog[]) {
     for (let i = 0; i < logs.length; i += 500) this.check(await this.db.from('swelect_audit_logs').insert(logs.slice(i, i + 500).map(auditToRow)));
+    queueWhatsApp(logs);
   }
   async listAudit({ projectId, limit = 500, field, excludeEmail, since, until, emails }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string; since?: string; until?: string; emails?: string[] }) {
     let q = this.db.from('swelect_audit_logs').select('*').order('timestamp', { ascending: false }).limit(Math.min(limit, 5000));
@@ -320,6 +322,7 @@ class MemoryStore implements Store {
   }
   async addAudit(logs: AuditLog[]) {
     this.m.audit.unshift(...logs);
+    queueWhatsApp(logs);
   }
   async listAudit({ projectId, limit = 500, field, excludeEmail, since, until, emails }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string; since?: string; until?: string; emails?: string[] }) {
     const own = (l: AuditLog) => !!excludeEmail && (l.userEmail ?? '').toLowerCase() === excludeEmail && OWN_ACCESS_HIDDEN.includes(l.action);
