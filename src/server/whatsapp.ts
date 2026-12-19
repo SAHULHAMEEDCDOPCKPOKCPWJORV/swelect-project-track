@@ -1,8 +1,8 @@
 /**
  * WhatsApp alerts: when a watched account (by default user@ and admin@) signs in, opens a project
  * or changes anything, the owner gets a WhatsApp message with the date and time (India time).
- * Sent through Green-API (a WhatsApp linked by QR code, like WhatsApp Web), or Meta's WhatsApp Cloud API.
- * The keys and the owner's number are kept in Connections & Settings (or the env vars of the same names).
+ * No WhatsApp provider is connected at the moment: nothing is sent until one is set up.
+ * (Meta's WhatsApp Cloud API is supported by the code below if its keys are ever added.)
  */
 import type { AuditLog } from '@/lib/types';
 import { getSecrets } from './config';
@@ -73,34 +73,19 @@ export function buildMessages(logs: AuditLog[], watch: string[]): string[] {
 export async function whatsappConfig() {
   const s = await getSecrets();
   const watch = (s.WHATSAPP_WATCH ? s.WHATSAPP_WATCH.split(/[\s,;]+/) : DEFAULT_WATCH).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  const greenUrl = (s.GREENAPI_URL?.trim() || 'https://api.green-api.com').replace(/\/+$/, '');
-  return {
-    to: s.WHATSAPP_PHONE?.replace(/\D/g, ''), token: s.WHATSAPP_TOKEN, phoneId: s.WHATSAPP_PHONE_ID?.replace(/\D/g, ''), template: s.WHATSAPP_TEMPLATE?.trim(), watch,
-    greenId: s.GREENAPI_ID?.replace(/\D/g, ''), greenToken: s.GREENAPI_TOKEN?.trim(), greenUrl: /^https:\/\/[a-z0-9.-]+$/i.test(greenUrl) ? greenUrl : 'https://api.green-api.com',
-  };
+  return { to: s.WHATSAPP_PHONE?.replace(/\D/g, ''), token: s.WHATSAPP_TOKEN, phoneId: s.WHATSAPP_PHONE_ID?.replace(/\D/g, ''), template: s.WHATSAPP_TEMPLATE?.trim(), watch };
 }
-/** Connected through Green-API (WhatsApp linked by QR code) or Meta's Cloud API. */
-export const isReady = (c: { to?: string; token?: string; phoneId?: string; greenId?: string; greenToken?: string }) => !!c.to && (!!(c.greenId && c.greenToken) || !!(c.token && c.phoneId));
+/** A provider is connected (Meta's Cloud API keys and a number to send to). */
+export const isReady = (c: { to?: string; token?: string; phoneId?: string }) => !!c.to && !!c.token && !!c.phoneId;
 type Cfg = Awaited<ReturnType<typeof whatsappConfig>>;
 
 /** A template variable cannot hold new lines, tabs or more than 4 spaces in a row. */
 export const oneLine = (t: string) => t.replace(/\n{2,}/g, ' ‖ ').replace(/\n/g, ' · ').replace(/\s+/g, ' ').trim().slice(0, 1000);
 
-/** Sends one WhatsApp message (Green-API when set, otherwise Meta's Cloud API). Throws with a readable reason when it fails. */
+/** Sends one WhatsApp message through Meta's WhatsApp Cloud API. Throws with a readable reason when it fails. */
 export async function sendWhatsApp(text: string, cfg?: Cfg): Promise<void> {
   const c = cfg ?? (await whatsappConfig());
-  if (!isReady(c)) throw new Error('WhatsApp is not set up: add the Instance ID, API token and your number in Connections & Settings.');
-  if (c.greenId && c.greenToken) {
-    const r = await fetch(`${c.greenUrl}/waInstance${c.greenId}/sendMessage/${encodeURIComponent(c.greenToken)}`, {
-      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000), headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chatId: `${c.to}@c.us`, message: text.slice(0, 4000) }),
-    });
-    const j = (await r.json().catch(() => null)) as { idMessage?: string; message?: string } | null;
-    console.log('[whatsapp] green-api send', r.status, j?.idMessage ? 'sent' : JSON.stringify(j)?.slice(0, 200));
-    if (r.ok && j?.idMessage) return;
-    const why = r.status === 401 || r.status === 403 ? 'wrong Instance ID or API token' : r.status === 466 ? 'free plan limit reached' : j?.message || (r.ok ? 'WhatsApp is not linked yet: scan the QR code in the Green-API console' : 'no answer');
-    throw new Error(`WhatsApp send failed (${r.status}): ${why}`);
-  }
+  if (!isReady(c)) throw new Error('No WhatsApp provider is connected, so no message was sent.');
   const msg = c.template
     ? { type: 'template', template: { name: c.template, language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: oneLine(text) }] }] } }
     : { type: 'text', text: { preview_url: false, body: text.slice(0, 4000) } };
@@ -155,15 +140,4 @@ export function queueAppOpened(email: string, device: string): void {
   const run = () => job().catch((err) => console.error('[whatsapp]', (err as Error).message));
   if (process.env.SWELECT_STORE === 'memory' && !process.env.WHATSAPP_PHONE) return;
   import('next/server').then(({ after }) => { try { after(run); } catch { void run(); } }).catch(() => void run());
-}
-
-/** Green-API link state: authorized, notAuthorized, blocked, starting… (for the test button). */
-export async function whatsappState(): Promise<string> {
-  const c = await whatsappConfig();
-  if (!c.greenId || !c.greenToken) return 'not set';
-  const r = await fetch(`${c.greenUrl}/waInstance${c.greenId}/getStateInstance/${encodeURIComponent(c.greenToken)}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  const j = (await r.json().catch(() => null)) as { stateInstance?: string } | null;
-  console.log('[whatsapp] green-api state', r.status, j?.stateInstance);
-  if (r.status === 401 || r.status === 403) return 'wrong Instance ID or API token';
-  return j?.stateInstance ?? `no answer (${r.status})`;
 }

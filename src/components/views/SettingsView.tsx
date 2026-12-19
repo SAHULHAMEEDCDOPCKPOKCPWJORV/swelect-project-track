@@ -75,26 +75,14 @@ export default function SettingsView() {
     <div className="space-y-5">
       <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. WhatsApp alerts for sign-ins and changes. Keys are stored on the server and never shown again in full." />
 
-      <Card title="WhatsApp alerts" subtitle="A WhatsApp message with date and time when a watched account opens the app, signs in, opens a project or changes anything. Your WhatsApp is linked by a QR code, like WhatsApp Web. No Facebook needed."
-        right={<Status ok={isSet('WHATSAPP_PHONE') && isSet('GREENAPI_ID') && isSet('GREENAPI_TOKEN')}>{isSet('WHATSAPP_PHONE') && isSet('GREENAPI_ID') && isSet('GREENAPI_TOKEN') ? 'Connected' : 'Not connected'}</Status>}>
-        <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-slate-300">
-          <li>Open <a className="text-solar-gold underline" href="https://console.green-api.com" target="_blank" rel="noopener noreferrer">console.green-api.com</a>, sign up with your email and create a free <b>Developer</b> instance.</li>
-          <li>Click the instance, then scan the <b>QR code</b> with WhatsApp on the phone that will send the alerts (WhatsApp &gt; Linked devices &gt; Link a device).</li>
-          <li>Copy <b>idInstance</b>, <b>apiTokenInstance</b> and <b>apiUrl</b> from the instance and paste them below, with the number that should receive the alerts.</li>
-          <li>Press Save, then Send test message.</li>
-        </ol>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <SecretInput {...sv('GREENAPI_ID')} plain label="Instance ID (idInstance)" hint="e.g. 7103123456" />
-          <SecretInput {...sv('GREENAPI_TOKEN')} label="API token (apiTokenInstance)" />
-          <SecretInput {...sv('GREENAPI_URL')} plain label="API URL (apiUrl)" hint="e.g. https://7103.api.greenapi.com" />
+      <Card title="WhatsApp alerts" subtitle="A WhatsApp message with date and time when a watched account opens the app, signs in, opens a project or changes anything."
+        right={<Status ok={false}>No provider connected</Status>}>
+        <p className="mb-3 text-sm text-slate-400">No WhatsApp provider is connected, so no messages are sent. The number and accounts below are kept for when one is set up.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
           <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With 91, no + or spaces, e.g. 919876543210" />
           <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['GREENAPI_ID', 'GREENAPI_TOKEN', 'GREENAPI_URL', 'WHATSAPP_PHONE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
-          <Button size="sm" variant="outline" loading={busy === 'wa-test'} onClick={() => save('wa-test', { whatsappTest: true }, 'Test message sent. Check your WhatsApp.')}>Send test message</Button>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">Tip: link a spare or office WhatsApp number as the sender and send the alerts to your own number, so they arrive as new messages with a sound. The free plan can message up to 3 chats.</p>
+        <div className="mt-3"><Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_PHONE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button></div>
       </Card>
 
       {SHOW_OTHER_CONNECTIONS && (<>

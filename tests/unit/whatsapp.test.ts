@@ -51,15 +51,11 @@ test('WhatsApp: device name for the open alert', async () => {
   assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 EdgA/131', false), 'Android, Chrome');
 });
 
-test('WhatsApp: sends through Green-API when it is set', async () => {
-  const { sendWhatsApp } = await import('../../src/server/whatsapp');
-  const real = globalThis.fetch; let seen: { url: string; init: RequestInit } | null = null;
-  globalThis.fetch = (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response('{"idMessage":"ABC"}', { status: 200 }); }) as never;
-  try {
-    await sendWhatsApp('hello\nworld', { to: '919876543210', watch: [], greenId: '7103123456', greenToken: 'tok', greenUrl: 'https://7103.api.greenapi.com' } as never);
-    assert.equal(seen!.url, 'https://7103.api.greenapi.com/waInstance7103123456/sendMessage/tok');
-    assert.deepEqual(JSON.parse(String(seen!.init.body)), { chatId: '919876543210@c.us', message: 'hello\nworld' });
-    globalThis.fetch = (async () => new Response('{}', { status: 401 })) as never;
-    await assert.rejects(sendWhatsApp('x', { to: '1', watch: [], greenId: '1', greenToken: 't', greenUrl: 'https://api.green-api.com' } as never), /wrong Instance ID or API token/);
-  } finally { globalThis.fetch = real; }
+test('WhatsApp: nothing is sent without a provider', async () => {
+  const { sendWhatsApp, isReady } = await import('../../src/server/whatsapp');
+  assert.equal(isReady({ to: '919876543210' }), false);
+  const real = globalThis.fetch; let called = false;
+  globalThis.fetch = (async () => { called = true; return new Response('{}'); }) as never;
+  try { await assert.rejects(sendWhatsApp('x', { to: '919876543210', watch: [] } as never), /No WhatsApp provider/); } finally { globalThis.fetch = real; }
+  assert.equal(called, false);
 });
