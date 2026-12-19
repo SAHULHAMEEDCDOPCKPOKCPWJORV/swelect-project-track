@@ -18,7 +18,7 @@ const ACTION_COLORS: Record<string, string> = {
 
 /** Plain words for each recorded action. */
 const ACTION_LABEL: Record<string, string> = {
-  LOGIN: 'Signed in', LOGIN_FAILED: 'Sign-in failed', LOGOUT: 'Signed out', SESSION_EXPIRED: 'Session expired', PROJECT_CLOSED: 'Closed project', AUDIT_VIEWED: 'Viewed audit log', AUDIT_EXPORTED: 'Exported audit log', PROJECT_OPENED: 'Opened project', PROJECT_UNLOCKED: 'Unlocked project', PROJECT_UNLOCK_FAILED: 'Wrong project password',
+  LOGIN: 'Signed in', LOGIN_FAILED: 'Sign-in failed', LOGOUT: 'Signed out', SESSION_EXPIRED: 'Session expired', PROJECT_CLOSED: 'Closed project', AUDIT_VIEWED: 'Viewed audit log', AUDIT_EXPORTED: 'Exported audit log', PHOTO_UPLOADED: 'Uploaded site photo', PHOTO_DELETED: 'Deleted site photo', PROJECT_OPENED: 'Opened project', PROJECT_UNLOCKED: 'Unlocked project', PROJECT_UNLOCK_FAILED: 'Wrong project password',
   ACTIVITY_UPDATED: 'Changed activity', ACTIVITY_ADDED: 'Added activity', ACTIVITY_DELETED: 'Deleted activity', ACTIVITIES_UPDATED: 'Changed activities', SCHEDULE_IMPORTED: 'Imported schedule',
   HOLD_APPLIED: 'Put activity on hold', HOLD_RELEASED: 'Released hold', PROJECT_CREATED: 'Created project', PROJECT_UPDATED: 'Changed project details', PROJECT_DELETED: 'Deleted project',
   PROJECT_DELETE_REFUSED: 'Project delete refused', PROJECT_PASSWORD_SET: 'Set project password', PROJECT_PASSWORD_CHANGED: 'Changed project password', PASSWORD_CHANGED: 'Changed account password',
@@ -53,7 +53,7 @@ function passwordUsed(l: AuditLog): { text: string; ok: boolean | null } | null 
     default: return null;
   }
 }
-const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'session', 'monitor', 'history', 'export']);
+const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'session', 'monitor', 'history', 'export', 'photo']);
 
 export default function AuditView() {
   const { project, toast, user } = useApp();

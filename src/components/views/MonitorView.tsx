@@ -22,7 +22,7 @@ export function roleOf(l: AuditLog): string {
   const e = (l.userEmail ?? '').toLowerCase();
   return e === 'admin@swelectes.com' ? 'Management (view only)' : e === 'user@swelectes.com' ? 'Site (actuals only)' : e === 'plan@swelectes.com' ? 'Planning (admin)' : l.department ?? '—';
 }
-const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'monitor', 'history', 'export', 'session']);
+const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'monitor', 'history', 'export', 'session', 'photo']);
 function details(l: AuditLog): string {
   if (l.fieldName && !ACCESS_FIELDS.has(l.fieldName)) return l.valuesHidden ? `${fieldLabel(l.fieldName)} changed (values hidden: project locked)` : `${fieldLabel(l.fieldName)}: ${fmtValue(l.oldValue)} → ${fmtValue(l.newValue)}`;
   return l.newValue ?? '';

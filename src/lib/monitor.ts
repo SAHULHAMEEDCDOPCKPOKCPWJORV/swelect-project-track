@@ -67,7 +67,7 @@ export const FIELD_LABEL: Record<string, string> = {
   weightage: 'Weightage', isMilestone: 'Milestone',
 };
 export const fieldLabel = (f: string) => FIELD_LABEL[f] ?? f.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const HIDDEN_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'secrets', 'session', 'monitor', 'history', 'export']);
+const HIDDEN_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'secrets', 'session', 'monitor', 'history', 'export', 'photo']);
 
 const ACTION_LABEL: Record<string, string> = {
   LOGIN: 'Login', LOGIN_FAILED: 'Failed Login Attempt', LOGOUT: 'Logout', SESSION_EXPIRED: 'Session Expired',
@@ -75,7 +75,7 @@ const ACTION_LABEL: Record<string, string> = {
   PROJECT_CREATED: 'Project Created', PROJECT_UPDATED: 'Project Edited', PROJECT_DELETED: 'Project Deleted', PROJECT_RESTORED: 'Project Restored',
   ACTIVITY_ADDED: 'Activity Created', ACTIVITY_DELETED: 'Activity Deleted', ACTIVITY_UPDATED: 'Activity Updated', SCHEDULE_IMPORTED: 'Schedule Imported',
   REBASELINED: 'Baseline Changed', RESCHEDULED: 'Project Rescheduled', HOLD_APPLIED: 'Activity Put On Hold', HOLD_RELEASED: 'Hold Released',
-  AUDIT_VIEWED: 'Audit Log Viewed', AUDIT_EXPORTED: 'Audit Log Exported',
+  AUDIT_VIEWED: 'Audit Log Viewed', AUDIT_EXPORTED: 'Audit Log Exported', PHOTO_UPLOADED: 'Site Photo Uploaded', PHOTO_DELETED: 'Site Photo Deleted',
 };
 export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a.toLowerCase().split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
@@ -97,7 +97,7 @@ export function categoryOf(l: Pick<AuditLog, 'action' | 'fieldName' | 'oldValue'
     if (PROGRESS_FIELDS.has(f)) return 'progress';
     return 'activity_edit';
   }
-  if (/^(PROJECT_|CONTRACT_|MANPOWER_|SITE_INCHARGE_)/.test(a)) return 'project';
+  if (/^(PROJECT_|CONTRACT_|MANPOWER_|SITE_INCHARGE_|PHOTO_)/.test(a)) return 'project';
   return 'admin';
 }
 

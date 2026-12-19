@@ -18,7 +18,7 @@ const run = (f, base) => new Promise((res) => spawn(process.execPath, [f], { env
 // Each group gets a fresh server: the per-account sign-in limit (10 per 15 minutes) is counted per server.
 const groups = [
   ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs', 'tests/e2e/contracts.e2e.mjs'],
-  ['tests/e2e/monitor.e2e.mjs'],
+  ['tests/e2e/monitor.e2e.mjs', 'tests/e2e/photos.e2e.mjs'],
 ];
 let failed = 0;
 for (const [i, files] of groups.entries()) {

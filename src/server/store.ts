@@ -136,7 +136,7 @@ const rowToUser = (r: Row): UserRecord => ({
   mustChangePassword: !!r.must_change_password, createdAt: r.created_at, passwordHash: r.password_hash ?? null,
 });
 /** Sign-ins and project opens: kept in Activity History, but not changes, so not sent as live updates. */
-export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'LOGOUT', 'SESSION_EXPIRED', 'PROJECT_OPENED', 'PROJECT_CLOSED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED', 'AUDIT_VIEWED', 'AUDIT_EXPORTED'];
+export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'LOGOUT', 'SESSION_EXPIRED', 'PROJECT_OPENED', 'PROJECT_CLOSED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED', 'AUDIT_VIEWED', 'AUDIT_EXPORTED', 'PHOTO_UPLOADED', 'PHOTO_DELETED'];
 /** Activity History owner: its own sign-ins and project opens are not listed (they change nothing); all its changes are. */
 export const OWN_ACCESS_HIDDEN = ['LOGIN', 'LOGOUT', 'SESSION_EXPIRED', 'PROJECT_OPENED', 'PROJECT_CLOSED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
 

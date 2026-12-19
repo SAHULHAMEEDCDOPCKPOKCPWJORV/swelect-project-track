@@ -11,7 +11,7 @@ export type LiveSignal = { kind: 'project' | 'projects' | 'holidays' | 'users'; 
 /** Which part of the app a write to this API path changed. */
 export function signalFor(path: string): LiveSignal | null {
   const at = Date.now();
-  if (/^\/api\/projects\/[^/]+\/(unlock|opened|closed)$/.test(path)) return null; // opening/closing a project changes nothing for other users
+  if (/^\/api\/projects\/[^/]+\/(unlock|opened|closed|photos)(\/|$)/.test(path)) return null; // opening/closing a project changes nothing for other users
   const m = path.match(/^\/api\/projects\/([^/]+)/);
   if (m) return { kind: 'project', projectId: decodeURIComponent(m[1]), at };
   if (path === '/api/projects') return { kind: 'projects', at };
