@@ -11,14 +11,20 @@ import { getSetting, setSetting } from './db';
 export const DEFAULT_WATCH = ['user@swelectes.com', 'admin@swelectes.com'];
 
 const LABEL: Record<string, string> = {
-  LOGIN: 'Signed in',
-  LOGIN_FAILED: 'FAILED sign-in attempt',
-  LOGOUT: 'Signed out',
-  PROJECT_UNLOCKED: 'Opened project',
-  PROJECT_UNLOCK_FAILED: 'Wrong project password',
-  ACTIVITY_UPDATED: 'Edited activity',
+  LOGIN: '🔑 Signed in',
+  LOGIN_FAILED: '⚠️ FAILED sign-in attempt',
+  LOGOUT: '🚪 Signed out',
+  PROJECT_OPENED: '📂 Opened project',
+  PROJECT_UNLOCKED: '📂 Unlocked project',
+  PROJECT_UNLOCK_FAILED: '⚠️ Wrong project password',
+  ACTIVITY_UPDATED: '✏️ Changed activity',
+  ACTIVITY_ADDED: '➕ Added activity',
+  ACTIVITY_DELETED: '🗑️ Deleted activity',
+  PROJECT_CREATED: '🆕 Created project',
+  PROJECT_UPDATED: '✏️ Changed project details',
+  PROJECT_DELETED: '🗑️ Deleted project',
 };
-const label = (a: string) => LABEL[a] ?? a.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const label = (a: string) => LABEL[a] ?? `✏️ ${a.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())}`;
 
 /** 19-12-2026 11:25:04 AM, India time. */
 export function istTime(iso: string): string {
@@ -35,12 +41,16 @@ const FIELD: Record<string, string> = {
 };
 const cut = (s: unknown, n: number) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
+const dmy = (v: unknown) => { const t = String(v ?? ''); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t.trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : t; };
+
 function line(l: AuditLog): string {
-  const parts = [`${istTime(l.timestamp)} · ${label(l.action)}`];
-  if (l.projectName) parts.push(`Project: ${cut(l.projectName, 60)}`);
-  if (l.activityId || l.activityName) parts.push(`Activity: ${cut([l.activityId, l.activityName].filter(Boolean).join(' '), 70)}`);
-  if (l.fieldName && l.fieldName !== 'signIn' && l.fieldName !== 'projectPassword') parts.push(`${FIELD[l.fieldName] ?? cut(l.fieldName, 40)}: ${cut(l.oldValue ?? '—', 40)} → ${cut(l.newValue ?? '—', 60)}`);
-  else if (l.action !== 'LOGIN' && l.action !== 'PROJECT_UNLOCKED' && l.newValue) parts.push(cut(l.newValue, 100));
+  const parts = [`🕒 ${istTime(l.timestamp)}`, label(l.action)];
+  if (l.projectName) parts.push(`Project: ${cut(l.projectName, 70)}`);
+  if (l.section) parts.push(`Section: ${cut(l.section, 50)}`);
+  if (l.activityId || l.activityName) parts.push(`Activity: ${cut([l.activityId, l.activityName].filter(Boolean).join(' '), 80)}`);
+  const quiet = l.action === 'LOGIN' || l.action === 'PROJECT_OPENED' || l.action === 'PROJECT_UNLOCKED';
+  if (l.fieldName && !['signIn', 'projectPassword', 'opened'].includes(l.fieldName)) parts.push(`Change: ${FIELD[l.fieldName] ?? cut(l.fieldName, 40)}: ${cut(dmy(l.oldValue) || '—', 50)} → ${cut(dmy(l.newValue) || '—', 70)}`);
+  else if (!quiet && l.newValue) parts.push(cut(l.newValue, 140));
   return parts.join('\n');
 }
 
@@ -54,9 +64,9 @@ export function buildMessages(logs: AuditLog[], watch: string[]): string[] {
     by.set(e, [...(by.get(e) ?? []), l]);
   }
   return [...by.entries()].map(([email, rows]) => {
-    const shown = rows.slice(0, 8).map(line);
-    const more = rows.length > 8 ? `\n…and ${rows.length - 8} more change(s). See Activity History.` : '';
-    return `🔔 SWELECT alert\nAccount: ${email}\n\n${shown.join('\n\n')}${more}`;
+    const shown = rows.slice(0, 10).map(line);
+    const more = rows.length > 10 ? `\n…and ${rows.length - 10} more change(s). See Activity History.` : '';
+    return `🔔 SWELECT alert\n👤 ${email}\n\n${shown.join('\n\n')}${more}`;
   });
 }
 
@@ -140,7 +150,7 @@ export function queueAppOpened(email: string, device: string): void {
     const last = await getSetting<number>(key, 0).catch(() => 0);
     if (now - Number(last || 0) < 2 * 60_000) return;
     await setSetting(key, now).catch(() => undefined);
-    await sendWhatsApp(`🔔 SWELECT alert\nAccount: ${e}\n\n${istTime(new Date(now).toISOString())} · Opened the app\nDevice: ${device}`, cfg);
+    await sendWhatsApp(`🔔 SWELECT alert\n👤 ${e}\n\n🕒 ${istTime(new Date(now).toISOString())}\n📱 Opened the app\nDevice: ${device}`, cfg);
   };
   const run = () => job().catch((err) => console.error('[whatsapp]', (err as Error).message));
   if (process.env.SWELECT_STORE === 'memory' && !process.env.WHATSAPP_PHONE) return;

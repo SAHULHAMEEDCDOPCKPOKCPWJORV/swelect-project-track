@@ -8,20 +8,19 @@ test('WhatsApp: India time with date', () => {
   assert.equal(istTime('2026-12-19T05:55:04.000Z'), '19-12-2026 11:25:04 AM');
 });
 
-test('WhatsApp: only watched accounts, one message each, with date/time and the change', () => {
+test('WhatsApp: only watched accounts, one message each, with date/time, project and the change', () => {
   const msgs = buildMessages([
-    row({ action: 'LOGIN', userEmail: 'admin@swelectes.com', fieldName: 'signIn' }),
-    row({ action: 'ACTIVITY_UPDATED', userEmail: 'Admin@swelectes.com', projectName: 'Rooftop 2MW MMD', activityId: 'CUS-043', activityName: 'Module mounting', fieldName: 'progressPercent', oldValue: '40', newValue: '60' }),
+    row({ action: 'LOGIN', userEmail: 'admin@swelectes.com', fieldName: 'signIn', newValue: 'Email + account password' }),
+    row({ action: 'ACTIVITY_UPDATED', userEmail: 'Admin@swelectes.com', projectName: 'Rooftop 2MW MMD', section: 'Solar PV Installation', activityId: 'CUS-043', activityName: 'Module mounting', fieldName: 'progressPercent', oldValue: '40', newValue: '60' }),
     row({ action: 'ACTIVITY_UPDATED', userEmail: 'plan@swelectes.com', projectName: 'X' }),
-    row({ action: 'PROJECT_UNLOCKED', userEmail: 'user@swelectes.com', projectName: '3.1 MW ESG', fieldName: 'projectPassword', newValue: 'Project password correct' }),
+    row({ action: 'PROJECT_OPENED', userEmail: 'user@swelectes.com', projectName: '3.1 MW ESG', fieldName: 'opened', newValue: 'Project password' }),
   ], ['user@swelectes.com', 'admin@swelectes.com']);
   assert.equal(msgs.length, 2);
-  assert.match(msgs[0], /admin@swelectes\.com/);
-  assert.match(msgs[0], /19-12-2026 11:25:04 AM · Signed in/);
-  assert.match(msgs[0], /Edited activity\nProject: Rooftop 2MW MMD\nActivity: CUS-043 Module mounting\nProgress %: 40 → 60/);
-  assert.match(msgs[1], /user@swelectes\.com[\s\S]*Opened project\nProject: 3\.1 MW ESG/);
-  assert.doesNotMatch(msgs.join(), /plan@/);
-  assert.doesNotMatch(msgs.join(), /password correct/);
+  assert.match(msgs[0], /👤 admin@swelectes\.com/);
+  assert.match(msgs[0], /🕒 19-12-2026 11:25:04 AM\n🔑 Signed in/);
+  assert.match(msgs[0], /✏️ Changed activity\nProject: Rooftop 2MW MMD\nSection: Solar PV Installation\nActivity: CUS-043 Module mounting\nChange: Progress %: 40 → 60/);
+  assert.match(msgs[1], /user@swelectes\.com[\s\S]*📂 Opened project\nProject: 3\.1 MW ESG/);
+  assert.doesNotMatch(msgs.join(), /plan@|Email \+ account|Project password/);
 });
 
 test('WhatsApp: template text is one line', async () => {
