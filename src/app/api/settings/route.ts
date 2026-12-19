@@ -4,7 +4,7 @@ import { getCompetitors, getRecipients, getSalesTeam, getSources, saveSecrets, s
 import { getSetting, setSetting } from '@/server/db';
 import { lastFetch } from '@/server/news';
 import { HttpError } from '@/server/store';
-import { istTime, sendWhatsApp } from '@/server/whatsapp';
+import { istTime, sendWhatsApp, whatsappConfig, whatsappState } from '@/server/whatsapp';
 
 const emails = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 50);
 
@@ -29,6 +29,11 @@ export const PUT = handler(async (req: Request) => {
     await saveSecrets(clean);
   }
   if (b.whatsappTest) {
+    const cfg = await whatsappConfig();
+    if (cfg.greenId && cfg.greenToken) {
+      const st = await whatsappState().catch((e) => `could not reach Green-API: ${(e as Error).message}`);
+      if (st !== 'authorized') throw new HttpError(400, st === 'notAuthorized' ? 'WhatsApp is not linked yet (Green-API status: Not Authorized). Scan the QR code in the Green-API console with WhatsApp > Linked devices, then try again.' : `Green-API status: ${st}`);
+    }
     try { await sendWhatsApp(`✅ SWELECT test message\n${istTime(new Date().toISOString())}\nWhatsApp alerts are working.`); }
     catch (e) { throw new HttpError(400, (e as Error).message); }
   }

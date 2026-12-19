@@ -86,6 +86,7 @@ export async function sendWhatsApp(text: string, cfg?: Cfg): Promise<void> {
       body: JSON.stringify({ chatId: `${c.to}@c.us`, message: text.slice(0, 4000) }),
     });
     const j = (await r.json().catch(() => null)) as { idMessage?: string; message?: string } | null;
+    console.log('[whatsapp] green-api send', r.status, j?.idMessage ? 'sent' : JSON.stringify(j)?.slice(0, 200));
     if (r.ok && j?.idMessage) return;
     const why = r.status === 401 || r.status === 403 ? 'wrong Instance ID or API token' : r.status === 466 ? 'free plan limit reached' : j?.message || (r.ok ? 'WhatsApp is not linked yet: scan the QR code in the Green-API console' : 'no answer');
     throw new Error(`WhatsApp send failed (${r.status}): ${why}`);
@@ -144,4 +145,15 @@ export function queueAppOpened(email: string, device: string): void {
   const run = () => job().catch((err) => console.error('[whatsapp]', (err as Error).message));
   if (process.env.SWELECT_STORE === 'memory' && !process.env.WHATSAPP_PHONE) return;
   import('next/server').then(({ after }) => { try { after(run); } catch { void run(); } }).catch(() => void run());
+}
+
+/** Green-API link state: authorized, notAuthorized, blocked, starting… (for the test button). */
+export async function whatsappState(): Promise<string> {
+  const c = await whatsappConfig();
+  if (!c.greenId || !c.greenToken) return 'not set';
+  const r = await fetch(`${c.greenUrl}/waInstance${c.greenId}/getStateInstance/${encodeURIComponent(c.greenToken)}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  const j = (await r.json().catch(() => null)) as { stateInstance?: string } | null;
+  console.log('[whatsapp] green-api state', r.status, j?.stateInstance);
+  if (r.status === 401 || r.status === 403) return 'wrong Instance ID or API token';
+  return j?.stateInstance ?? `no answer (${r.status})`;
 }
