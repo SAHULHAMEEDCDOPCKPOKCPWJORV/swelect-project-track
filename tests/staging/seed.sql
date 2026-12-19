@@ -31,3 +31,11 @@ insert into swelect_activities_bak_20261210 select id, project_id, s_no, activit
 insert into swelect_activities_bak_20261204_add select id, project_id, s_no, activity_id, activity_name, section, department, planned_duration, planned_start_date, planned_end_date, actual_duration, actual_start_date, actual_end_date, progress_percent, weightage, is_milestone, delay_days, delay_label, status, updated_at, updated_by, baseline_start_date, baseline_end_date, remarks, incharge, delay_reason, incharge_perf from swelect_activities where project_id='PRJ-T2' limit 170;
 insert into swelect_manpower_daily_bak_20261210 select * from swelect_manpower_daily limit 10;
 insert into swelect_users_deleted_20261202 (id,email,department,role,name,password_hash) values ('UX','old@example.test','PLAN','Viewer','Old','$2b$10$oldoldoldoldoldoldoldoOLDOLDOLDOLDOLDOLDOLDOLDOLDOLD12');
+
+-- monitoring tables (2026-12-19): rows that point at users and history entries, so backup/restore covers their foreign keys
+insert into swelect_notifications (recipient_user_id, recipient_email, actor_user_id, actor_email, actor_role, audit_log_id, project_id, notification_type, title, message, metadata)
+select 'U2', 'plan@swelectes.com', 'U3', 'site@example.test', 'Viewer', 'AU-'||g, 'PRJ-T'||(1+g%7), 'progress', 'Progress Updated', 'SWELECT ALERT '||g, jsonb_build_object('action','PROGRESS_UPDATED','changes',jsonb_build_array(jsonb_build_object('field','progressPercent','old',g::text,'new',(g+1)::text)))
+from generate_series(1,40) g;
+insert into swelect_notification_prefs (user_id, login_notifications, browser_notifications_enabled) values ('U2', false, true);
+insert into swelect_push_subscriptions (user_id, endpoint, p256dh, auth, device) values ('U2', 'https://push.example.test/abc', 'BPkey', 'authkey', 'Test phone');
+insert into swelect_presence (user_id, email, last_seen_at, device) values ('U3', 'site@example.test', now(), 'Windows PC, Chrome');

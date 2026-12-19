@@ -11,7 +11,7 @@ export type LiveSignal = { kind: 'project' | 'projects' | 'holidays' | 'users'; 
 /** Which part of the app a write to this API path changed. */
 export function signalFor(path: string): LiveSignal | null {
   const at = Date.now();
-  if (/^\/api\/projects\/[^/]+\/unlock$/.test(path)) return null; // opening/closing a project changes nothing for other users
+  if (/^\/api\/projects\/[^/]+\/(unlock|opened|closed)$/.test(path)) return null; // opening/closing a project changes nothing for other users
   const m = path.match(/^\/api\/projects\/([^/]+)/);
   if (m) return { kind: 'project', projectId: decodeURIComponent(m[1]), at };
   if (path === '/api/projects') return { kind: 'projects', at };
@@ -31,7 +31,7 @@ const stats = (g.__swLive ??= { ok: 0, failed: 0 });
 export const liveStats = () => ({ ...stats, configured: !!config() });
 
 /** Sends one broadcast. Never throws: a missed signal is covered by the apps' regular sync check. */
-export async function broadcast(signal: LiveSignal, topic = LIVE_TOPIC): Promise<number | string> {
+export async function broadcast(signal: LiveSignal | { kind: string; at: number }, topic = LIVE_TOPIC): Promise<number | string> {
   const c = config();
   if (!c) return 'not configured';
   try {

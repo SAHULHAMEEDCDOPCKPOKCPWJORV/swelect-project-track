@@ -5,10 +5,11 @@ import { api, type Company, type NewsSource, type Recipients, type SalesPerson, 
 import { useApp } from '../AppShell';
 import { Button, Card, Field, Input, Spinner } from '../ui';
 import { copyText, PageTitle, timeAgo } from '../mkt';
+import { isMonitorAccount, MONITOR_EMAIL } from '@/lib/monitor';
 
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'https://cluad-track.vercel.app';
 
-/** Only the WhatsApp connection is shown on this page; the other connections keep working in the background. */
+/** Only the monitoring-notifications card is shown on this page; the other connections keep working in the background. */
 const SHOW_OTHER_CONNECTIONS = false as boolean;
 
 function SecretInput({ name, label, hint, data, value, onChange, onRemove, removed, plain }: { name: SecretName; label: string; hint?: string; data: SettingsData; value: string | undefined; onChange: (v: string | undefined) => void; onRemove: () => void; removed: boolean; plain?: boolean }) {
@@ -34,7 +35,7 @@ const Status = ({ ok, children }: { ok: boolean; children: React.ReactNode }) =>
 );
 
 export default function SettingsView() {
-  const { toast } = useApp();
+  const { toast, user, setView } = useApp();
   const [data, setData] = useState<SettingsData | null>(null);
   const [sec, setSec] = useState<Partial<Record<SecretName, string>>>({});
   const [removed, setRemoved] = useState<SecretName[]>([]);
@@ -73,16 +74,15 @@ export default function SettingsView() {
 
   return (
     <div className="space-y-5">
-      <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. WhatsApp alerts for sign-ins and changes. Keys are stored on the server and never shown again in full." />
+      <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. Monitoring notifications for sign-ins and changes." />
 
-      <Card title="WhatsApp alerts" subtitle="A WhatsApp message with date and time when a watched account opens the app, signs in, opens a project or changes anything."
-        right={<Status ok={false}>No provider connected</Status>}>
-        <p className="mb-3 text-sm text-slate-400">No WhatsApp provider is connected, so no messages are sent. The number and accounts below are kept for when one is set up.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With 91, no + or spaces, e.g. 919876543210" />
-          <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
+      <Card title="Monitoring notifications" subtitle="Sign-ins, project and activity changes are recorded and sent as in-app notifications (with optional browser / phone alerts). No WhatsApp or paid service is used."
+        right={<span className="rounded-full border border-brand-emerald/40 bg-brand-emerald/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">On</span>}>
+        <div className="space-y-2 text-sm text-slate-300">
+          <div>Recipient: <b className="text-solar-gold">{MONITOR_EMAIL}</b> <span className="text-xs text-slate-500">(fixed; cannot be changed here)</span></div>
+          <div className="text-xs text-slate-400">The feed, its settings and the alert devices are under <b>Notifications</b> (visible only to {MONITOR_EMAIL}). Every event is also in <b>Live Activity Monitor</b> and <b>Activity History</b>.</div>
+          {isMonitorAccount(user) && <div className="flex gap-2 pt-1"><Button size="sm" onClick={() => setView('notifications')}>Open Notifications</Button><Button size="sm" variant="outline" onClick={() => setView('monitor')}>Live Activity Monitor</Button></div>}
         </div>
-        <div className="mt-3"><Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_PHONE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button></div>
       </Card>
 
       {SHOW_OTHER_CONNECTIONS && (<>

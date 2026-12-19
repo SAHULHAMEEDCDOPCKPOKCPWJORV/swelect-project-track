@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import {
   DatabaseBackup, Download, LayoutGrid, GanttChartSquare, FileSpreadsheet, AlertCircle, FolderOpen, CalendarDays, History, Users, LogOut, KeyRound, Menu, PanelLeftClose, PanelLeftOpen,
   CheckCircle2, XCircle, Lock, SlidersHorizontal, Zap, Cloud, Save, FileText, Presentation, Loader2, Home, HardHat, HandCoins, Newspaper, ShieldCheck, BarChart3, Users2, Plug, UserCog,
-  Layers3,
+  Layers3, Bell, Radio,
 } from 'lucide-react';
 import { api, ApiError, type LiveChange, type ProjectSummary } from '@/lib/api';
 import { useLiveUpdates } from '@/lib/live';
@@ -38,10 +38,13 @@ import LeadsView from './views/LeadsView';
 import SettingsView from './views/SettingsView';
 import AccessView from './views/AccessView';
 import BackupView from './views/BackupView';
+import MonitorView from './views/MonitorView';
+import NotificationsView, { NotificationBell } from './views/NotificationsView';
+import { isMonitorAccount } from '@/lib/monitor';
 import ThemeToggle from './ThemeToggle';
 import { INSTALL_OPEN_EVENT, useInstallAvailable } from './InstallApp';
 
-export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'overall' | 'manpower' | 'contracts' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'access' | 'backup' | 'settings';
+export type View = 'home' | 'projects' | 'setup' | 'schedule' | 'gantt' | 'dashboard' | 'overall' | 'manpower' | 'contracts' | 'delays' | 'calendar' | 'news' | 'reputation' | 'social' | 'leads' | 'users' | 'audit' | 'monitor' | 'notifications' | 'access' | 'backup' | 'settings';
 
 export interface Model {
   cal: WorkCalendar;
@@ -115,6 +118,8 @@ const NAV: NavItem[] = [
   { view: 'social', label: 'Social Media', icon: <BarChart3 className="h-[18px] w-[18px]" />, group: 'MarCom' },
   { view: 'leads', label: 'Leads & Follow-ups', icon: <Users2 className="h-[18px] w-[18px]" />, group: 'MarCom' },
   { view: 'users', label: 'User Management', icon: <Users className="h-[18px] w-[18px]" />, group: 'Admin' },
+  { view: 'notifications', label: 'Notifications', icon: <Bell className="h-[18px] w-[18px]" />, group: 'Admin' },
+  { view: 'monitor', label: 'Live Activity Monitor', icon: <Radio className="h-[18px] w-[18px]" />, group: 'Admin' },
   { view: 'audit', label: 'Activity History', icon: <History className="h-[18px] w-[18px]" />, group: 'Admin' },
   { view: 'access', label: 'Access Control', icon: <UserCog className="h-[18px] w-[18px]" />, group: 'Admin' },
   { view: 'backup', label: 'Backup & Restore', icon: <DatabaseBackup className="h-[18px] w-[18px]" />, group: 'Admin' },
@@ -131,8 +136,8 @@ const SECTION_STYLE: Record<string, { box: string; dot: string; text: string }> 
 const PROJECT_VIEWS: View[] = ['projects', 'setup', 'schedule', 'gantt', 'dashboard', 'overall', 'manpower', 'contracts', 'delays', 'calendar'];
 /** Which access-control area each page belongs to (null = Home / admin-only pages). */
 const moduleOf = (v: View): ModuleKey | null =>
-  v === 'manpower' ? 'manpower' : v === 'contracts' ? 'contracts' : PROJECT_VIEWS.includes(v) ? 'projects' : v === 'news' || v === 'reputation' || v === 'social' || v === 'leads' || v === 'users' || v === 'audit' ? v : null;
-const allowed = (u: SessionUser, v: View) => (v === 'backup' ? u.role === 'Admin' && u.canEdit : v === 'settings' || v === 'access' ? u.role === 'Admin' : v === 'home' || canView(u, moduleOf(v)!));
+  v === 'manpower' ? 'manpower' : v === 'contracts' ? 'contracts' : PROJECT_VIEWS.includes(v) ? 'projects' : v === 'news' || v === 'reputation' || v === 'social' || v === 'leads' || v === 'users' || v === 'audit' ? v : v === 'monitor' ? 'audit' : null;
+const allowed = (u: SessionUser, v: View) => (v === 'notifications' ? isMonitorAccount(u) : v === 'backup' ? u.role === 'Admin' && u.canEdit : v === 'settings' || v === 'access' ? u.role === 'Admin' : v === 'home' || canView(u, moduleOf(v)!));
 
 const STATUS_PILL: Record<string, string> = { Planning: 'text-violet-300 border-violet-400/40 bg-violet-500/10', 'In Progress': 'text-blue-300 border-blue-400/40 bg-blue-500/10', 'On Hold': 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10', Completed: 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10' };
 export const statusPill = (s: string) => STATUS_PILL[s] ?? 'text-slate-300 border-slate-500/40 bg-slate-500/10';
@@ -144,7 +149,7 @@ export default function AppShell() {
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     let isOffline = false;
-    let opened = false; // the first answer counts as "app opened" (WhatsApp alert for watched accounts)
+    let opened = false; // the first answer counts as "app opened" (marks the account active for the Live Activity Monitor)
     const pwa = typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true);
     const boot = () => api.me(opened ? undefined : { pwa })
       .then((r) => { opened = true; return r; })
@@ -177,6 +182,16 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [view, setViewState] = useState<View>(() => {
+    // A clicked phone/browser alert (/?notification=…) opens the monitoring notifications.
+    if (typeof window !== 'undefined' && isMonitorAccount(user)) {
+      const sp = new URLSearchParams(window.location.search);
+      const nid = sp.get('notification');
+      if (nid || sp.get('view') === 'notifications') {
+        try { if (nid && nid !== 'more') sessionStorage.setItem('swelect.openNotification', nid); } catch { /* ignore */ }
+        window.history.replaceState(null, '', window.location.pathname);
+        return 'notifications';
+      }
+    }
     // The view-only admin account (admin@swelectes.com) starts on Activity History every time it opens the app.
     if (isViewOnly(user) && allowed(user, 'audit')) return 'audit';
     const v = typeof window !== 'undefined' ? (localStorage.getItem('swelect.view') as View | null) : null;
@@ -266,9 +281,29 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   // Activity History: record each time a project is opened (once per switch to it).
   const openedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (projectId && projectId !== openedRef.current) api.projectOpened(projectId).catch(() => undefined);
+    const prev = openedRef.current;
+    if (prev && prev !== projectId) api.projectClosed(prev).catch(() => undefined); // left the project (switched or closed)
+    if (projectId && projectId !== prev) api.projectOpened(projectId).catch(() => undefined);
     openedRef.current = projectId;
   }, [projectId]);
+  // Closing the app / tab with a project open also records "Project closed".
+  useEffect(() => {
+    const bye = () => { const id = openedRef.current; if (id && navigator.sendBeacon) navigator.sendBeacon(`/api/projects/${encodeURIComponent(id)}/closed`); };
+    window.addEventListener('pagehide', bye);
+    return () => window.removeEventListener('pagehide', bye);
+  }, []);
+  // A clicked alert while the app is already open: the app helper (service worker) asks to show that notification.
+  useEffect(() => {
+    if (!isMonitorAccount(user) || !('serviceWorker' in navigator)) return;
+    const h = (e: MessageEvent) => {
+      if (e.data?.type !== 'open-notification') return;
+      try { if (e.data.id && e.data.id !== 'more') sessionStorage.setItem('swelect.openNotification', String(e.data.id)); } catch { /* ignore */ }
+      setViewState('notifications');
+      window.dispatchEvent(new Event('swelect:notifications-changed'));
+    };
+    navigator.serviceWorker.addEventListener('message', h);
+    return () => navigator.serviceWorker.removeEventListener('message', h);
+  }, [user]);
   useEffect(() => {
     // Drop the previous project's data at once so a newly created/selected project never shows old details.
     setProject((p) => (p?.id === projectId ? p : null));
@@ -416,7 +451,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     body = {
       home: <HomeView />, news: <NewsView />, reputation: <ReputationView />, social: <SocialView />, leads: <LeadsView />, settings: <SettingsView />, access: <AccessView />, backup: <BackupView />,
       projects: <ProjectsView />, setup: <ProjectSetupPage />, schedule: <ScheduleSheet />, gantt: <GanttView />, dashboard: <Dashboard />, overall: <OverallDashboard />,
-      manpower: <ManpowerView />, contracts: <ContractsView />, delays: <DelaysView />, calendar: <CalendarView />, users: <UsersView />, audit: <AuditView />,
+      manpower: <ManpowerView />, contracts: <ContractsView />, delays: <DelaysView />, calendar: <CalendarView />, users: <UsersView />, audit: <AuditView />, monitor: <MonitorView />, notifications: <NotificationsView />,
     }[current.view];
 
   const badges: Partial<Record<View, string>> = { projects: 'Home', schedule: `${visible.length || 170} Act`, delays: 'Live Risk' };
@@ -550,6 +585,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
                 </>
               )}
               </>}
+              {isMonitorAccount(user) && <NotificationBell />}
               <span className="hidden items-center gap-1.5 rounded-lg border border-solar-amber/40 bg-dark-900 px-3 py-1.5 text-xs font-bold text-solar-gold sm:flex"><span className="h-2 w-2 rounded-full bg-solar-gold" />{user.department}</span>
             </div>
           </header>

@@ -30,6 +30,22 @@ export function createToken(userId: string) {
   return `${payload}.${sign(payload)}`;
 }
 
+/** The account of a correctly signed session that has run out (for the "session expired" history entry). */
+export function expiredSessionUid(token: string | undefined): string | null {
+  if (!token) return null;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+  const expected = Buffer.from(sign(payload));
+  const got = Buffer.from(sig);
+  if (expected.length !== got.length || !timingSafeEqual(expected, got)) return null;
+  try {
+    const { uid, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    return typeof uid === 'string' && typeof exp === 'number' && Date.now() >= exp ? uid : null;
+  } catch {
+    return null;
+  }
+}
+
 function verifyToken(token: string | undefined): string | null {
   if (!token) return null;
   const [payload, sig] = token.split('.');
@@ -118,6 +134,9 @@ export async function requireBackupAdmin(): Promise<SessionUser> {
   return u;
 }
 
+/** The role shown in history and notifications. */
+export const roleLabel = (u: { email: string; role: string }) => (isViewOnly(u) ? 'Management (view only)' : isActualsOnly(u) ? 'Site (actuals only)' : u.role === 'Admin' ? 'Planning (admin)' : u.role);
+
 export function audit(u: SessionUser | null, entry: Partial<AuditLog> & { action: string; projectId: string }): AuditLog {
   return {
     id: randomUUID(),
@@ -126,6 +145,8 @@ export function audit(u: SessionUser | null, entry: Partial<AuditLog> & { action
     userId: u?.id ?? null,
     userEmail: u?.email ?? null,
     department: u?.department ?? null,
+    actorName: u?.name ?? null,
+    actorRole: u ? roleLabel(u) : null,
     timestamp: new Date().toISOString(),
   };
 }
@@ -135,8 +156,8 @@ export function ok(data: unknown, status = 200) {
 }
 
 /** Wraps a route handler: JSON errors, no caching. */
-/** Writes that do not change any data (sign in, opening a project, refreshing the news feed). */
-const READ_ONLY_POSTS = [/^\/api\/auth\/(login|logout|google)$/, /^\/api\/projects\/[^/]+\/unlock$/, /^\/api\/news$/];
+/** Writes that do not change any data (sign in, opening/closing a project, recording an audit export, refreshing the news feed). */
+const READ_ONLY_POSTS = [/^\/api\/auth\/(login|logout|google)$/, /^\/api\/projects\/[^/]+\/(unlock|opened|closed)$/, /^\/api\/news$/, /^\/api\/monitor$/];
 /** A view-only account (management) can never change data: every other write is refused here, for every route. */
 async function blockViewOnlyWrites(req: unknown) {
   if (!(req instanceof Request)) return;

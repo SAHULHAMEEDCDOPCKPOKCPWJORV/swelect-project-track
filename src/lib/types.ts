@@ -102,6 +102,9 @@ export interface AuditLog {
   userId: string | null;
   userEmail: string | null;
   department: string | null;
+  /** Who did it: name and role at the time (recorded from 19-12-2026). */
+  actorName?: string | null;
+  actorRole?: string | null;
   action: string;
   activityId: string | null;
   activityName: string | null;

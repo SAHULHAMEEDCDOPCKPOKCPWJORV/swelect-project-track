@@ -190,3 +190,62 @@ export async function drawProjectsPdf(s: PdfSession, rows: ProjectRow[], today: 
     body: rows.map((r) => { const p = r.project; return [clean(p.name), clean(p.projectCode ?? ''), p.capacityMw, clean(p.projectType), clean([p.village, p.district, p.state].filter(Boolean).join(', ')), fmt(p.plannedStartDate), fmt(p.plannedEndDate), clean(p.status), r.activities ?? '', r.completed ?? '', r.delayed ?? '', r.progress == null ? '' : `${r.progress.toFixed(2)}%`]; }),
   });
 }
+
+// ── Live Activity Monitor report ──────────────────────────────────────────
+export interface MonitorReportMeta { from: string; to: string; generated: string; filters: string; roleOf: (l: AuditLog) => string; typeOf: (l: AuditLog) => string; label: (a: string) => string; dateOf: (iso: string) => string; timeOf: (iso: string) => string; fieldOf: (f: string) => string; valueOf: (v: string | null) => string }
+const monitorRow = (l: AuditLog, m: MonitorReportMeta) => [l.id, m.dateOf(l.timestamp), m.timeOf(l.timestamp), l.userEmail ?? 'system', m.roleOf(l), l.projectId === 'GLOBAL' ? '' : l.projectId, l.projectName ?? '', l.section ?? '',
+  l.activityId ?? '', l.activityName ?? '', `${m.label(l.action)} (${m.typeOf(l)})`, l.fieldName ? m.fieldOf(l.fieldName) : '',
+  l.valuesHidden ? '(locked)' : l.oldValue == null ? '' : m.valueOf(l.oldValue), l.valuesHidden ? '(locked)' : l.newValue == null ? '' : m.valueOf(l.newValue)];
+const MONITOR_HEAD = ['Event ID', 'Date', 'Time', 'Actor email', 'Actor role', 'Project ID', 'Project name', 'WBS section', 'Activity ID', 'Activity name', 'Event type', 'Changed field', 'Old value', 'New value'];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function addMonitorSheet(wb: any, logs: AuditLog[], m: MonitorReportMeta) {
+  const ws = wb.addWorksheet('Activity Monitor');
+  ws.addRow(['SWELECT Project Control - Live Activity Monitor report']).font = { bold: true, size: 13 };
+  ws.addRow([`Date range: ${m.from} to ${m.to}`, '', '', `Generated: ${m.generated}`]);
+  ws.addRow([`Filters: ${m.filters || 'none'}`, '', '', `${logs.length} events`]);
+  ws.addRow([]);
+  const head = ws.addRow(MONITOR_HEAD);
+  head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  head.eachCell((c: { fill: unknown }) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B33' } }; });
+  [38, 12, 10, 28, 22, 14, 32, 26, 12, 36, 30, 20, 26, 30].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  for (const l of logs) ws.addRow(monitorRow(l, m));
+  ws.views = [{ state: 'frozen', ySplit: 5 }];
+  ws.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5, column: MONITOR_HEAD.length } };
+}
+export async function drawMonitorPdf(s: PdfSession, logs: AuditLog[], m: MonitorReportMeta) {
+  const { autoTable } = await import('jspdf-autotable');
+  nextPage(s);
+  banner(s, 'Live Activity Monitor', `Generated ${m.generated}`, `Date range: ${m.from} to ${m.to}   |   ${logs.length} events${m.filters ? `   |   Filters: ${m.filters}` : ''}`);
+  // project details and user activity summary
+  const byProject = new Map<string, { id: string; name: string; n: number; users: Set<string> }>();
+  const byUser = new Map<string, { email: string; role: string; n: number; logins: number; changes: number; last: string }>();
+  for (const l of logs) {
+    if (l.projectId !== 'GLOBAL') {
+      const p = byProject.get(l.projectId) ?? { id: l.projectId, name: l.projectName ?? '', n: 0, users: new Set<string>() };
+      p.n++; if (l.userEmail) p.users.add(l.userEmail); byProject.set(l.projectId, p);
+    }
+    const e = l.userEmail ?? 'system';
+    const u = byUser.get(e) ?? { email: e, role: m.roleOf(l), n: 0, logins: 0, changes: 0, last: l.timestamp };
+    u.n++; if (l.action === 'LOGIN') u.logins++; if (l.fieldName && !['signIn', 'opened', 'closed', 'projectPassword'].includes(l.fieldName)) u.changes++;
+    if (l.timestamp > u.last) u.last = l.timestamp;
+    byUser.set(e, u);
+  }
+  autoTable(s.doc, {
+    startY: 29, theme: 'grid', styles: { fontSize: 8, cellPadding: 1.4 }, headStyles: { fillColor: NAVY }, tableWidth: 135, margin: { left: 10 },
+    head: [['User', 'Role', 'Events', 'Logins', 'Field changes', 'Last activity']],
+    body: [...byUser.values()].sort((a, b) => b.n - a.n).map((u) => [clean(u.email), clean(u.role), u.n, u.logins, u.changes, `${m.dateOf(u.last)} ${m.timeOf(u.last)}`]),
+  });
+  const y1 = (s.doc as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 60;
+  autoTable(s.doc, {
+    startY: 29, theme: 'grid', styles: { fontSize: 8, cellPadding: 1.4 }, headStyles: { fillColor: NAVY }, margin: { left: 152 },
+    head: [['Project ID', 'Project', 'Events', 'Users']],
+    body: [...byProject.values()].sort((a, b) => b.n - a.n).map((p) => [clean(p.id), clean(p.name), p.n, clean([...p.users].join(', '))]),
+  });
+  const y2 = (s.doc as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 60;
+  autoTable(s.doc, {
+    startY: Math.max(y1, y2) + 6, theme: 'grid', styles: { fontSize: 6.3, cellPadding: 1, overflow: 'linebreak' }, headStyles: { fillColor: NAVY, fontSize: 6.5 },
+    head: [MONITOR_HEAD.slice(1)],
+    body: logs.map((l) => monitorRow(l, m).slice(1).map((v) => clean(v).slice(0, 140))),
+    columnStyles: { 0: { cellWidth: 15 }, 1: { cellWidth: 13 }, 2: { cellWidth: 28 }, 3: { cellWidth: 20 }, 4: { cellWidth: 17 }, 5: { cellWidth: 26 }, 6: { cellWidth: 20 }, 7: { cellWidth: 15 }, 8: { cellWidth: 28 }, 9: { cellWidth: 26 }, 10: { cellWidth: 18 } },
+  });
+}

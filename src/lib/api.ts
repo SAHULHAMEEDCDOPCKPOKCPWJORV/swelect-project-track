@@ -9,6 +9,7 @@ import type { Lead, LeadInput, LeadPatch } from '@/server/leads';
 import type { Company, NewsSource, Recipients, SalesPerson, SecretName } from '@/server/config';
 import type { CompanyHoliday, MPActivitySetting, MPDaily, SiteIncharge } from './manpower';
 import type { ContractPackage, ContractPayment } from './contracts';
+import type { MonitorNotification, NotificationPrefs } from './monitor';
 import type { PoImportInfo, PoLine, PoLineInput, PoLinks } from './poReport';
 
 export type { Digest, NewsItem, ReputationReport, Review, AccountView, PostView, Lead, LeadPatch, Company, NewsSource, Recipients, SalesPerson, SecretName };
@@ -73,6 +74,12 @@ async function req<T>(url: string, init?: RequestInit & { json?: unknown }): Pro
   if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
   if (init?.method && init.method !== 'GET') lastLocalWrite = Date.now();
   return data as T;
+}
+
+export interface MonitorData {
+  logs: AuditLog[]; truncated: boolean; from: string; to: string | null;
+  stats: { totalUsers: number; activeUsers: number; active: { email: string; lastSeenAt: string; device: string | null }[]; totalProjects: number; todayLogins: number; todayProjectChanges: number; todayActivityChanges: number; todayCompleted: number; unread: number | null };
+  recipient: { email: string; configured: boolean };
 }
 
 export interface BackupMeta {
@@ -155,7 +162,20 @@ export const api = {
   deleteHoliday: (date: string) => req(`/api/holidays?date=${date}`, { method: 'DELETE' }),
   audit: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`),
   /** The Activity History page (leaves out the history owner's own actions). */
-  history: (projectId?: string) => req<{ logs: AuditLog[] }>(`/api/audit?view=history&limit=3000${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`),
+  history: (projectId?: string, initial?: boolean) => req<{ logs: AuditLog[] }>(`/api/audit?view=history&limit=3000${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}${initial ? '&initial=1' : ''}`),
+  // ── Live Activity Monitor & central monitoring notifications ──
+  monitor: (o: { from?: string; to?: string; initial?: boolean } = {}) => req<MonitorData>(`/api/monitor?${new URLSearchParams({ ...(o.from ? { from: o.from } : {}), ...(o.to ? { to: o.to } : {}), ...(o.initial ? { initial: '1' } : {}) })}`),
+  monitorExported: (kind: 'xlsx' | 'pdf' | 'csv', rows: number, page: 'monitor' | 'history') => req<{ ok: boolean }>('/api/monitor', { method: 'POST', json: { kind, rows, page } }),
+  notifications: (o: { limit?: number; unread?: boolean; type?: string; q?: string; before?: string } = {}) => req<{ items: MonitorNotification[]; more: boolean; unread: number }>(`/api/notifications?${new URLSearchParams({ limit: String(o.limit ?? 50), ...(o.unread ? { unread: '1' } : {}), ...(o.type ? { type: o.type } : {}), ...(o.q ? { q: o.q } : {}), ...(o.before ? { before: o.before } : {}) })}`),
+  notificationsUnread: () => req<{ unread: number }>('/api/notifications?count=1'),
+  markNotifications: (ids: string[] | 'all', read: boolean) => req<{ unread: number }>('/api/notifications', { method: 'PATCH', json: ids === 'all' ? { all: true, read } : { ids, read } }),
+  deleteNotifications: (ids: string[] | 'read') => req<{ unread: number }>('/api/notifications', { method: 'DELETE', json: ids === 'read' ? { clearRead: true } : { ids } }),
+  notificationPrefs: () => req<{ prefs: NotificationPrefs }>('/api/notifications/prefs'),
+  saveNotificationPrefs: (prefs: Partial<NotificationPrefs>) => req<{ prefs: NotificationPrefs }>('/api/notifications/prefs', { method: 'PUT', json: { prefs } }),
+  pushInfo: () => req<{ publicKey: string; devices: { endpoint: string; device: string | null; since: string }[] }>('/api/notifications/push'),
+  pushSubscribe: (subscription: unknown, device: string) => req<{ ok: boolean }>('/api/notifications/push', { method: 'POST', json: { subscription, device } }),
+  pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>('/api/notifications/push', { method: 'DELETE', json: { endpoint } }),
+  projectClosed: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/closed`, { method: 'POST' }),
   historyToday: (date?: string) => req<{ date: string; emails: string[]; logs: AuditLog[]; progress: { userEmail: string; projectId: string; projectName: string; changes: number; before: number | null; now: number | null; hidden?: boolean }[] }>(`/api/audit/today${date ? `?date=${encodeURIComponent(date)}` : ''}`),
   setProgressWeights: (id: string, json: { sectionWeights?: Record<string, number>; milestoneWeights?: Record<string, number> }) =>
     req<{ project: Project; activities: Activity[]; changed: number }>(`/api/projects/${encodeURIComponent(id)}/progress-model`, { method: 'PUT', json }),

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, FileText, RefreshCw, Search, History } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { Card, Button, C, DEPT_COLORS, Select, Input, Badge, Spinner, Segmented } from '../ui';
@@ -18,7 +18,7 @@ const ACTION_COLORS: Record<string, string> = {
 
 /** Plain words for each recorded action. */
 const ACTION_LABEL: Record<string, string> = {
-  LOGIN: 'Signed in', LOGIN_FAILED: 'Sign-in failed', PROJECT_OPENED: 'Opened project', PROJECT_UNLOCKED: 'Unlocked project', PROJECT_UNLOCK_FAILED: 'Wrong project password',
+  LOGIN: 'Signed in', LOGIN_FAILED: 'Sign-in failed', LOGOUT: 'Signed out', SESSION_EXPIRED: 'Session expired', PROJECT_CLOSED: 'Closed project', AUDIT_VIEWED: 'Viewed audit log', AUDIT_EXPORTED: 'Exported audit log', PROJECT_OPENED: 'Opened project', PROJECT_UNLOCKED: 'Unlocked project', PROJECT_UNLOCK_FAILED: 'Wrong project password',
   ACTIVITY_UPDATED: 'Changed activity', ACTIVITY_ADDED: 'Added activity', ACTIVITY_DELETED: 'Deleted activity', ACTIVITIES_UPDATED: 'Changed activities', SCHEDULE_IMPORTED: 'Imported schedule',
   HOLD_APPLIED: 'Put activity on hold', HOLD_RELEASED: 'Released hold', PROJECT_CREATED: 'Created project', PROJECT_UPDATED: 'Changed project details', PROJECT_DELETED: 'Deleted project',
   PROJECT_DELETE_REFUSED: 'Project delete refused', PROJECT_PASSWORD_SET: 'Set project password', PROJECT_PASSWORD_CHANGED: 'Changed project password', PASSWORD_CHANGED: 'Changed account password',
@@ -53,11 +53,12 @@ function passwordUsed(l: AuditLog): { text: string; ok: boolean | null } | null 
     default: return null;
   }
 }
-const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened']);
+const ACCESS_FIELDS = new Set(['signIn', 'projectPassword', 'opened', 'closed', 'session', 'monitor', 'history', 'export']);
 
 export default function AuditView() {
   const { project, toast, user } = useApp();
   const [scope, setScope] = useState<'project' | 'all'>(project ? 'project' : 'all');
+  const firstLoad = useRef(true); // the first load records the visit (for accounts other than the history owner)
   const [logs, setLogs] = useState<AuditLog[] | null>(null);
   const [q, setQ] = useState('');
   const [action, setAction] = useState('');
@@ -68,7 +69,7 @@ export default function AuditView() {
 
   const load = () => {
     setLogs(null);
-    api.history(scope === 'project' ? project?.id : undefined).then((r) => setLogs(r.logs)).catch((e) => { toast(e.message, 'err'); setLogs([]); });
+    api.history(scope === 'project' ? project?.id : undefined, firstLoad.current).then((r) => { firstLoad.current = false; setLogs(r.logs); }).catch((e) => { toast(e.message, 'err'); setLogs([]); });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [scope, project?.id]);
@@ -95,6 +96,7 @@ export default function AuditView() {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = view.map((l) => { const pw = passwordUsed(l); const acc = ACCESS_FIELDS.has(l.fieldName ?? ''); return [new Date(l.timestamp).toLocaleString('en-IN'), l.userEmail, deptOf(l), actionLabel(l.action), pw ? `${pw.text}${pw.ok === true ? ' (correct)' : ''}` : '', l.projectName, l.section, l.activityId, l.activityName, acc ? '' : l.fieldName, acc ? '' : l.oldValue, acc ? '' : l.newValue].map(esc).join(','); });
     downloadBlob([head.join(','), ...rows].join('\n'), `swelect_audit_${todayIso()}.csv`, 'text/csv');
+    void api.monitorExported('csv', view.length, 'history').catch(() => undefined);
   };
 
   const [busyX, setBusyX] = useState<'' | 'xlsx' | 'pdf'>('');
@@ -115,6 +117,7 @@ export default function AuditView() {
         await pr.drawAuditPdf(s, view.slice(0, 3000), actionLabel, todayIso(), scope === 'project' && project ? project.name : 'All activity');
         finishPdf(s, file);
       }
+      await api.monitorExported(kind, view.length, 'history').catch(() => undefined);
       toast(`Activity History downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusyX(''); }
   };

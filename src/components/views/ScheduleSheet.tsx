@@ -66,7 +66,8 @@ export default function ScheduleSheet() {
   const { activities, project, model, user, applyUpdate, toast, cal, registerSave, setView, exportPage } = useApp();
   const m = model!;
   const [draft, setDraft] = useState<Record<string, Patch>>({});
-  const [q, setQ] = useState('');
+  // "Open activity" from a monitoring notification: start with that activity in the filter
+  const [q, setQ] = useState(() => { try { const v = sessionStorage.getItem('swelect.focusActivity'); if (v) { sessionStorage.removeItem('swelect.focusActivity'); return v; } } catch { /* ignore */ } return ''; });
   const [section, setSection] = useState('');
   const [colEdit, setColEdit] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());

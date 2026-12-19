@@ -8,6 +8,9 @@ export type Row = Record<string, any>;
 const KEYS: Record<string, string[]> = {
   swelect_social_snapshots: ['account_id', 'day'],
   swelect_settings: ['key'],
+  swelect_notification_prefs: ['user_id'],
+  swelect_presence: ['user_id'],
+  swelect_push_subscriptions: ['endpoint'],
 };
 const keyOf = (table: string, r: Row) => (KEYS[table] ?? ['id']).map((k) => String(r[k])).join('|');
 
@@ -83,22 +86,26 @@ export async function upsert(table: string, rows: Row[], opts: { onConflict?: st
   return out;
 }
 
-export async function update(table: string, eq: Record<string, unknown>, patch: Row): Promise<void> {
+export async function update(table: string, eq: Record<string, unknown>, patch: Row, inList?: [string, unknown[]]): Promise<void> {
+  if (inList && !inList[1].length) return;
   const db = getDb();
   if (db) {
     let b = db.from(table).update(patch);
     for (const [k, v] of Object.entries(eq)) b = b.eq(k, v as never);
+    if (inList) b = b.in(inList[0], inList[1] as never[]);
     check(await b);
     return;
   }
-  for (const r of mem(table).values()) if (Object.entries(eq).every(([k, v]) => r[k] === v)) Object.assign(r, patch);
+  for (const r of mem(table).values()) if (Object.entries(eq).every(([k, v]) => r[k] === v) && (!inList || inList[1].includes(r[inList[0]]))) Object.assign(r, patch);
 }
 
-export async function remove(table: string, eq: Record<string, unknown>): Promise<void> {
+export async function remove(table: string, eq: Record<string, unknown>, inList?: [string, unknown[]]): Promise<void> {
+  if (inList && !inList[1].length) return;
   const db = getDb();
   if (db) {
     let b = db.from(table).delete();
     for (const [k, v] of Object.entries(eq)) b = b.eq(k, v as never);
+    if (inList) b = b.in(inList[0], inList[1] as never[]);
     check(await b);
     return;
   }

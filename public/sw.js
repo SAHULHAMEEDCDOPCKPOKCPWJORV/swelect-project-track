@@ -1,7 +1,7 @@
 // SWELECT Project Control – app helper (service worker).
 // Makes the installed app open fast and show a friendly page when there is no internet.
 // Project data (/api/...) is NEVER cached here: it always comes live from the server.
-const VERSION = 'swelect-v2';
+const VERSION = 'swelect-v3';
 const SHELL = ['/', '/offline.html', '/icons/icon-192.png', '/icons/icon-512.png', '/swelect-logo.png', '/swelect-mark.png'];
 
 self.addEventListener('install', (e) => {
@@ -54,4 +54,27 @@ self.addEventListener('fetch', (e) => {
         }),
     ),
   );
+});
+
+// ── Monitoring alerts (Web Push) for plan@swelectes.com ──
+// The server sends { id, title, body, url }; each event is shown once (tag = notification id).
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'SWELECT', body: e.data ? e.data.text() : '' }; }
+  const id = String(d.id || Date.now());
+  e.waitUntil(self.registration.showNotification(d.title || 'SWELECT', {
+    body: d.body || '', tag: id, renotify: false, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: d.url || '/?view=notifications', id },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/?view=notifications';
+  const id = e.notification.data && e.notification.data.id;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    if (app) { app.postMessage({ type: 'open-notification', id }); return app.focus(); }
+    return self.clients.openWindow(url);
+  })());
 });

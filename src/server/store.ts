@@ -5,7 +5,7 @@ import type { Activity, AppUser, AuditLog, Holiday, Project } from '@/lib/types'
 import { OWNER_ONLY } from '@/lib/types';
 import { DEFAULT_HOLIDAYS } from '@/lib/calendar';
 import { earnedPct, round2 } from '@/lib/schedule';
-import { queueWhatsApp } from './whatsapp';
+import { recordNotifications } from './notifications';
 import { resilientFetch, TtlCache } from './resilience';
 
 export type UserRecord = AppUser & { passwordHash: string | null };
@@ -136,19 +136,19 @@ const rowToUser = (r: Row): UserRecord => ({
   mustChangePassword: !!r.must_change_password, createdAt: r.created_at, passwordHash: r.password_hash ?? null,
 });
 /** Sign-ins and project opens: kept in Activity History, but not changes, so not sent as live updates. */
-export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
+export const ACCESS_ONLY = ['LOGIN', 'LOGIN_FAILED', 'LOGOUT', 'SESSION_EXPIRED', 'PROJECT_OPENED', 'PROJECT_CLOSED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED', 'AUDIT_VIEWED', 'AUDIT_EXPORTED'];
 /** Activity History owner: its own sign-ins and project opens are not listed (they change nothing); all its changes are. */
-export const OWN_ACCESS_HIDDEN = ['LOGIN', 'PROJECT_OPENED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
+export const OWN_ACCESS_HIDDEN = ['LOGIN', 'LOGOUT', 'SESSION_EXPIRED', 'PROJECT_OPENED', 'PROJECT_CLOSED', 'PROJECT_UNLOCKED', 'PROJECT_UNLOCK_FAILED'];
 
 const auditToRow = (l: AuditLog) => ({
   id: l.id, project_id: l.projectId, project_name: l.projectName, user_id: l.userId, user_email: l.userEmail, department: l.department,
   action: l.action, activity_id: l.activityId, activity_name: l.activityName, section: l.section ?? null, field_name: l.fieldName, old_value: l.oldValue,
-  new_value: l.newValue, timestamp: l.timestamp,
+  new_value: l.newValue, timestamp: l.timestamp, actor_name: l.actorName ?? null, actor_role: l.actorRole ?? null,
 });
 const rowToAudit = (r: Row): AuditLog => ({
   id: r.id, projectId: r.project_id, projectName: r.project_name, userId: r.user_id, userEmail: r.user_email, department: r.department,
   action: r.action, activityId: r.activity_id, activityName: r.activity_name, section: r.section ?? null, fieldName: r.field_name, oldValue: r.old_value,
-  newValue: r.new_value, timestamp: r.timestamp,
+  newValue: r.new_value, timestamp: r.timestamp, actorName: r.actor_name ?? null, actorRole: r.actor_role ?? null,
 });
 const publicUser = ({ passwordHash: _ph, ...u }: UserRecord): AppUser => u;
 
@@ -237,7 +237,7 @@ class SupabaseStore implements Store {
   }
   async addAudit(logs: AuditLog[]) {
     for (let i = 0; i < logs.length; i += 500) this.check(await this.db.from('swelect_audit_logs').insert(logs.slice(i, i + 500).map(auditToRow)));
-    queueWhatsApp(logs);
+    await recordNotifications(logs);
   }
   async listAudit({ projectId, limit = 500, field, excludeEmail, since, until, emails }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string; since?: string; until?: string; emails?: string[] }) {
     let q = this.db.from('swelect_audit_logs').select('*').order('timestamp', { ascending: false }).limit(Math.min(limit, 5000));
@@ -322,7 +322,7 @@ class MemoryStore implements Store {
   }
   async addAudit(logs: AuditLog[]) {
     this.m.audit.unshift(...logs);
-    queueWhatsApp(logs);
+    await recordNotifications(logs);
   }
   async listAudit({ projectId, limit = 500, field, excludeEmail, since, until, emails }: { projectId?: string; limit?: number; field?: string; excludeEmail?: string; since?: string; until?: string; emails?: string[] }) {
     const own = (l: AuditLog) => !!excludeEmail && (l.userEmail ?? '').toLowerCase() === excludeEmail && OWN_ACCESS_HIDDEN.includes(l.action);

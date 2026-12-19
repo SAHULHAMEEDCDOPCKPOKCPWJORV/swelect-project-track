@@ -1,3 +1,4 @@
+import { touchPresence } from '@/server/notifications';
 import { handler, ok, requireUser } from '@/server/auth';
 import { canView } from '@/lib/access';
 import { filterVisibleAudit } from '@/server/projectLock';
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
  */
 export const GET = handler(async (req: Request) => {
   const u = await requireUser();
+  await touchPresence(u); // "currently active users" (written at most every 2 minutes)
   const now = new Date();
   const sinceRaw = new URL(req.url).searchParams.get('since');
   const since = sinceRaw ? new Date(sinceRaw) : null;

@@ -21,7 +21,7 @@ const ok = (name: string, cond: boolean, detail = '') => { if (cond) pass++; els
 const fresh = (db: string, seed = true) => {
   psql('postgres', `drop database if exists ${db}; create database ${db};`);
   psql(db, "do $$ begin if not exists (select 1 from pg_roles where rolname='service_role') then create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; end if; end $$;");
-  if (seed) { psqlFile(db, join(DIR, 'schema.sql')); psqlFile(db, join(DIR, '../../deploy/sql/2026-12-10_full_backup.sql')); psqlFile(db, join(DIR, '../../deploy/sql/2026-12-17_backup_rows_exclude.sql')); psqlFile(db, join(DIR, 'seed.sql')); }
+  if (seed) { psqlFile(db, join(DIR, 'schema.sql')); psqlFile(db, join(DIR, '../../deploy/sql/2026-12-10_full_backup.sql')); psqlFile(db, join(DIR, '../../deploy/sql/2026-12-17_backup_rows_exclude.sql')); psqlFile(db, join(DIR, '../../deploy/sql/2026-12-19_monitoring_notifications.sql')); psqlFile(db, join(DIR, 'seed.sql')); }
 };
 /** Fingerprint of a table's content, leaving out the given columns. */
 const fp = (db: string, table: string, skip: string[] = [], where = 'true') => {

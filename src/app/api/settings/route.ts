@@ -4,7 +4,6 @@ import { getCompetitors, getRecipients, getSalesTeam, getSources, saveSecrets, s
 import { getSetting, setSetting } from '@/server/db';
 import { lastFetch } from '@/server/news';
 import { HttpError } from '@/server/store';
-import { istTime, sendWhatsApp } from '@/server/whatsapp';
 
 const emails = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 50);
 
@@ -22,15 +21,11 @@ export const GET = handler(async () => {
 
 export const PUT = handler(async (req: Request) => {
   await requireUser({ admin: true });
-  const b = await body<{ secrets?: Partial<Record<SecretName, string>>; sources?: NewsSource[]; competitors?: Company[]; salesTeam?: SalesPerson[]; recipients?: Recipients; newLeadKey?: boolean; whatsappTest?: boolean }>(req);
+  const b = await body<{ secrets?: Partial<Record<SecretName, string>>; sources?: NewsSource[]; competitors?: Company[]; salesTeam?: SalesPerson[]; recipients?: Recipients; newLeadKey?: boolean }>(req);
   if (b.secrets) {
     const clean: Partial<Record<SecretName, string>> = {};
     for (const k of SECRET_FIELDS) if (k in b.secrets) clean[k] = String(b.secrets[k] ?? '');
     await saveSecrets(clean);
-  }
-  if (b.whatsappTest) {
-    try { await sendWhatsApp(`✅ SWELECT test message\n${istTime(new Date().toISOString())}\nWhatsApp alerts are working.`); }
-    catch (e) { throw new HttpError(400, (e as Error).message); }
   }
   if (b.newLeadKey) await saveSecrets({ LEAD_WEBHOOK_KEY: randomBytes(18).toString('base64url') });
   if (b.sources) {

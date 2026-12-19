@@ -2,23 +2,33 @@
 // Usage: npm run build && npm run test:e2e
 import { spawn } from 'node:child_process';
 
-const PORT = process.env.TEST_PORT || '3456';
-const BASE = `http://localhost:${PORT}`;
-const env = { ...process.env, SWELECT_STORE: 'memory', SWELECT_TEST_ALL_USERS: '1', SESSION_SECRET: 'test-only-secret', DEMO_PASSWORD: 'Demo-pass1', PORT };
-const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', PORT], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-const stop = (code) => { server.kill('SIGTERM'); process.exit(code); };
+const PORT = Number(process.env.TEST_PORT || 3456);
+const start = async (port) => {
+  const env = { ...process.env, SWELECT_STORE: 'memory', SWELECT_TEST_ALL_USERS: '1', SESSION_SECRET: 'test-only-secret', DEMO_PASSWORD: 'Demo-pass1', PORT: String(port) };
+  const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port)], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(`http://localhost:${port}/api/health`)).ok) break; } catch { /* not up yet */ }
+    if (i > 60) { server.kill('SIGTERM'); throw new Error('Server did not start'); }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return server;
+};
+const run = (f, base) => new Promise((res) => spawn(process.execPath, [f], { env: { ...process.env, TEST_BASE_URL: base }, stdio: 'inherit' }).on('exit', res));
 
-for (let i = 0; ; i++) {
-  try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch { /* not up yet */ }
-  if (i > 60) { console.error('Server did not start'); stop(1); }
-  await new Promise((r) => setTimeout(r, 500));
-}
-// Run every end-to-end test file in turn; stop at the first failure.
-const files = ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs', 'tests/e2e/contracts.e2e.mjs'];
+// Each group gets a fresh server: the per-account sign-in limit (10 per 15 minutes) is counted per server.
+const groups = [
+  ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs', 'tests/e2e/contracts.e2e.mjs'],
+  ['tests/e2e/monitor.e2e.mjs'],
+];
 let failed = 0;
-for (const f of files) {
-  console.log(`\n▶ ${f}`);
-  const code = await new Promise((res) => spawn(process.execPath, [f], { env: { ...process.env, TEST_BASE_URL: BASE }, stdio: 'inherit' }).on('exit', res));
-  if (code !== 0) { failed++; break; }
+for (const [i, files] of groups.entries()) {
+  const port = PORT + i;
+  const server = await start(port);
+  for (const f of files) {
+    console.log(`\n▶ ${f}`);
+    if ((await run(f, `http://localhost:${port}`)) !== 0) { failed++; break; }
+  }
+  server.kill('SIGTERM');
+  if (failed) break;
 }
-stop(failed ? 1 : 0);
+process.exit(failed ? 1 : 0);
