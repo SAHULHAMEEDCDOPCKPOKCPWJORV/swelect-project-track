@@ -34,14 +34,14 @@ test('WhatsApp: sends a template message to the Cloud API', async () => {
   const real = globalThis.fetch; let seen: { url: string; init: RequestInit } | null = null;
   globalThis.fetch = (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response('{"messages":[{"id":"x"}]}', { status: 200 }); }) as never;
   try {
-    await sendWhatsApp('🔔 SWELECT alert\nAccount: admin@swelectes.com\n\nX', { to: '919876543210', token: 'T', phoneId: '123', template: 'swelect_alert', watch: [] });
+    await sendWhatsApp('🔔 SWELECT alert\nAccount: admin@swelectes.com\n\nX', { to: '919876543210', token: 'T', phoneId: '123', template: 'swelect_alert', watch: [] } as never);
     assert.equal(seen!.url, 'https://graph.facebook.com/v25.0/123/messages');
     const b = JSON.parse(String(seen!.init.body));
     assert.equal(b.to, '919876543210'); assert.equal(b.type, 'template'); assert.equal(b.template.name, 'swelect_alert');
     assert.equal(b.template.components[0].parameters[0].text, '🔔 SWELECT alert · Account: admin@swelectes.com ‖ X');
     assert.equal((seen!.init.headers as Record<string, string>).authorization, 'Bearer T');
     globalThis.fetch = (async () => new Response('{"error":{"message":"Template name does not exist"}}', { status: 404 })) as never;
-    await assert.rejects(sendWhatsApp('x', { to: '1', token: 'T', phoneId: '1', template: 'nope', watch: [] }), /Template name does not exist/);
+    await assert.rejects(sendWhatsApp('x', { to: '1', token: 'T', phoneId: '1', template: 'nope', watch: [] } as never), /Template name does not exist/);
   } finally { globalThis.fetch = real; }
 });
 
@@ -50,4 +50,17 @@ test('WhatsApp: device name for the open alert', async () => {
   assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', true), 'iPhone, installed app');
   assert.equal(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', false), 'Windows PC, Chrome');
   assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 EdgA/131', false), 'Android, Chrome');
+});
+
+test('WhatsApp: sends through Green-API when it is set', async () => {
+  const { sendWhatsApp } = await import('../../src/server/whatsapp');
+  const real = globalThis.fetch; let seen: { url: string; init: RequestInit } | null = null;
+  globalThis.fetch = (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response('{"idMessage":"ABC"}', { status: 200 }); }) as never;
+  try {
+    await sendWhatsApp('hello\nworld', { to: '919876543210', watch: [], greenId: '7103123456', greenToken: 'tok', greenUrl: 'https://7103.api.greenapi.com' } as never);
+    assert.equal(seen!.url, 'https://7103.api.greenapi.com/waInstance7103123456/sendMessage/tok');
+    assert.deepEqual(JSON.parse(String(seen!.init.body)), { chatId: '919876543210@c.us', message: 'hello\nworld' });
+    globalThis.fetch = (async () => new Response('{}', { status: 401 })) as never;
+    await assert.rejects(sendWhatsApp('x', { to: '1', watch: [], greenId: '1', greenToken: 't', greenUrl: 'https://api.green-api.com' } as never), /wrong Instance ID or API token/);
+  } finally { globalThis.fetch = real; }
 });

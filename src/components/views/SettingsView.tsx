@@ -75,26 +75,26 @@ export default function SettingsView() {
     <div className="space-y-5">
       <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. WhatsApp alerts for sign-ins and changes. Keys are stored on the server and never shown again in full." />
 
-      <Card title="WhatsApp alerts" subtitle={<>A WhatsApp message with date and time when a watched account signs in, opens a project or changes anything. Uses Meta's official <a className="text-solar-gold underline" href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" target="_blank" rel="noopener noreferrer">WhatsApp Cloud API</a>.</>}
-        right={<Status ok={isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE')}>{isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE') ? 'On' : 'Not set up'}</Status>}>
+      <Card title="WhatsApp alerts" subtitle="A WhatsApp message with date and time when a watched account opens the app, signs in, opens a project or changes anything. Your WhatsApp is linked by a QR code, like WhatsApp Web. No Facebook needed."
+        right={<Status ok={isSet('WHATSAPP_PHONE') && isSet('GREENAPI_ID') && isSet('GREENAPI_TOKEN')}>{isSet('WHATSAPP_PHONE') && isSet('GREENAPI_ID') && isSet('GREENAPI_TOKEN') ? 'Connected' : 'Not connected'}</Status>}>
+        <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+          <li>Open <a className="text-solar-gold underline" href="https://console.green-api.com" target="_blank" rel="noopener noreferrer">console.green-api.com</a>, sign up with your email and create a free <b>Developer</b> instance.</li>
+          <li>Click the instance, then scan the <b>QR code</b> with WhatsApp on the phone that will send the alerts (WhatsApp &gt; Linked devices &gt; Link a device).</li>
+          <li>Copy <b>idInstance</b>, <b>apiTokenInstance</b> and <b>apiUrl</b> from the instance and paste them below, with the number that should receive the alerts.</li>
+          <li>Press Save, then Send test message.</li>
+        </ol>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <SecretInput {...sv('WHATSAPP_TOKEN')} label="Access token" hint="Permanent token of a system user (WhatsApp Manager)" />
-          <SecretInput {...sv('WHATSAPP_PHONE_ID')} plain label="Phone number ID" hint="WhatsApp > API Setup, under the sender number" />
-          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With country code, e.g. 919876543210" />
-          <SecretInput {...sv('WHATSAPP_TEMPLATE')} plain label="Message template name" hint='Approved template with body "SWELECT alert: {{1}}", e.g. swelect_alert' />
+          <SecretInput {...sv('GREENAPI_ID')} plain label="Instance ID (idInstance)" hint="e.g. 7103123456" />
+          <SecretInput {...sv('GREENAPI_TOKEN')} label="API token (apiTokenInstance)" />
+          <SecretInput {...sv('GREENAPI_URL')} plain label="API URL (apiUrl)" hint="e.g. https://7103.api.greenapi.com" />
+          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With 91, no + or spaces, e.g. 919876543210" />
           <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_PHONE', 'WHATSAPP_TEMPLATE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
+          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['GREENAPI_ID', 'GREENAPI_TOKEN', 'GREENAPI_URL', 'WHATSAPP_PHONE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
           <Button size="sm" variant="outline" loading={busy === 'wa-test'} onClick={() => save('wa-test', { whatsappTest: true }, 'Test message sent. Check your WhatsApp.')}>Send test message</Button>
         </div>
-        <ol className="mt-4 list-decimal space-y-1 border-t border-dark-700 pt-3 pl-5 text-xs text-slate-400">
-          <li>Open <a className="text-solar-gold underline" href="https://developers.facebook.com/apps" target="_blank" rel="noopener noreferrer">developers.facebook.com/apps</a>, create a Business app and add <b>WhatsApp</b>.</li>
-          <li>In WhatsApp &gt; API Setup, copy the <b>Phone number ID</b>, and add your own WhatsApp number as a recipient.</li>
-          <li>In WhatsApp Manager &gt; Message templates, create a <b>Utility</b> template named <code>swelect_alert</code>, language English, body: <code>SWELECT alert: {'{{1}}'}</code>. Wait for approval.</li>
-          <li>In Business Settings &gt; System users, make a <b>permanent access token</b> with whatsapp_business_messaging permission.</li>
-          <li>Paste them above, press Save, then Send test message.</li>
-        </ol>
+        <p className="mt-3 text-xs text-slate-500">Tip: link a spare or office WhatsApp number as the sender and send the alerts to your own number, so they arrive as new messages with a sound. The free plan can message up to 3 chats.</p>
       </Card>
 
       {SHOW_OTHER_CONNECTIONS && (<>
