@@ -6,6 +6,7 @@
  */
 import type { AuditLog } from '@/lib/types';
 import { getSecrets } from './config';
+import { getSetting, setSetting } from './db';
 
 export const DEFAULT_WATCH = ['user@swelectes.com', 'admin@swelectes.com'];
 
@@ -103,4 +104,28 @@ export function queueWhatsApp(logs: AuditLog[]): void {
   import('next/server')
     .then(({ after }) => { try { after(job); } catch { void job(); } })
     .catch(() => void job());
+}
+
+/** Phone/computer and browser, from the browser's user-agent text. */
+export function deviceOf(ua: string, installed: boolean): string {
+  const os = /iPhone/i.test(ua) ? 'iPhone' : /iPad/i.test(ua) ? 'iPad' : /Android/i.test(ua) ? 'Android' : /Windows/i.test(ua) ? 'Windows PC' : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'Unknown device';
+  const br = installed ? 'installed app' : /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+  return `${os}, ${br}`;
+}
+
+/** The app was opened (or reloaded) by a signed-in user: alert if it is a watched account. Reloads within 2 minutes are not sent again. */
+export function queueAppOpened(email: string, device: string): void {
+  const job = async () => {
+    const cfg = await whatsappConfig();
+    const e = email.trim().toLowerCase();
+    if (!cfg.to || !cfg.token || !cfg.phoneId || !cfg.watch.includes(e)) return;
+    const key = `whatsapp.lastOpen.${e}`, now = Date.now();
+    const last = await getSetting<number>(key, 0).catch(() => 0);
+    if (now - Number(last || 0) < 2 * 60_000) return;
+    await setSetting(key, now).catch(() => undefined);
+    await sendWhatsApp(`🔔 SWELECT alert\nAccount: ${e}\n\n${istTime(new Date(now).toISOString())} · Opened the app\nDevice: ${device}`, cfg);
+  };
+  const run = () => job().catch((err) => console.error('[whatsapp]', (err as Error).message));
+  if (process.env.SWELECT_STORE === 'memory' && !process.env.WHATSAPP_TOKEN) return;
+  import('next/server').then(({ after }) => { try { after(run); } catch { void run(); } }).catch(() => void run());
 }

@@ -83,7 +83,7 @@ export interface AccessUser extends AppUser { defaults: Record<ModuleKey, Level>
 export interface AccessData { modules: { key: ModuleKey; label: string; hint: string }[]; users: AccessUser[] }
 
 export const api = {
-  me: () => req<{ user: SessionUser | null; store: string }>('/api/auth/me'),
+  me: (open?: { pwa: boolean }) => req<{ user: SessionUser | null; store: string }>(open ? `/api/auth/me?open=1&pwa=${open.pwa ? 1 : 0}` : '/api/auth/me'),
   login: (email: string, password: string) => req<{ user: SessionUser }>('/api/auth/login', { method: 'POST', json: { email, password } }),
   logout: () => req('/api/auth/logout', { method: 'POST' }),
   authConfig: () => req<{ googleClientId: string | null }>('/api/auth/config'),

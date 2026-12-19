@@ -44,3 +44,10 @@ test('WhatsApp: sends a template message to the Cloud API', async () => {
     await assert.rejects(sendWhatsApp('x', { to: '1', token: 'T', phoneId: '1', template: 'nope', watch: [] }), /Template name does not exist/);
   } finally { globalThis.fetch = real; }
 });
+
+test('WhatsApp: device name for the open alert', async () => {
+  const { deviceOf } = await import('../../src/server/whatsapp');
+  assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', true), 'iPhone, installed app');
+  assert.equal(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', false), 'Windows PC, Chrome');
+  assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 EdgA/131', false), 'Android, Chrome');
+});

@@ -144,7 +144,10 @@ export default function AppShell() {
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     let isOffline = false;
-    const boot = () => api.me()
+    let opened = false; // the first answer counts as "app opened" (WhatsApp alert for watched accounts)
+    const pwa = typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true);
+    const boot = () => api.me(opened ? undefined : { pwa })
+      .then((r) => { opened = true; return r; })
       .then((r) => { isOffline = false; setOffline(false); setUser(r.user); setStoreKind(r.store); })
       .catch((e) => {
         // No internet (the installed app can still open): show a clear offline screen instead of the sign-in page.
