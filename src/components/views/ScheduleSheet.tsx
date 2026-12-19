@@ -13,7 +13,7 @@ import { SECTION_NAMES, CUSTOM_SECTION } from '@/lib/master';
 import { downloadTemplate } from '@/lib/excelImport';
 import { fmt, isValidIso, todayIso, type WorkCalendar } from '@/lib/calendar';
 import { INSERT_AT_START, firstStart, lastEnd, weightsFor, type ActivityMetrics } from '@/lib/schedule';
-import { activityPct, isManualPct, isNA, isQtyNA, sectionOf, totalQty } from '@/lib/qtyProgress';
+import { activityPct, isManualPct, isNA, isQtyNA, progressInput, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
 import { sectionColorMap } from '@/lib/sectionColors';
@@ -54,10 +54,8 @@ function derive(cal: WorkCalendar, cur: Activity, k: string, v: unknown): Patch 
     case 'actualEndDate':
       return { [k]: v ? (v as string) : null };
     case 'progressPercent':
-      if (isNA(v) || (typeof v === 'string' && /n/i.test(v))) return { notApplicable: true }; // NA (an N anywhere is enough, e.g. "0N" while typing over 0): the activity does not apply
-      if (v === '' || v == null) return { progressPercent: 0, notApplicable: false };
-      if (!Number.isFinite(Number(v))) return {}; // still typing
-      return { progressPercent: Math.min(100, Math.max(0, Number(v) || 0)), notApplicable: false };
+      // NA <-> %: on an NA activity any change to "NA" clears it (a typed number counts again); otherwise "NA" / an N marks it NA
+      return progressInput(!!cur.notApplicable, v) ?? {}; // {} while still typing
     default:
       return { [k]: v } as Patch;
   }

@@ -21,3 +21,19 @@ test('NA is left out of overall progress, section status and contract progress',
   assert.equal(weightedProgress([a('A', 50, 40), a('B', 50, 0, true)]), 40);
 });
 test('progress model: NA has no %', () => assert.equal(activityPct(a('B', 0, 60, true), 'quantity'), null));
+
+test('Progress %: an NA activity can be changed back to a %', async () => {
+  const { progressInput } = await import('../../src/lib/qtyProgress');
+  // from NA: typing a number, deleting letters or adding digits clears NA
+  assert.deepEqual(progressInput(true, 'NA'), { notApplicable: true });
+  assert.deepEqual(progressInput(true, 'NA5'), { progressPercent: 5, notApplicable: false });
+  assert.deepEqual(progressInput(true, '45'), { progressPercent: 45, notApplicable: false });
+  assert.deepEqual(progressInput(true, 'N'), { progressPercent: 0, notApplicable: false });
+  assert.deepEqual(progressInput(true, ''), { progressPercent: 0, notApplicable: false });
+  assert.deepEqual(progressInput(true, 'NA150'), { progressPercent: 100, notApplicable: false });
+  // from a %: NA or any N marks it NA, numbers set the %
+  assert.deepEqual(progressInput(false, 'NA'), { notApplicable: true });
+  assert.deepEqual(progressInput(false, '0N'), { notApplicable: true });
+  assert.deepEqual(progressInput(false, '62.5'), { progressPercent: 62.5, notApplicable: false });
+  assert.equal(progressInput(false, '-'), null);
+});

@@ -106,3 +106,21 @@ export function sectionProgress(acts: Activity[], m: ProgressModel): { sections:
   const overall = r1(sections.reduce((s, x) => s + ((x.progress ?? 0) * x.weightShare) / 100, 0));
   return { sections, overall };
 }
+
+/** What typing `v` into a Progress % box does, given whether the activity is NA now.
+ *  - On an NA activity, any change to the "NA" text clears NA: digits typed give that %, deleting leaves 0 %.
+ *  - Otherwise "NA" (or an N anywhere, e.g. "0N" while typing over 0) makes it NA; a number sets the %.
+ *  Returns null while the text is not a number yet. */
+export function progressInput(wasNA: boolean, v: unknown): { progressPercent?: number; notApplicable: boolean } | null {
+  const clamp = (n: number) => Math.min(100, Math.max(0, n));
+  const s = v == null ? '' : String(v).trim();
+  if (wasNA) {
+    if (/^n\/?a$/i.test(s)) return { notApplicable: true }; // unchanged
+    const digits = s.replace(/[^0-9.]/g, '');
+    return { progressPercent: clamp(Number(digits) || 0), notApplicable: false };
+  }
+  if (isNA(v) || /n/i.test(s)) return { notApplicable: true };
+  if (s === '') return { progressPercent: 0, notApplicable: false };
+  if (!Number.isFinite(Number(s))) return null;
+  return { progressPercent: clamp(Number(s) || 0), notApplicable: false };
+}
