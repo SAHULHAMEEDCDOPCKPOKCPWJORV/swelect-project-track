@@ -8,6 +8,9 @@ import { copyText, PageTitle, timeAgo } from '../mkt';
 
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : 'https://cluad-track.vercel.app';
 
+/** Only the WhatsApp connection is shown on this page; the other connections keep working in the background. */
+const SHOW_OTHER_CONNECTIONS = false as boolean;
+
 function SecretInput({ name, label, hint, data, value, onChange, onRemove, removed, plain }: { name: SecretName; label: string; hint?: string; data: SettingsData; value: string | undefined; onChange: (v: string | undefined) => void; onRemove: () => void; removed: boolean; plain?: boolean }) {
   const s = data.secrets[name];
   const editing = value !== undefined;
@@ -70,8 +73,31 @@ export default function SettingsView() {
 
   return (
     <div className="space-y-5">
-      <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. Keys are stored on the server and never shown again in full." />
+      <PageTitle icon={<Plug className="h-5 w-5" />} title="Connections & Settings" subtitle="Admin only. WhatsApp alerts for sign-ins and changes. Keys are stored on the server and never shown again in full." />
 
+      <Card title="WhatsApp alerts" subtitle={<>A WhatsApp message with date and time when a watched account signs in, opens a project or changes anything. Uses Meta's official <a className="text-solar-gold underline" href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" target="_blank" rel="noopener noreferrer">WhatsApp Cloud API</a>.</>}
+        right={<Status ok={isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE')}>{isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE') ? 'On' : 'Not set up'}</Status>}>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SecretInput {...sv('WHATSAPP_TOKEN')} label="Access token" hint="Permanent token of a system user (WhatsApp Manager)" />
+          <SecretInput {...sv('WHATSAPP_PHONE_ID')} plain label="Phone number ID" hint="WhatsApp > API Setup, under the sender number" />
+          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With country code, e.g. 919876543210" />
+          <SecretInput {...sv('WHATSAPP_TEMPLATE')} plain label="Message template name" hint='Approved template with body "SWELECT alert: {{1}}", e.g. swelect_alert' />
+          <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_PHONE', 'WHATSAPP_TEMPLATE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
+          <Button size="sm" variant="outline" loading={busy === 'wa-test'} onClick={() => save('wa-test', { whatsappTest: true }, 'Test message sent. Check your WhatsApp.')}>Send test message</Button>
+        </div>
+        <ol className="mt-4 list-decimal space-y-1 border-t border-dark-700 pt-3 pl-5 text-xs text-slate-400">
+          <li>Open <a className="text-solar-gold underline" href="https://developers.facebook.com/apps" target="_blank" rel="noopener noreferrer">developers.facebook.com/apps</a>, create a Business app and add <b>WhatsApp</b>.</li>
+          <li>In WhatsApp &gt; API Setup, copy the <b>Phone number ID</b>, and add your own WhatsApp number as a recipient.</li>
+          <li>In WhatsApp Manager &gt; Message templates, create a <b>Utility</b> template named <code>swelect_alert</code>, language English, body: <code>SWELECT alert: {'{{1}}'}</code>. Wait for approval.</li>
+          <li>In Business Settings &gt; System users, make a <b>permanent access token</b> with whatsapp_business_messaging permission.</li>
+          <li>Paste them above, press Save, then Send test message.</li>
+        </ol>
+      </Card>
+
+      {SHOW_OTHER_CONNECTIONS && (<>
       <Card title="Daily automation" subtitle="Runs by itself every morning at about 6:00 AM (India time): collects news, mentions, reviews and social numbers, then emails the reports"
         right={<div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" loading={busy === 'run'} onClick={() => run(false)}><RefreshCw className="h-4 w-4" />Run now</Button><Button size="sm" loading={busy === 'run-mail'} onClick={() => run(true)}>Run now + send emails</Button></div>}>
         {lr?.at ? (
@@ -121,21 +147,6 @@ export default function SettingsView() {
           </div>
         </Card>
       </div>
-
-      <Card title="WhatsApp alerts" subtitle={<>A WhatsApp message with date and time when a watched account signs in, opens a project or changes anything. Uses Meta's official <a className="text-solar-gold underline" href="https://developers.facebook.com/docs/whatsapp/cloud-api/get-started" target="_blank" rel="noopener noreferrer">WhatsApp Cloud API</a>.</>}
-        right={<Status ok={isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE')}>{isSet('WHATSAPP_TOKEN') && isSet('WHATSAPP_PHONE_ID') && isSet('WHATSAPP_PHONE') ? 'On' : 'Not set up'}</Status>}>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <SecretInput {...sv('WHATSAPP_TOKEN')} label="Access token" hint="Permanent token of a system user (WhatsApp Manager)" />
-          <SecretInput {...sv('WHATSAPP_PHONE_ID')} plain label="Phone number ID" hint="WhatsApp > API Setup, under the sender number" />
-          <SecretInput {...sv('WHATSAPP_PHONE')} plain label="Send alerts to (your WhatsApp)" hint="With country code, e.g. 919876543210" />
-          <SecretInput {...sv('WHATSAPP_TEMPLATE')} plain label="Message template name" hint='Approved template with body "SWELECT alert: {{1}}", e.g. swelect_alert' />
-          <SecretInput {...sv('WHATSAPP_WATCH')} plain label="Accounts to watch" hint="Default: user@swelectes.com, admin@swelectes.com" />
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" loading={busy === 'wa'} onClick={() => saveSecrets(['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_PHONE', 'WHATSAPP_TEMPLATE', 'WHATSAPP_WATCH'], 'wa')}>Save</Button>
-          <Button size="sm" variant="outline" loading={busy === 'wa-test'} onClick={() => save('wa-test', { whatsappTest: true }, 'Test message sent. Check your WhatsApp.')}>Send test message</Button>
-        </div>
-      </Card>
 
       <Card title="Sales team" subtitle="New leads go to the person covering the lead's state, otherwise to whoever has the fewest open leads. Each person gets a morning email with their follow-ups.">
         <div className="space-y-2">
@@ -214,6 +225,7 @@ export default function SettingsView() {
           <div className="flex gap-2 pt-1"><Button size="sm" variant="outline" onClick={() => setSrc([...src, { name: '', url: 'https://', kind: 'news', enabled: true }])}><Plus className="h-4 w-4" />Add source</Button><Button size="sm" loading={busy === 'src'} onClick={() => save('src', { sources: src })}>Save sources</Button></div>
         </div>
       </Card>
+      </>)}
     </div>
   );
 }
