@@ -7,7 +7,8 @@ import { getSetting, setSetting } from './db';
 import { TtlCache } from './resilience';
 import { HttpError } from './store';
 
-export interface ProjectGroups { order: string[]; byProject: Record<string, string> }
+/** seq: optional top-to-bottom order of the projects inside a column; projects not listed follow, newest first. */
+export interface ProjectGroups { order: string[]; byProject: Record<string, string>; seq: Record<string, string[]> }
 const KEY = 'project.groups';
 const cache = new TtlCache<ProjectGroups>(5_000, 1);
 export const MAX_GROUP = 60;
@@ -16,7 +17,9 @@ export async function getGroups(): Promise<ProjectGroups> {
   const hit = cache.get('all');
   if (hit) return hit;
   const v = await getSetting<Partial<ProjectGroups>>(KEY, {});
-  const g = { order: Array.isArray(v.order) ? v.order.map(String) : [], byProject: v.byProject && typeof v.byProject === 'object' ? v.byProject : {} };
+  const seq: Record<string, string[]> = {};
+  if (v.seq && typeof v.seq === 'object') for (const [k, ids] of Object.entries(v.seq)) if (Array.isArray(ids)) seq[k] = ids.map(String);
+  const g = { order: Array.isArray(v.order) ? v.order.map(String) : [], byProject: v.byProject && typeof v.byProject === 'object' ? v.byProject : {}, seq };
   cache.set('all', g);
   return g;
 }
@@ -41,7 +44,7 @@ export async function setProjectGroup(projectId: string, name: string): Promise<
   // keep only groups that still have a project, in their order; a new group goes last
   const used = new Set(Object.values(byProject));
   const order = [...g.order.filter((x) => used.has(x)), ...(after && !g.order.includes(after) ? [after] : [])];
-  await setSetting(KEY, { order, byProject });
+  await setSetting(KEY, { ...g, order, byProject }); // keeps the order inside each column (seq)
   cache.clear();
   return { before, after };
 }

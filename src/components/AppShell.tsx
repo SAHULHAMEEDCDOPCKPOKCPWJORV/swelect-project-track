@@ -65,6 +65,8 @@ interface Ctx {
   projects: Project[];
   /** Site groups (columns on Project Storage), left to right. */
   groupOrder: string[];
+  /** top-to-bottom order of the projects inside each site-group column (where set) */
+  groupSeq: Record<string, string[]>;
   /** Groups shown as one combined project (Rajasthan): total MW and number of stations. */
   groupTotals: Record<string, { totalMw: number; stations: number }>;
   summaries: Record<string, ProjectSummary>;
@@ -178,6 +180,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const [projects, setProjects] = useState<Project[]>([]);
   const [summaries, setSummaries] = useState<Record<string, ProjectSummary>>({});
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
+  const [groupSeq, setGroupSeq] = useState<Record<string, string[]>>({});
   const [groupTotals, setGroupTotals] = useState<Record<string, { totalMw: number; stations: number }>>({});
   const [project, setProject] = useState<Project | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -239,6 +242,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     const r = await api.projects();
     setProjects(r.projects);
     setGroupOrder(r.groupOrder ?? []);
+    setGroupSeq(r.groupSeq ?? {});
     setGroupTotals(r.groupTotals ?? {});
     setSummaries(Object.fromEntries(r.summaries.map((s) => [s.projectId, s])));
     // Keep the open project only while it still exists and is still open for this account. Nothing is opened automatically.
@@ -367,7 +371,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const pageModule = allowed(user, view) ? moduleOf(view) : null;
   const viewUser = useMemo(() => (pageModule ? { ...user, canEdit: canEditModule(user, pageModule) } : user), [user, pageModule]);
   const ctx: Ctx = {
-    user: viewUser, storeKind, projects, groupOrder, groupTotals, summaries, project, activities: visible, holidays, model, cal, view, setView,
+    user: viewUser, storeKind, projects, groupOrder, groupSeq, groupTotals, summaries, project, activities: visible, holidays, model, cal, view, setView,
     selectProject: (id) => setProjectId(id),
     openProject: (id, v) => { setProjectId(id); setView(v ?? 'schedule'); },
     closeProject: () => { setProjectId(null); setView('projects'); api.lockProject('_all').then(() => reloadProjects()).catch(() => undefined); },

@@ -18,7 +18,7 @@ const STATUS_COL: Record<string, string> = { Planning: C.violet, 'In Progress': 
 const TYPE_LABEL: Record<string, string> = { 'Solar EPC': 'Solar EPC (Engineering, Procurement & Construction)', 'Solar IPP': 'Solar IPP (Independent Power Producer)', BESS: 'BESS (Battery Energy Storage System)', Rooftop: 'Rooftop (Rooftop Solar)' };
 
 export default function ProjectsView({ notice }: { notice?: string } = {}) {
-  const { projects, groupOrder, groupTotals, summaries, user, openProject, reloadProjects, toast, project: current, cal } = useApp();
+  const { projects, groupOrder, groupSeq, groupTotals, summaries, user, openProject, reloadProjects, toast, project: current, cal } = useApp();
   const [editing, setEditing] = useState<Project | null | 'new'>(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -73,10 +73,12 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   const WHITE = { color: '#fff' } as const;
 
 
+  // Saved order inside a column (projects not in the saved order keep their place after it).
+  const seqRank = (group: string, id: string) => { const i = (groupSeq[group] ?? []).indexOf(id); return i < 0 ? 1e6 : i; };
   // Site-group columns side by side (e.g. Sirungattur | Naranapuram | MMD | U-SOLAR), in the saved order; projects with no group go last.
   const GROUP_COLS = ['#10b981', '#3b82f6', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
   const groupCols = projects.some((p) => p.siteGroup)
-    ? [...groupOrder.map((name, gi) => ({ name, color: GROUP_COLS[gi % GROUP_COLS.length], items: shown.filter((p) => p.siteGroup === name).sort((a, b) => (groupTotals[name] ? a.name.localeCompare(b.name, undefined, { numeric: true }) : 0)) })),
+    ? [...groupOrder.map((name, gi) => ({ name, color: GROUP_COLS[gi % GROUP_COLS.length], items: shown.filter((p) => p.siteGroup === name).sort((a, b) => (groupTotals[name] ? a.name.localeCompare(b.name, undefined, { numeric: true }) : seqRank(name, a.id) - seqRank(name, b.id))) })),
        { name: '', color: '#64748b', items: shown.filter((p) => !p.siteGroup || !groupOrder.includes(p.siteGroup)) }].filter((c) => c.items.length)
     : null;
   // Combined groups (Rajasthan Station 1 + 2 + 3): total progress and each station's progress.

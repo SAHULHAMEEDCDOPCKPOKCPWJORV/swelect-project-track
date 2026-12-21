@@ -14,7 +14,7 @@ export const GET = handler(async () => {
   const shown = projects.filter((p) => lock.visible(p.id));
   const used = new Set(shown.map((p) => groups.byProject[p.id]).filter(Boolean));
   const groupTotals = await getGroupTotals(groups);
-  return ok({ groupOrder: groups.order.filter((x) => used.has(x)), groupTotals, projects: shown.map((p) => withGroup(lock.decorate(p), groups)), summaries: summaries.filter((s) => lock.open(s.projectId)) });
+  return ok({ groupOrder: groups.order.filter((x) => used.has(x)), groupSeq: groups.seq, groupTotals, projects: shown.map((p) => withGroup(lock.decorate(p), groups)), summaries: summaries.filter((s) => lock.open(s.projectId)) });
 });
 
 export const POST = handler(async (req: Request) => {
