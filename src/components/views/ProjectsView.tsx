@@ -162,8 +162,8 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
               <div className="mt-auto flex items-center gap-1 border-t border-dark-700 pt-2">
                 {viewOnly ? (
                   <div className="grid w-full grid-cols-2 gap-2">
-                    <button onClick={() => openProject(p.id, 'dashboard')} className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 hover:brightness-110"><LayoutGrid className="h-4 w-4" />Dashboard</button>
-                    <button onClick={() => openProject(p.id, 'schedule')} className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/25 hover:brightness-110"><FileSpreadsheet className="h-4 w-4" />Master Schedule</button>
+                    <button onClick={() => openProject(p.id, 'dashboard')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[60px] flex-col gap-1 px-1.5', narrow ? 'text-[12.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/25')}><LayoutGrid className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Dashboard</span></button>
+                    <button onClick={() => openProject(p.id, 'schedule')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[60px] flex-col gap-1 px-1.5', narrow ? 'text-[12.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg shadow-blue-500/25')}><FileSpreadsheet className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Master Schedule</span></button>
                   </div>
                 ) : (
                   <>
