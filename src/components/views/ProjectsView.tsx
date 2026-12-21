@@ -86,7 +86,8 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   const pctTxt = (v: number | null) => (v == null ? '🔒' : `${Math.round(v * 10) / 10}%`);
   // Every project card has the same size (photo strip, details and buttons at fixed heights), so rows line up.
   // One size for every card on every page (fits a 2-line name, the ID badge and the Rajasthan station box).
-  const PHOTO_H = 216, CARD_H = PHOTO_H + 196;
+  // admin@ (view only) cards are a little taller: room for the two large Dashboard / Master Schedule buttons.
+  const PHOTO_H = 216, CARD_H = PHOTO_H + 196 + (viewOnly ? 20 : 0);
   // One project card (used by the plain grid and by the site-group columns).
   // narrow = inside a site-group column: the name gets 3 lines and the footer buttons wrap below the date.
   const card = (p: Project, narrow = false) => {
