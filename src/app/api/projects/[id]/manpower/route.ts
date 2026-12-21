@@ -66,9 +66,9 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
     if (!a && !prev) throw new HttpError(400, `${activityId || 'Activity'} is not a manpower activity of this project`);
     if (!isValidIso(date)) throw new HttpError(400, 'Date must be YYYY-MM-DD');
     if (!prev && a) {
-      // New records only inside the activity's actual dates from the Master Schedule.
+      // New records only on days the activity is in progress (see activityRange).
       const range = activityRange(a, today);
-      if (!range || date < range.start || date > range.end) throw new HttpError(400, `${dmy(date)} is outside the actual dates of ${a.activityName}`);
+      if (!range || date < range.start || date > range.end) throw new HttpError(400, `${a.activityName} is not in progress on ${dmy(date)} (not started yet, or already completed)`);
     }
     const next: MPDaily = prev ? { ...prev } : { activityId, date, planned: null, actual: null, siteIncharge: null, remarks: null, offDayWork: false, activityName: a?.activityName ?? null, createdBy: u.email };
     if ('offDayWork' in e) next.offDayWork = !!e.offDayWork;

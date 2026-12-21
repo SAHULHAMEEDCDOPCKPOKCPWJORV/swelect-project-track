@@ -89,14 +89,24 @@ export const weekdayOf = (date: string) => WEEKDAYS[toDate(date).getUTCDay()];
 export const dmy = (date: string) => `${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`;
 
 /**
- * The days an activity runs, from its actual start to its actual end (Master Schedule).
- * Started but no actual end yet: up to today, marked open. Not started: no days.
+ * The days an activity runs (Master Schedule), based on the work actually going on:
+ *  - NA activity: no days.
+ *  - Started (actual start) and NOT complete (progress below 100%): from its actual start up to today, or up to its
+ *    actual end date when that is later (planned manpower for coming days). An actual end date that has already
+ *    passed does not stop it: the work is still in progress. Marked open.
+ *  - Complete (100%): from its actual start to its actual end (or only the start day when no end is given).
+ *  - Not started (no actual start): no days.
  */
-export function activityRange(a: Pick<Activity, 'actualStartDate' | 'actualEndDate'>, today: string): { start: string; end: string; open: boolean } | null {
+export type RangeActivity = Pick<Activity, 'actualStartDate' | 'actualEndDate'> & Partial<Pick<Activity, 'progressPercent' | 'notApplicable'>>;
+export function activityRange(a: RangeActivity, today: string): { start: string; end: string; open: boolean } | null {
+  if (a.notApplicable) return null;
   const s = a.actualStartDate;
+  // progress not given at all: an activity with an actual end date counts as complete (as before)
+  const pct = a.progressPercent == null ? (a.actualEndDate ? 100 : 0) : Number(a.progressPercent) || 0;
   if (!s) return null;
-  if (a.actualEndDate) return a.actualEndDate >= s ? { start: s, end: a.actualEndDate, open: false } : { start: s, end: s, open: false };
-  return { start: s, end: today >= s ? today : s, open: true };
+  const e = a.actualEndDate;
+  if (pct < 100) { const upTo = today >= s ? today : s; return { start: s, end: e && e > upTo ? e : upTo, open: true }; }
+  return e && e >= s ? { start: s, end: e, open: false } : { start: s, end: s, open: false };
 }
 
 /** Sundays are ordinary working days; only APPROVED company holidays close a day. */
@@ -128,7 +138,7 @@ export function dayKind(date: string, holidays: Map<string, string>): { kind: Da
  * One row per calendar day of the activity, from its actual start to its actual end (Sundays included,
  * never skipped), plus any saved records that now fall outside those dates (flagged, never deleted).
  */
-export function buildDays(a: Pick<Activity, 'actualStartDate' | 'actualEndDate'>, records: MPDaily[], holidays: Map<string, string>, today: string): DayRow[] {
+export function buildDays(a: RangeActivity, records: MPDaily[], holidays: Map<string, string>, today: string): DayRow[] {
   const byDate = new Map(records.map((r) => [r.date, r]));
   const out: DayRow[] = [];
   const range = activityRange(a, today);
@@ -293,8 +303,8 @@ export function cleanCount(v: unknown): number | null | 'invalid' {
 
 // ───────── one manpower count per day for the whole site ─────────
 
-/** Manpower activities running on a date: inside their actual dates (open ones up to today), in S.No order. */
-export function runningOn<A extends Pick<Activity, 'activityId' | 'sNo' | 'actualStartDate' | 'actualEndDate'>>(acts: A[], date: string, today: string): A[] {
+/** Manpower activities running on a date (see activityRange: in-progress work up to today; completed work inside its actual dates), in S.No order. */
+export function runningOn<A extends Pick<Activity, 'activityId' | 'sNo'> & RangeActivity>(acts: A[], date: string, today: string): A[] {
   return acts.filter((a) => { const r = activityRange(a, today); return !!r && date >= r.start && date <= r.end; }).sort((a, b) => a.sNo - b.sNo);
 }
 

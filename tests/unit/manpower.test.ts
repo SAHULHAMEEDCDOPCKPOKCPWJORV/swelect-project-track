@@ -8,8 +8,9 @@ import {
 import { WorkCalendar } from '../../src/lib/calendar';
 import type { Activity } from '../../src/lib/types';
 
+// Sample activities: one with an actual end date is a completed one (100%); without, it is in progress (50%).
 const act = (id: string, section: string, as: string | null, ae: string | null, extra: Partial<Activity> = {}) =>
-  ({ activityId: id, activityName: `Act ${id}`, sNo: Number(id.replace(/\D/g, '')) || 1, section, actualStartDate: as, actualEndDate: ae, progressPercent: 50, plannedStartDate: '2026-12-01', plannedEndDate: '2026-12-31', plannedDuration: 10, ...extra }) as unknown as Activity;
+  ({ activityId: id, activityName: `Act ${id}`, sNo: Number(id.replace(/\D/g, '')) || 1, section, actualStartDate: as, actualEndDate: ae, progressPercent: ae ? 100 : 50, plannedStartDate: '2026-12-01', plannedEndDate: '2026-12-31', plannedDuration: 10, ...extra }) as unknown as Activity;
 const rec = (activityId: string, date: string, actual: number | null, extra: Partial<MPDaily> = {}): MPDaily =>
   ({ activityId, date, planned: null, actual, siteIncharge: null, remarks: null, offDayWork: false, ...extra });
 const hol = (date: string, name: string, status: CompanyHoliday['status']): CompanyHoliday => ({ date, name, source: 'Company', reference: null, status });
@@ -111,7 +112,7 @@ test('an approved holiday is not a working day unless it is opened as a work day
 });
 
 test('dashboard figures come only from saved records', () => {
-  const acts = [act('C1', 'CIVIL', '2026-11-28', '2026-12-05'), act('C2', 'CIVIL', '2026-11-20', '2026-11-25', { progressPercent: 100 }), act('P1', 'PROCUREMENT', '2026-11-20', '2026-12-05')];
+  const acts = [act('C1', 'CIVIL', '2026-11-28', '2026-12-05', { progressPercent: 50 }), act('C2', 'CIVIL', '2026-11-20', '2026-11-25', { progressPercent: 100 }), act('P1', 'PROCUREMENT', '2026-11-20', '2026-12-05')];
   const daily = [rec('C1', '2026-11-30', 7, { siteIncharge: 'Ravi' }), rec('C2', '2026-11-24', 5), rec('P1', '2026-11-24', 99)];
   const views = activityViews(acts, daily, [{ activityId: 'C2', siteIncharge: 'Kumar' }], [], '2026-12-01');
   const d = dashboardOf(views, [{ name: 'Ravi', phone: null, active: true }], '2026-12-01');
@@ -147,4 +148,32 @@ test('input counts: whole numbers 0..10000 or blank', () => {
   assert.equal(cleanCount('12'), 12);
   assert.equal(cleanCount(0), 0);
   for (const bad of [-1, 1.5, 'abc', 10001, Infinity, NaN]) assert.equal(cleanCount(bad), 'invalid', String(bad));
+});
+
+test('manpower: running = in progress (started, below 100%) up to today, even after a passed actual end date', async () => {
+  const { activityRange, runningOn } = await import('../../src/lib/manpower');
+  const T = '2026-12-21';
+  // MMS Assembly 40%, actual end 20-12 already passed: still running today
+  assert.deepEqual(activityRange({ actualStartDate: '2026-12-04', actualEndDate: '2026-12-20', progressPercent: 40 }, T), { start: '2026-12-04', end: T, open: true });
+  // complete: only inside its actual dates
+  assert.deepEqual(activityRange({ actualStartDate: '2026-12-04', actualEndDate: '2026-12-10', progressPercent: 100 }, T), { start: '2026-12-04', end: '2026-12-10', open: false });
+  // complete without an end date: the start day only
+  assert.deepEqual(activityRange({ actualStartDate: '2026-12-04', actualEndDate: null, progressPercent: 100 }, T), { start: '2026-12-04', end: '2026-12-04', open: false });
+  // in progress with an actual end still ahead: up to that end (planned manpower for coming days)
+  assert.deepEqual(activityRange({ actualStartDate: '2026-12-15', actualEndDate: '2026-12-28', progressPercent: 30 }, T), { start: '2026-12-15', end: '2026-12-28', open: true });
+  // started today, 0% so far: running
+  assert.deepEqual(activityRange({ actualStartDate: T, actualEndDate: null, progressPercent: 0 }, T), { start: T, end: T, open: true });
+  // NA: never
+  assert.equal(activityRange({ actualStartDate: '2026-12-04', actualEndDate: null, progressPercent: 50, notApplicable: true }, T), null);
+  // in progress but no actual start: no days (enter the actual start first)
+  assert.equal(activityRange({ actualStartDate: null, actualEndDate: null, progressPercent: 30 }, T), null);
+  // not started
+  assert.equal(activityRange({ actualStartDate: null, actualEndDate: null, progressPercent: 0 }, T), null);
+  const acts = [
+    { activityId: 'A', sNo: 2, actualStartDate: '2026-12-04', actualEndDate: '2026-12-20', progressPercent: 40 },
+    { activityId: 'B', sNo: 1, actualStartDate: '2026-12-01', actualEndDate: '2026-12-10', progressPercent: 100 },
+    { activityId: 'C', sNo: 3, actualStartDate: '2026-12-25', actualEndDate: null, progressPercent: 0 },
+  ];
+  assert.deepEqual(runningOn(acts as never, T, T).map((a: { activityId: string }) => a.activityId), ['A']);
+  assert.deepEqual(runningOn(acts as never, '2026-12-08', T).map((a: { activityId: string }) => a.activityId), ['B', 'A']);
 });

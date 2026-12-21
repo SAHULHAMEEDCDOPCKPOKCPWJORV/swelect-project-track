@@ -637,7 +637,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, 
   const inputCls = 'w-24 rounded-lg border border-dark-500 bg-dark-950 px-2 py-1.5 text-center font-mono text-lg font-bold text-white focus:border-solar-amber focus:outline-none disabled:opacity-60';
 
   return (
-    <Card title="Daily Manpower Entry" subtitle="Pick a date: the activities running that day (inside their Actual Start and End Dates in the Master Schedule) appear. Enter each activity's people on site and press Save. The day summary and the daily list add them up.">
+    <Card title="Daily Manpower Entry" subtitle="Pick a date: the activities in progress that day appear (started in the Master Schedule and not yet 100%, up to today; completed ones only between their Actual Start and End Dates). Enter each activity's people on site and press Save. The day summary and the daily list add them up.">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,34rem)_1fr]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -661,7 +661,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, 
                   return (
                     <tr key={a.activityId} className="border-b border-dark-700 hover:bg-dark-800/50">
                       <td className="px-3 py-1.5 font-mono text-slate-300">{a.sNo}</td>
-                      <td className="px-3 py-1.5 text-slate-100">{a.activityName}{!runningOn([a], date, today).length && <span className="ml-2 rounded bg-amber-500/20 px-1.5 text-[11px] font-semibold text-amber-200" title="This date is outside the activity's actual dates now">outside dates</span>}</td>
+                      <td className="px-3 py-1.5 text-slate-100">{a.activityName}{!runningOn([a], date, today).length && <span className="ml-2 rounded bg-amber-500/20 px-1.5 text-[11px] font-semibold text-amber-200" title="On this date the activity was not in progress (not started yet, or already completed)">not in progress</span>}</td>
                       <td className="px-3 py-1 text-center">
                         <input aria-label={`People on site ${a.activityName} ${dmy(date)}`} inputMode="numeric" disabled={!canEdit} value={vals[a.activityId] ?? ''} placeholder="0"
                           onChange={(e) => setVals((v) => ({ ...v, [a.activityId]: e.target.value.replace(/[^\d]/g, '') }))}
@@ -671,7 +671,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, 
                     </tr>
                   );
                 })}
-                {!rows.length && <tr><td colSpan={3} className="px-3 py-3 text-sm text-amber-200">No activity is running on {dmy(date)}. Enter Actual Start Dates in the Master Schedule first.</td></tr>}
+                {!rows.length && <tr><td colSpan={3} className="px-3 py-3 text-sm text-amber-200">No activity is in progress on {dmy(date)}. Enter Actual Start Dates (and progress) in the Master Schedule first.</td></tr>}
               </tbody>
               {rows.length > 0 && (
                 <tfoot><tr className="bg-dark-800/70">
