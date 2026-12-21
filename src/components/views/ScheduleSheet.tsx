@@ -83,6 +83,15 @@ export default function ScheduleSheet() {
   const canRevise = hasFullAccess(user) || user.role === 'Admin' || !!user.canApprove;
   const canField = (k: string, a?: Activity) => canEdit && !(pm && k === 'progressPercent' && !(a && modeOf(merged(a).section) === 'quantity')) && !(pm && k === 'quantity' && !canRevise) && (!actualsOnly || (ACTUAL_FIELDS as readonly string[]).includes(k));
   const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
+  const hasQty = !pm && activities.some((a) => totalQty(a) != null);
+  /** Project without a progress model: Progress % follows Completed ÷ Total Qty whenever either is edited. */
+  const qtyPct = (cur: Activity, p: Patch): Patch => {
+    if (pm) return p;
+    const c = { ...cur, ...p } as Activity;
+    const t = totalQty(c);
+    if (t == null || c.completedQty == null || String(c.completedQty) === '' || isNaN(Number(c.completedQty))) return p;
+    return { ...p, progressPercent: Math.round(Math.min(100, Math.max(0, (Number(c.completedQty) / t) * 100)) * 10) / 10 } as Patch;
+  };
   /** Progress shown for a row: calculated live from the (unsaved) quantities when the project has a progress model. */
   const pctOf = (r: Activity): number | null => { if (r.notApplicable) return null; const m = modeOf(r.section); return m ? activityPct(r, m) : Number(r.progressPercent); };
   const canPlan = canEdit && !actualsOnly;
@@ -93,7 +102,8 @@ export default function ScheduleSheet() {
   const change = (a: Activity, k: string, v: unknown) =>
     setDraft((d) => {
       const cur = { ...a, ...(d[a.activityId] ?? {}) } as Activity;
-      const next = { ...(d[a.activityId] ?? {}), ...derive(cal, cur, k, v) } as Record<string, unknown>;
+      const dv = derive(cal, cur, k, v);
+      const next = { ...(d[a.activityId] ?? {}), ...(k === 'completedQty' || k === 'quantity' ? qtyPct(cur, dv) : dv) } as Record<string, unknown>;
       for (const key of Object.keys(next)) if (String((a as unknown as Record<string, unknown>)[key] ?? '') === String(next[key] ?? '')) delete next[key];
       const n = { ...d };
       if (Object.keys(next).length) n[a.activityId] = next as Patch;
@@ -176,7 +186,8 @@ export default function ScheduleSheet() {
   const inchargeNames = [...new Set(activities.map((a) => a.incharge).filter(Boolean))].sort();
   // Material quantity column (SCM weekly report, Qty BoM/PR): shown once any activity has a BoM quantity.
   // Quantity columns belong to the Rajasthan way of working (project with automatic progress): other projects do not show them.
-  const showQty = !!pm;
+  // Projects without a progress model show them too once any activity has a total quantity (e.g. Murugan Renewables).
+  const showQty = !!pm || hasQty;
   const wd = cal.countWorking(project!.plannedStartDate, project!.plannedEndDate);
   const toggle = (s: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(s)) n.delete(s); else n.add(s); return n; });
 
@@ -198,7 +209,7 @@ export default function ScheduleSheet() {
   // Master Schedule columns, in the order each account sees them (plan / full accounts vs the actual-only account,
   // and Rajasthan projects with quantities vs other projects).
   type ColKey = 'sno' | 'name' | 'qty' | 'uom' | 'done' | 'pdur' | 'pstart' | 'pend' | 'adur' | 'astart' | 'aend' | 'pct' | 'status' | 'incharge' | 'reason' | 'actions';
-  const cols: ColKey[] = [...(pm
+  const cols: ColKey[] = [...(showQty
     ? actualsOnly
       ? ['sno', 'name', 'qty', 'uom', 'done', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
       : ['sno', 'name', 'qty', 'uom', 'done', 'pct', 'status', 'adur', 'astart', 'aend', 'pstart', 'pend', 'pdur', 'incharge', 'reason']
@@ -250,7 +261,9 @@ export default function ScheduleSheet() {
                               </td>
                             : modeOf(a.section) === 'quantity'
                               ? vc(a, 'completedQty', 'text', isQtyNA(r) ? <span className="font-sans text-xs text-amber-300/80" title="NA: not quantity based — enter Progress % directly (type a number here to calculate again)">NA · manual %</span> : Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
-                              : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>));
+                              : !pm && totalQty(r) != null
+                                ? vc(a, 'completedQty', 'text', Number(r.completedQty ?? 0).toLocaleString('en-IN'), 'whitespace-nowrap border-b border-dark-800 px-3 text-right font-mono text-emerald-200', { min: 0, step: 'any', max: r.quantity ?? undefined })
+                                : <td className="border-b border-dark-800 px-3 text-right text-slate-600">—</td>));
       case 'pdur': return (colEdit && canEdit ? cellIn(a, 'plannedDuration', 'number', { min: 0 }) : vc(a, 'plannedDuration', 'number', a.isMilestone ? '◆' : !r.plannedStartDate || !r.plannedEndDate ? '—' : `${r.plannedDuration} d`, 'border-b border-dark-800 text-center font-mono text-solar-gold', { min: 0 }));
       case 'pstart': return (colEdit && canEdit ? cellIn(a, 'plannedStartDate', 'date') : vc(a, 'plannedStartDate', 'date', fmt(r.plannedStartDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
       case 'pend': return (colEdit && canEdit ? cellIn(a, 'plannedEndDate', 'date') : vc(a, 'plannedEndDate', 'date', fmt(r.plannedEndDate) || '—', 'border-b border-dark-800 text-center font-mono text-slate-200'));
@@ -381,7 +394,16 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
   const [init] = useState<Activity>(() => (act.qtyNa ? ({ ...act, completedQty: 'NA' as unknown as number }) : act));
   const [r, setR] = useState<Activity>(init);
   const [busy, setBusy] = useState('');
-  const set = (k: string, v: unknown) => setR((cur) => ({ ...cur, ...derive(cal, cur, k, v), ...(k === 'completedQty' ? { qtyNa: isNA(v), pctManual: false } : {}), ...(k === 'progressPercent' ? { pctManual: true } : {}) }) as Activity);
+  // Project without a progress model that has quantities: Progress % follows Completed ÷ Total Qty when either changes.
+  const plainQty = !project?.progressModel && totalQty(act) != null;
+  const plainPct = (c: Activity): Partial<Activity> => {
+    const t = totalQty(c);
+    return t == null || c.completedQty == null || String(c.completedQty) === '' || isNaN(Number(c.completedQty)) ? {} : { progressPercent: Math.round(Math.min(100, Math.max(0, (Number(c.completedQty) / t) * 100)) * 10) / 10 };
+  };
+  const set = (k: string, v: unknown) => setR((cur) => {
+    const n = { ...cur, ...derive(cal, cur, k, v), ...(k === 'completedQty' ? { qtyNa: isNA(v), pctManual: false } : {}), ...(k === 'progressPercent' ? { pctManual: true } : {}) } as Activity;
+    return plainQty && (k === 'completedQty' || k === 'quantity') ? ({ ...n, ...plainPct(n) } as Activity) : n;
+  });
   const custom = act.activityId.startsWith('CUS-');
   const lock = isActualsOnly(user); // user@: planned fields, name, section, department and remarks are read-only
   const ad = actualDur(cal, r);
@@ -433,9 +455,9 @@ function EditActivityModal({ act, onClose }: { act: Activity; onClose: () => voi
         ) : pmMode ? (
           <Field label="Progress % (automatic)"><Input className="w-full" disabled value={pmPct == null ? 'N/A – no total quantity' : `${pmPct}%`} title="Calculated from the quantities / approval date" /></Field>
         ) : <Field label="Progress % (or NA)"><Input className="w-full" inputMode="decimal" placeholder="0–100 or NA" value={r.notApplicable ? 'NA' : r.progressPercent} onChange={(e) => set('progressPercent', e.target.value)} title="Type NA if this activity does not apply: it is then left out of all progress" /></Field>}
-        {pmMode === 'quantity' && totalQty(r) != null && <Field label={`${/procurement/i.test(r.section) ? 'Qty (BoM/PR) received & accepted' : 'Completed qty'}${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" value={r.completedQty ?? ''} placeholder="0 (or NA: enter Progress % directly)" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
+        {(pmMode === 'quantity' || plainQty) && totalQty(r) != null && <Field label={`${/procurement/i.test(r.section) ? 'Qty (BoM/PR) received & accepted' : 'Completed qty'}${r.quantity != null ? ` (of ${Number(r.quantity).toLocaleString('en-IN')}${r.uom ? ` ${r.uom}` : ''})` : ''}`}><Input className="w-full" value={r.completedQty ?? ''} placeholder="0 (or NA: enter Progress % directly)" onChange={(e) => set('completedQty', e.target.value === '' ? null : e.target.value)} /></Field>}
         {pmMode === 'milestone' && <Field label="Final approval"><Select value={r.approvedOn ? 'yes' : 'no'} onChange={(e) => set('approvedOn', e.target.value === 'yes' ? act.approvedOn || todayIso() : null)}><option value="no">Not approved</option><option value="yes">✓ Approved</option></Select></Field>}
-        {project?.progressModel && <>
+        {(project?.progressModel || plainQty) && <>
         <Field label="Total quantity"><Input className="w-full" disabled={lock || !canReviseQty} value={r.quantity ?? ''} placeholder={pmMode === 'quantity' ? 'NA (blank = Progress % entered directly)' : '—'} onChange={(e) => set('quantity', e.target.value === '' ? null : e.target.value)} /></Field>
         <Field label="UOM (unit)"><Input className="w-full" list="uom-list" disabled={lock} value={r.uom ?? ''} placeholder="Nos, Meters, Set, LS…" onChange={(e) => set('uom', e.target.value)} /></Field>
         {/procurement/i.test(r.section) && <><Field label="SCM report Qty (BoM/PR) — reference only"><Input className="w-full" type="number" min={0} step="any" disabled={lock} value={r.bomQty ?? ''} placeholder="—" onChange={(e) => set('bomQty', e.target.value === '' ? null : e.target.value)} /></Field>
