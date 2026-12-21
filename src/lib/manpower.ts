@@ -90,12 +90,12 @@ export const dmy = (date: string) => `${date.slice(8, 10)}-${date.slice(5, 7)}-$
 
 /**
  * The days an activity runs (Master Schedule), based on the work actually going on:
- *  - NA activity: no days.
- *  - Started (actual start) and NOT complete (progress below 100%): from its actual start up to today, or up to its
- *    actual end date when that is later (planned manpower for coming days). An actual end date that has already
- *    passed does not stop it: the work is still in progress. Marked open.
- *  - Complete (100%): from its actual start to its actual end (or only the start day when no end is given).
- *  - Not started (no actual start): no days.
+ *  - NA activity, or not started (no actual start): no days.
+ *  - Partly done (1–99%): from its actual start up to today, or up to its actual end date when that is later
+ *    (planned manpower for coming days). An actual end date that has already passed does not stop it: the work is
+ *    still in progress. Marked open.
+ *  - 0% (started, no progress recorded yet): between its actual dates; with no actual end yet, up to today (open).
+ *  - Complete (100%): between its actual start and end (only the start day when no end is given).
  */
 export type RangeActivity = Pick<Activity, 'actualStartDate' | 'actualEndDate'> & Partial<Pick<Activity, 'progressPercent' | 'notApplicable'>>;
 export function activityRange(a: RangeActivity, today: string): { start: string; end: string; open: boolean } | null {
@@ -105,7 +105,9 @@ export function activityRange(a: RangeActivity, today: string): { start: string;
   const pct = a.progressPercent == null ? (a.actualEndDate ? 100 : 0) : Number(a.progressPercent) || 0;
   if (!s) return null;
   const e = a.actualEndDate;
-  if (pct < 100) { const upTo = today >= s ? today : s; return { start: s, end: e && e > upTo ? e : upTo, open: true }; }
+  const upTo = today >= s ? today : s;
+  if (pct > 0 && pct < 100) return { start: s, end: e && e > upTo ? e : upTo, open: true };
+  if (pct <= 0) return e ? { start: s, end: e >= s ? e : s, open: false } : { start: s, end: upTo, open: true };
   return e && e >= s ? { start: s, end: e, open: false } : { start: s, end: s, open: false };
 }
 

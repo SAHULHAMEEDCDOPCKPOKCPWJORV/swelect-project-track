@@ -637,7 +637,7 @@ function DayTotalCard({ civil, daily, data, today, canEdit, pid, reload, toast, 
   const inputCls = 'w-24 rounded-lg border border-dark-500 bg-dark-950 px-2 py-1.5 text-center font-mono text-lg font-bold text-white focus:border-solar-amber focus:outline-none disabled:opacity-60';
 
   return (
-    <Card title="Daily Manpower Entry" subtitle="Pick a date: the activities in progress that day appear (started in the Master Schedule and not yet 100%, up to today; completed ones only between their Actual Start and End Dates). Enter each activity's people on site and press Save. The day summary and the daily list add them up.">
+    <Card title="Daily Manpower Entry" subtitle="Pick a date: the activities in progress that day appear (partly done ones from their Actual Start up to today; 0% and completed ones between their Actual Start and End Dates). Enter each activity's people on site and press Save. The day summary and the daily list add them up.">
       <div className="grid gap-5 xl:grid-cols-[minmax(0,34rem)_1fr]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">

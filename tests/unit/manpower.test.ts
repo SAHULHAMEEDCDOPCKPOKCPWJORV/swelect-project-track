@@ -161,6 +161,8 @@ test('manpower: running = in progress (started, below 100%) up to today, even af
   assert.deepEqual(activityRange({ actualStartDate: '2026-12-04', actualEndDate: null, progressPercent: 100 }, T), { start: '2026-12-04', end: '2026-12-04', open: false });
   // in progress with an actual end still ahead: up to that end (planned manpower for coming days)
   assert.deepEqual(activityRange({ actualStartDate: '2026-12-15', actualEndDate: '2026-12-28', progressPercent: 30 }, T), { start: '2026-12-15', end: '2026-12-28', open: true });
+  // 0% with actual dates already passed: not ongoing (only inside its dates)
+  assert.deepEqual(activityRange({ actualStartDate: '2026-12-01', actualEndDate: '2026-12-05', progressPercent: 0 }, T), { start: '2026-12-01', end: '2026-12-05', open: false });
   // started today, 0% so far: running
   assert.deepEqual(activityRange({ actualStartDate: T, actualEndDate: null, progressPercent: 0 }, T), { start: T, end: T, open: true });
   // NA: never
