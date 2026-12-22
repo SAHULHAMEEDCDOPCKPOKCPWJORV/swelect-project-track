@@ -68,7 +68,7 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => { setDraft(readDraft()); api.projectTypes().then((r) => setTypes(r.types)).catch((e) => { setErr((e as Error).message); setTypes([]); }); }, []);
   const icon = (t: string) => (t === 'BESS' ? <BatteryCharging className="h-5 w-5" /> : t === 'Rooftop' ? <Building2 className="h-5 w-5" /> : <Sun className="h-5 w-5" />);
-  const all = useMemo(() => [...(types ?? []), standardType('standard'), standardType('standard-po')].map((t) => ({ ...t, days: diffDays(t.start, t.finish) + 1 })), [types]);
+  const all = useMemo(() => (types ?? []).map((t) => ({ ...t, days: diffDays(t.start, t.finish) + 1 })), [types]);
   const [lo, hi] = len ? len.split('-').map(Number) : [0, 1e9];
   const shown = all.filter((t) => (!kind || t.projectType === kind) && t.days >= lo && t.days <= hi && (!q || `${t.name} ${t.capacityMw} MW`.toLowerCase().includes(q.trim().toLowerCase())));
   return (
@@ -82,21 +82,23 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="mr-auto"><h2 className="text-lg font-bold text-white">Choose the project template</h2><p className="mt-1 text-sm text-slate-400">Its whole schedule is loaded. You can change everything before it is approved.</p></div>
+        <div className="mr-auto"><h2 className="text-lg font-bold text-white">Choose the project template</h2><p className="mt-1 text-sm text-slate-400">Click one: its whole schedule opens for editing.</p></div>
         <span className="relative w-full sm:w-56"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" /><Input className="w-full pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Project name or MW" aria-label="Search templates" /></span>
         <Select className="w-40" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Project model"><option value="">All models</option>{[...new Set(all.map((t) => t.projectType))].map((k) => <option key={k}>{k}</option>)}</Select>
         <Select className="w-44" value={len} onChange={(e) => setLen(e.target.value)} aria-label="Duration"><option value="">Any duration</option><option value="0-150">Up to 150 days</option><option value="151-300">151 to 300 days</option><option value="301-9999">More than 300 days</option></Select>
       </div>
       <input ref={file} type="file" accept=".json,application/json" className="hidden" aria-label="Templates file" onChange={(e) => loadFile(e.target.files?.[0])} />
       {types && !types.length && !err && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-solar-amber/50 bg-solar-amber/10 p-4">
-          <span className="mr-auto text-sm text-slate-200"><b className="text-white">Your PDF templates are not loaded yet.</b><br />Choose the file &quot;SWELECT_PDF_templates.json&quot; once. After that they are always here.</span>
-          <Button onClick={() => file.current?.click()} loading={loading}><Upload className="h-4 w-4" />Load templates</Button>
-        </div>
+        <button type="button" disabled={loading} onClick={() => file.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); }}
+          className="flex w-full flex-col items-center gap-3 rounded-xl border-2 border-dashed border-brand-emerald bg-brand-emerald/10 px-6 py-14 text-center hover:bg-brand-emerald/20" data-testid="load-templates">
+          <Upload className="h-10 w-10 text-emerald-300" />
+          <b className="text-lg text-white">{loading ? 'Loading…' : 'Load your PDF templates'}</b>
+          <span className="text-sm text-slate-300">Click here, or drop the file <b className="text-white">SWELECT_PDF_templates.json</b> here. Needed only once.</span>
+        </button>
       )}
       {err && <p className="mb-3 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{err}</p>}
       {!types && <Spinner label="Loading project types…" />}
-      {types && [['Your PDF templates', shown.filter((t) => !isStandardType(t.id))] as const, ['Application standard', shown.filter((t) => isStandardType(t.id))] as const].map(([head, list]) => list.length > 0 && (
+      {types && [['Your PDF templates', shown] as const].map(([head, list]) => list.length > 0 && (
         <div key={head} className="mb-5">
         <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">{head} ({list.length})</h3>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -118,7 +120,7 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
         </div>
       ))}
         {types && types.length > 0 && <button type="button" className="text-xs font-semibold text-slate-400 underline hover:text-white" onClick={() => file.current?.click()}>Load a newer templates file</button>}
-        {types && !shown.length && <p className="text-sm text-slate-400">No template fits. Change the search.</p>}
+        {types && types.length > 0 && !shown.length && <p className="text-sm text-slate-400">No template fits. Change the search.</p>}
     </section>
   );
 }
@@ -163,6 +165,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const setDate = (fn: (x: typeof date) => typeof date) => { setTicks([]); setDate0(fn); };
   const [marked, setMarked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
+  const details = useRef<HTMLDivElement>(null);
   const nextKey = useRef(Math.max(0, ...rows.map((r) => r.key), ...type.rows.map((r) => r.key)) + 1);
   useEffect(() => { const t = setTimeout(() => writeDraft({ id: type.id, typeName: type.name, f, date, rows, step }), 500); return () => clearTimeout(t); }, [type, f, date, rows, step]);
 
@@ -298,7 +301,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
     : same.length && !f.shareCode ? `Project ID ${f.projectCode} is already used by "${same[0].name}". Tick "Same Project ID as another project" to use it here too.` : !(cap > 0) ? 'Enter the capacity in MW' : '');
   const go = (n: number) => {
     if (n <= 0) { onBack(); return; }
-    if (n > 1) { const e = detailsError(); if (e) { toast(e, 'err'); return; } }
+    if (n > 1) { const e = detailsError(); if (e) { toast(e, 'err'); details.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; } }
     if (n > 2 && checks.some((c) => c.level === 'error')) { toast('Correct the errors in the checks first', 'err'); return; }
     if (n < 3) setTicks([]);
     setStep(n); window.scrollTo({ top: 0 });
@@ -347,7 +350,30 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
       {step === 1 && (<>
       <div><h2 className="text-lg font-bold text-white">{type.name}</h2><p className="text-xs text-slate-400">{isStandardType(type.id) ? 'The standard activities of SWELECT' : `Exactly as in the PDF: ${type.activities} activities, ${fmt(type.start)} to ${fmt(type.finish)}, ${type.capacityMw} MW.${type.hasLinks ? '' : ' This PDF prints no predecessors; the links were worked out so that they give its dates.'}`}</p></div>
 
+      <div>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><Layers className="h-4 w-4" />Schedule</h3>
+          <Button variant="outline" size="sm" onClick={fillQuantities}><Ruler className="h-4 w-4" />Work out quantities for {cap > 0 ? cap : '…'} MW</Button>
+          <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Back to the template</Button>
+        </div>
+        <p className="mb-3 text-xs text-slate-400">Every cell can be changed; Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
+        <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} edit={edit} />
+      </div>
+
       <div className={card}>
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><CalendarDays className="h-4 w-4" />Start and total duration</h3>
+        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <label><span className={label}>Start year</span><Select value={date.y} onChange={(e) => setDate((x) => ({ ...x, y: Number(e.target.value) }))} aria-label="Start year">{years.map((y) => <option key={y}>{y}</option>)}</Select></label>
+          <label><span className={label}>Start month</span><Select value={date.m} onChange={(e) => setDate((x) => ({ ...x, m: Number(e.target.value) }))} aria-label="Start month">{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Select></label>
+          <label><span className={label}>Start day</span><Select value={Math.min(date.d, inMonth)} onChange={(e) => setDate((x) => ({ ...x, d: Number(e.target.value) }))} aria-label="Start day">{Array.from({ length: inMonth }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</Select></label>
+          <label><span className={label}>Total duration (days)</span><Input className="w-full font-mono text-solar-gold" type="number" min={5} aria-label="Total duration in days" key={`d${plan.calendarDays}`} defaultValue={plan.calendarDays} onBlur={(e) => { if (Number(e.target.value) !== plan.calendarDays) applyTotal(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+          <label><span className={label}>or in months</span><Input key={plan.calendarDays} className="w-full font-mono text-solar-gold" type="number" min={0.2} step="any" aria-label="Total duration in months" defaultValue={months(plan.calendarDays)} onBlur={(e) => { if (e.target.value !== months(plan.calendarDays)) applyTotal(String(Number(e.target.value) * 30.4375)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+        </div>
+        <div className="mt-4">{summary}</div>
+        <p className="mt-2 text-xs text-slate-400">Changing the total duration stretches or shortens all activities together. Changing one activity moves every activity that depends on it. Dates move by themselves only here; after the approval they stay fixed.</p>
+      </div>
+
+      <div className={card} ref={details}>
         <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-solar-gold">Project details</h3>
         <div className="grid gap-4 md:grid-cols-3">
           <label className="md:col-span-2"><span className={label}>Project name *</span><Input className="w-full" value={f.name} maxLength={200} onChange={(e) => set('name', e.target.value)} placeholder={`e.g. ${type.capacityMw} MW Solar – Site name`} /></label>
@@ -367,28 +393,6 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
         </div>
       </div>
 
-      <div className={card}>
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><CalendarDays className="h-4 w-4" />Start and total duration</h3>
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          <label><span className={label}>Start year</span><Select value={date.y} onChange={(e) => setDate((x) => ({ ...x, y: Number(e.target.value) }))} aria-label="Start year">{years.map((y) => <option key={y}>{y}</option>)}</Select></label>
-          <label><span className={label}>Start month</span><Select value={date.m} onChange={(e) => setDate((x) => ({ ...x, m: Number(e.target.value) }))} aria-label="Start month">{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Select></label>
-          <label><span className={label}>Start day</span><Select value={Math.min(date.d, inMonth)} onChange={(e) => setDate((x) => ({ ...x, d: Number(e.target.value) }))} aria-label="Start day">{Array.from({ length: inMonth }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</Select></label>
-          <label><span className={label}>Total duration (days)</span><Input className="w-full font-mono text-solar-gold" type="number" min={5} aria-label="Total duration in days" key={`d${plan.calendarDays}`} defaultValue={plan.calendarDays} onBlur={(e) => { if (Number(e.target.value) !== plan.calendarDays) applyTotal(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-          <label><span className={label}>or in months</span><Input key={plan.calendarDays} className="w-full font-mono text-solar-gold" type="number" min={0.2} step="any" aria-label="Total duration in months" defaultValue={months(plan.calendarDays)} onBlur={(e) => { if (e.target.value !== months(plan.calendarDays)) applyTotal(String(Number(e.target.value) * 30.4375)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-        </div>
-        <div className="mt-4">{summary}</div>
-        <p className="mt-2 text-xs text-slate-400">Changing the total duration stretches or shortens all activities together. Changing one activity moves every activity that depends on it. Dates move by themselves only here; after the approval they stay fixed.</p>
-      </div>
-
-      <div>
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><Layers className="h-4 w-4" />Schedule</h3>
-          <Button variant="outline" size="sm" onClick={fillQuantities}><Ruler className="h-4 w-4" />Work out quantities for {cap > 0 ? cap : '…'} MW</Button>
-          <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Back to the template</Button>
-        </div>
-        <p className="mb-3 text-xs text-slate-400">Every cell can be changed; Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
-        <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} edit={edit} />
-      </div>
       {nav('Templates', 'Check the Master Schedule')}
       </>)}
 
