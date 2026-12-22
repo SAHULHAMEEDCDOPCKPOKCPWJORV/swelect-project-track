@@ -31,6 +31,8 @@ export interface TypeRow {
   refQuantity?: number | null;
   refUom?: string;
   on: boolean;
+  /** Activity ID of the standard schedule (kept, so reports recognise the activity). */
+  activityId?: string;
 }
 
 export interface ProjectTypeInfo {
@@ -79,6 +81,15 @@ export function findLoop(rows: Pick<TypeRow, 'key' | 'links'>[]): number[] | nul
   return null;
 }
 
+const daysOf = (r: TypeRow) => (r.on ? Math.max(0, Math.round(r.days)) : 0);
+/** The start date that one link asks for, for an activity of `d` days. */
+export function linkStart(l: TypeLink, p: TypeDates, d: number, cal: WorkCalendar): string {
+  if (l.type === 'FS') return cal.addWorking(p.end, l.lag);
+  if (l.type === 'SS') return cal.addWorking(p.start, l.lag);
+  const end = cal.prevWorking(cal.addWorking(l.type === 'FF' ? p.end : p.start, l.lag));
+  return d <= 1 ? end : cal.addWorking(end, -(d - 1));
+}
+
 export interface TypeDates { start: string; end: string }
 export interface TypePlan { dates: Map<number, TypeDates>; start: string; finish: string; loop: number[] | null; calendarDays: number; workingDays: number }
 
@@ -89,13 +100,12 @@ export function planDates(rows: TypeRow[], projectStart: string, cal: WorkCalend
   if (loop) return { dates, start: projectStart, finish: projectStart, loop, calendarDays: 0, workingDays: 0 };
   const by = new Map(rows.map((r) => [r.key, r]));
   const place = (r: TypeRow): TypeDates => {
-    const d = r.on ? Math.max(0, Math.round(r.days)) : 0;
-    const back = (end: string) => (d <= 1 ? cal.prevWorking(end) : cal.addWorking(cal.prevWorking(end), -(d - 1)));
+    const d = daysOf(r);
     let s = '';
     for (const l of r.links) {
       const p = dates.get(l.to);
       if (!p) continue;
-      const c = l.type === 'FS' ? cal.addWorking(p.end, l.lag) : l.type === 'SS' ? cal.addWorking(p.start, l.lag) : back(cal.addWorking(l.type === 'FF' ? p.end : p.start, l.lag));
+      const c = linkStart(l, p, d, cal);
       if (c > s) s = c;
     }
     if (!s) s = addDays(projectStart, r.offset);
@@ -177,3 +187,99 @@ export function quantityFor(r: Pick<TypeRow, 'quantity' | 'uom' | 'refQuantity' 
   if (r.refQuantity != null) return { quantity: scaleQuantity(r.refQuantity, r.refUom ?? '', capacityMw / refMw), uom: r.refUom ?? '' };
   return { quantity: null, uom: r.uom };
 }
+
+// ── Editing (only while the project is being created) ──
+
+/** Working days an activity can slip before the project finishes later; 0 or less = critical. Links that decide the start are "driving". */
+export function floatOf(rows: TypeRow[], plan: TypePlan, cal: WorkCalendar): Map<number, number> {
+  const out = new Map<number, number>();
+  if (plan.loop) return out;
+  const succ = new Map<number, { r: TypeRow; slack: number }[]>();
+  for (const r of rows) for (const l of r.links) {
+    const p = plan.dates.get(l.to), d = plan.dates.get(r.key);
+    if (p && d) succ.set(l.to, [...(succ.get(l.to) ?? []), { r, slack: Math.max(0, cal.workingDiff(linkStart(l, p, daysOf(r), cal), d.start)) }]);
+  }
+  const on = new Map(rows.map((r) => [r.key, r.on]));
+  for (const r0 of rows) {
+    const stack = [r0.key];
+    while (stack.length) {
+      const k = stack[stack.length - 1];
+      if (out.has(k)) { stack.pop(); continue; }
+      const ss = succ.get(k) ?? [];
+      const wait = ss.filter((x) => !out.has(x.r.key));
+      if (wait.length) { for (const x of wait) stack.push(x.r.key); continue; }
+      const own = on.get(k) ? cal.workingDiff(plan.dates.get(k)!.end, plan.finish) : Infinity;
+      out.set(k, Math.min(own, ...ss.map((x) => x.slack + out.get(x.r.key)!)));
+      stack.pop();
+    }
+  }
+  return out;
+}
+
+/** Give an activity another start date: the gap of its links (or its fixed day) is changed so that it starts exactly then. */
+export function moveStart(rows: TypeRow[], key: number, target: string, projectStart: string, cal: WorkCalendar): TypeRow[] | { error: string } {
+  if (target < projectStart) return { error: 'An activity cannot start before the project start date' };
+  const to = cal.nextWorking(target);
+  const r = rows.find((x) => x.key === key);
+  const plan = planDates(rows, projectStart, cal);
+  if (!r || plan.loop) return rows;
+  const live = r.links.filter((l) => plan.dates.has(l.to));
+  if (!live.length) return rows.map((x) => (x.key === key ? { ...x, offset: diffDays(projectStart, to) } : x));
+  const at = (l: TypeLink) => linkStart(l, plan.dates.get(l.to)!, daysOf(r), cal);
+  const fit = (l: TypeLink): TypeLink => { let c = l; for (let i = 0; i < 6 && at(c) !== to; i++) c = { ...c, lag: c.lag + (cal.workingDiff(at(c), to) || (at(c) < to ? 1 : -1)) }; return c; };
+  const lead = live.reduce((a, b) => (at(b) > at(a) ? b : a));
+  const links = r.links.map((l) => (!plan.dates.has(l.to) ? l : l === lead || at(l) > to ? fit(l) : l));
+  return rows.map((x) => (x.key === key ? { ...x, links } : x));
+}
+
+/** Remove activities. What came after one of them now follows what came before it; without that it keeps its present start. */
+export function removeRows(rows: TypeRow[], keys: Set<number>, projectStart: string, cal: WorkCalendar): TypeRow[] {
+  const plan = planDates(rows, projectStart, cal);
+  const by = new Map(rows.map((r) => [r.key, r]));
+  const lead = (l: TypeLink, seen: Set<number>): TypeLink[] => {
+    if (!keys.has(l.to)) return [l];
+    if (seen.has(l.to)) return [];
+    return (by.get(l.to)?.links ?? []).flatMap((x) => lead(x, new Set([...seen, l.to])));
+  };
+  return rows.filter((r) => !keys.has(r.key)).map((r) => {
+    if (!r.links.some((l) => keys.has(l.to))) return r;
+    const links: TypeLink[] = [];
+    for (const l of r.links.flatMap((x) => lead(x, new Set()))) if (!links.some((x) => x.to === l.to)) links.push({ ...l });
+    const d = plan.dates.get(r.key);
+    return { ...r, links, offset: !links.length && d ? Math.max(0, diffDays(projectStart, d.start)) : r.offset };
+  });
+}
+
+/** Rows kept together by section, sections in the order of their first activity. */
+export const groupRows = (rows: TypeRow[]): { name: string; rows: TypeRow[] }[] => {
+  const m = new Map<string, TypeRow[]>();
+  for (const r of rows) { const l = m.get(r.section); if (l) l.push(r); else m.set(r.section, [r]); }
+  return [...m].map(([name, list]) => ({ name, rows: list }));
+};
+
+export interface ScheduleCheck { level: 'ok' | 'error' | 'warn'; title: string; detail: string; keys: number[] }
+/** Everything that is looked at before a schedule can be approved. An error blocks the approval; a warning only has to be read. */
+export function checkSchedule(rows: TypeRow[], plan: TypePlan): ScheduleCheck[] {
+  const on = rows.filter((r) => r.on), keys = new Set(rows.map((r) => r.key));
+  const has = new Set(on.flatMap((r) => r.links.map((l) => l.to)));
+  const out: ScheduleCheck[] = [];
+  const add = (bad: TypeRow[], level: 'error' | 'warn', good: string, title: string, detail: string) =>
+    out.push(bad.length ? { level, title: `${title}: ${bad.length}`, detail, keys: bad.map((r) => r.key) } : { level: 'ok', title: good, detail: '', keys: [] });
+  out.push(plan.loop ? { level: 'error', title: 'Links go round in a circle', detail: 'Correct the links of these activities.', keys: [...new Set(plan.loop)] } : { level: 'ok', title: 'No circular links', detail: '', keys: [] });
+  if (!on.length) out.push({ level: 'error', title: 'No activity is selected', detail: 'Tick at least one activity.', keys: [] });
+  add(on.filter((r) => !r.name.trim() || !r.section.trim()), 'error', 'Every activity has a name', 'Activities without a name', 'Type a name for each of them.');
+  add(on.filter((r) => r.links.some((l) => !keys.has(l.to))), 'error', 'All predecessors exist', 'Predecessor is missing', 'The activity it depends on was removed.');
+  add(on.filter((r) => { const d = plan.dates.get(r.key); return !plan.loop && (!d || d.start < plan.start || d.end < d.start); }), 'error', 'Start and finish dates are in order', 'Dates are not in order', 'Correct the duration or the links.');
+  const names = new Map<string, number>();
+  for (const r of on) { const k = `${r.section}|${r.name.trim().toLowerCase()}`; names.set(k, (names.get(k) ?? 0) + 1); }
+  add(on.filter((r) => names.get(`${r.section}|${r.name.trim().toLowerCase()}`)! > 1), 'warn', 'No activity is there twice', 'Same name twice in a section', 'Check that these are not the same activity.');
+  add(on.filter((r) => !r.links.length && r.offset > 0), 'warn', 'Every activity follows another one', 'No predecessor (fixed day)', 'These do not move when another activity changes.');
+  add(on.filter((r) => !has.has(r.key) && plan.dates.get(r.key)?.end !== plan.finish), 'warn', 'Every activity leads to another one', 'No successor', 'Nothing waits for these activities.');
+  add(on.filter((r) => r.quantity == null), 'warn', 'Every activity has a total quantity', 'No total quantity', 'They can also be typed later in the Master Schedule.');
+  add(on.filter((r) => r.quantity != null && !r.uom.trim()), 'warn', 'Every quantity has a UOM', 'Quantity without UOM', 'Type the unit.');
+  return out;
+}
+
+/** The approved schedule as it was when the project was added (kept with its links, never recalculated). */
+export interface ApprovedSchedule { at: string; by: string; type: string; start: string; finish: string; rows: TypeRow[]; dates: [number, string, string][] }
+export const APPROVED_KEY = (projectId: string) => `schedule.approved.${projectId}`;

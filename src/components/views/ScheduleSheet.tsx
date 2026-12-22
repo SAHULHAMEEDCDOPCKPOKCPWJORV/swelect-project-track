@@ -16,6 +16,7 @@ import { INSERT_AT_START, firstStart, lastEnd, weightsFor, type ActivityMetrics 
 import { activityPct, isManualPct, isNA, isQtyNA, progressInput, sectionOf, totalQty } from '@/lib/qtyProgress';
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
+import ApprovedModal from './ApprovedModal';
 import { sectionColorMap } from '@/lib/sectionColors';
 import { AlertTriangle, UserRound } from 'lucide-react';
 
@@ -298,6 +299,7 @@ export default function ScheduleSheet() {
         {canPlan && <Button variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4" />Import Excel File</Button>}
         <Button variant="outline" className="!border-brand-emerald/50 !text-emerald-300" onClick={() => downloadTemplate(project!.name, activities)}><Download className="h-4 w-4" />Template</Button>
         <Button variant="outline" loading={busy === 'xlsx'} onClick={exportSuite}><FileDown className="h-4 w-4" />Export Excel</Button>
+        <ApprovedModal projectId={project!.id} />
         {canPlan && <Button onClick={() => setAddSec(section || CUSTOM_SECTION)}><Plus className="h-4 w-4" />Add Activity</Button>}
         {canEdit && <Button variant="outline" className={clsx(colEdit ? '!border-brand-cyan !bg-brand-cyan/20 !text-cyan-200' : '!border-brand-cyan/50 !text-cyan-300')} onClick={() => setColEdit(!colEdit)}><Columns3 className="h-4 w-4" />{colEdit ? 'Exit Column Edit' : 'Column Edit'}</Button>}
         {dirty > 0 ? (

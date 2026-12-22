@@ -26,7 +26,7 @@ const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 
 const other = new Client(), plan = new Client(), admin = new Client(), user = new Client();
 await other.login('plan@swelect.com'); await plan.login('plan@swelectes.com'); await admin.login('admin@swelectes.com'); await user.login('user@swelectes.com');
-const p = await other.call('POST', '/api/projects', { name: `Photos ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'ph-pw' });
+const p = await other.call('POST', '/api/projects', { approved: true, name: `Photos ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'ph-pw' });
 const P = p.data.project?.id;
 check('project created', p.status === 201);
 

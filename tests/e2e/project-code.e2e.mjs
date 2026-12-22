@@ -20,7 +20,7 @@ class Client {
 const admin = new Client();
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
 const code = `SHR${RUN}X`;
-const mk = (name, extra = {}) => admin.call('POST', '/api/projects', { name, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', projectCode: code, ...extra });
+const mk = (name, extra = {}) => admin.call('POST', '/api/projects', { approved: true, name, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', projectCode: code, ...extra });
 const a = await mk(`Code A ${RUN}`);
 check('first project takes the ID', a.status === 201 && a.data.project?.projectCode === code, JSON.stringify(a.data));
 const dup = await mk(`Code B ${RUN}`);
@@ -33,7 +33,7 @@ await admin.call('POST', `/api/projects/${A}/unlock`, { password: 'pw-1' });
 check('editing a sharing project (ID unchanged) works without the tick', (await admin.call('PATCH', `/api/projects/${A}`, { name: `Code A2 ${RUN}` })).status === 200);
 await admin.call('POST', `/api/projects/${B}/unlock`, { password: 'pw-1' });
 check('the other one too', (await admin.call('PATCH', `/api/projects/${B}`, { capacityMw: 3 })).status === 200);
-const c = await admin.call('POST', '/api/projects', { name: `Code C ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', projectCode: `OWN${RUN}Y` });
+const c = await admin.call('POST', '/api/projects', { approved: true, name: `Code C ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', projectCode: `OWN${RUN}Y` });
 const C = c.data.project?.id;
 await admin.call('POST', `/api/projects/${C}/unlock`, { password: 'pw-1' });
 check('changing an ID to a used one, not ticked -> 409', (await admin.call('PATCH', `/api/projects/${C}`, { projectCode: code })).status === 409);

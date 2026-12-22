@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { findLoop, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
-import { activitiesFromRows, cleanRows } from '../../src/server/projectTypes';
+import { checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
+import { standardType } from '../../src/lib/standardType';
+import { activitiesFromRows, assertApproved, cleanRows } from '../../src/server/projectTypes';
 
 const [T] = JSON.parse(readFileSync('tests/fixtures/projectTypes.json', 'utf8')) as PackedType[];
 const rows = () => unpackRows(T.acts);
@@ -61,4 +62,34 @@ test('created activities are plain dates; bad input is refused', () => {
   assert.throws(() => cleanRows([]), /no activities/);
   assert.throws(() => cleanRows([{ key: 0, name: '', section: 'A', days: 1 }]), /name/);
   assert.throws(() => cleanRows([{ key: 0, name: 'A', section: 'A', days: -4 }]), /range/);
+});
+
+test('critical path and total float', () => {
+  const p = planDates(rows(), S, cal), f = floatOf(rows(), p, cal);
+  assert.deepEqual([...f].sort((a, b) => a[0] - b[0]).map((x) => x[1]), [0, 0, 0, 5, 0]);
+});
+test('typing a start date changes the gap, not the other links', () => {
+  const later = moveStart(rows(), 2, '2027-06-20', S, cal) as TypeRow[];
+  assert.equal(planDates(later, S, cal).dates.get(2)!.start, '2027-06-20');
+  const earlier = moveStart(rows(), 4, '2027-06-07', S, cal) as TypeRow[];
+  assert.equal(planDates(earlier, S, cal).dates.get(4)!.start, '2027-06-07');
+  assert.ok('error' in moveStart(rows(), 1, '2027-05-01', S, cal));
+});
+test('removing an activity keeps the chain', () => {
+  const l = removeRows(rows(), new Set([1]), S, cal);
+  assert.deepEqual(l.find((r) => r.key === 2)!.links.map((x) => x.to), [0]);
+  assert.ok(!checkSchedule(l, planDates(l, S, cal)).some((c) => c.level === 'error'));
+  const first = removeRows(rows(), new Set([0, 1]), S, cal);
+  assert.equal(planDates(first, S, cal).dates.get(2)!.start, '2027-06-09'); // nothing before it: stays where it was
+});
+test('approval: needed, and only for the dates that were shown', () => {
+  const r = cleanRows(rows()), p = planDates(r, S, cal), approvedDates = r.map((x) => [x.key, p.dates.get(x.key)!.start, p.dates.get(x.key)!.end]);
+  assert.throws(() => assertApproved({}, r, S, cal), /approve/);
+  assert.throws(() => assertApproved({ approved: true, approvedDates: approvedDates.slice(1) }, r, S, cal), /changed/);
+  assert.doesNotThrow(() => assertApproved({ approved: true, approvedDates }, r, S, cal));
+});
+test('the standard schedule keeps its activity IDs', () => {
+  const t = standardType('standard'), a = activitiesFromRows('P', cleanRows(t.rows), S, cal, 'x');
+  assert.equal(a.length, 170);
+  assert.deepEqual(a.map((x) => x.activityId), t.rows.map((x) => x.activityId));
 });

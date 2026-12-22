@@ -10,10 +10,11 @@ import { HttpError } from './store';
 import { DATA } from './projectTypesData';
 import { DEPARTMENTS, type SessionUser } from '@/lib/types';
 import { isActualsOnly } from '@/lib/types';
-import { planDates, typeInfo, unpackRows, type PackedType, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
+import { checkSchedule, planDates, typeInfo, unpackRows, type PackedType, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
 import type { Activity } from '@/lib/types';
 import type { WorkCalendar } from '@/lib/calendar';
 import { activityKey, computeWeights } from '@/lib/schedule';
+import { hasCatalogLogic } from '@/lib/master';
 
 let cache: PackedType[] | null = null;
 async function load(): Promise<PackedType[]> {
@@ -46,7 +47,7 @@ const int = (v: unknown, lo: number, hi: number) => { const n = Math.round(Numbe
 export function cleanRows(input: unknown): TypeRow[] {
   if (!Array.isArray(input) || !input.length) throw new HttpError(400, 'The schedule has no activities');
   if (input.length > 1000) throw new HttpError(400, 'A project can have at most 1,000 activities');
-  const keys = new Set<number>();
+  const keys = new Set<number>(), ids = new Set<string>();
   const rows = input.map((x: Record<string, unknown>) => {
     const key = int(x.key, 0, 1e6);
     if (keys.has(key)) throw new HttpError(400, 'Two activities have the same number');
@@ -60,13 +61,31 @@ export function cleanRows(input: unknown): TypeRow[] {
       if (!['FS', 'SS', 'FF', 'SF'].includes(String(l.type))) throw new HttpError(400, 'Unknown link type');
       return { to: int(l.to, 0, 1e6), type: String(l.type) as TypeRow['links'][number]['type'], lag: int(l.lag, -3000, 3000) };
     });
+    const aid = text(x.activityId, 40).toUpperCase();
+    const activityId = aid && hasCatalogLogic(aid) && !ids.has(aid) ? aid : undefined; // only IDs of the standard schedule
+    if (activityId) ids.add(activityId);
     return {
-      key, on, name, section, department: (DEPARTMENTS as readonly string[]).includes(String(x.department)) ? String(x.department) : 'SITE',
+      key, on, name, section, ...(activityId ? { activityId } : {}), department: (DEPARTMENTS as readonly string[]).includes(String(x.department)) ? String(x.department) : 'SITE',
       days: int(x.days, 0, 3000), offset: int(x.offset ?? 0, 0, 10000), links, source: 'dates' as const, quantity: q, uom: text(x.uom, 20),
     };
   });
   if (!rows.some((r) => r.on)) throw new HttpError(400, 'Select at least one activity');
   return rows;
+}
+
+/**
+ * The approval of the Create page. Without it no project enters Project Storage, and the schedule that is stored must
+ * be the one the user saw: every start and finish worked out here has to equal the approved ones.
+ */
+export function assertApproved(input: Record<string, unknown>, rows: TypeRow[] | null, start: string, cal: WorkCalendar) {
+  if (input.approved !== true) throw new HttpError(400, 'Check and approve the Master Schedule before the project is added to Project Storage');
+  if (!rows) return;
+  const plan = planDates(rows, start, cal);
+  const bad = checkSchedule(rows, plan).find((c) => c.level === 'error');
+  if (bad) throw new HttpError(400, `The schedule cannot be approved. ${bad.title}`);
+  const seen = new Map((Array.isArray(input.approvedDates) ? input.approvedDates : []).filter(Array.isArray).map((d) => [Number(d[0]), `${d[1]}|${d[2]}`]));
+  if (rows.some((r) => { const d = plan.dates.get(r.key)!; return r.on && seen.get(r.key) !== `${d.start}|${d.end}`; }) || seen.size !== rows.filter((r) => r.on).length)
+    throw new HttpError(409, 'The dates changed after they were approved (for example a new holiday). Open the Master Schedule check again and approve it once more.');
 }
 
 /** Plain activities with fixed planned dates. The links are not stored: nothing moves by itself in the created project. */
@@ -78,7 +97,7 @@ export function activitiesFromRows(projectId: string, rows: TypeRow[], start: st
   }
   const base: Activity[] = rows.filter((r) => r.on).map((r, i) => {
     const d = plan.dates.get(r.key)!;
-    const activityId = `CUS-${String(i + 1).padStart(3, '0')}`;
+    const activityId = r.activityId ?? `CUS-${String(i + 1).padStart(3, '0')}`;
     return {
       id: activityKey(projectId, activityId), projectId, sNo: i + 1, activityId, activityName: r.name, section: r.section, department: r.department,
       plannedDuration: r.days, plannedStartDate: d.start, plannedEndDate: d.end, baselineStartDate: d.start, baselineEndDate: d.end,

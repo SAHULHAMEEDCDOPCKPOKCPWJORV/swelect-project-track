@@ -21,19 +21,19 @@ const admin = new Client();
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
 
 // 1. create a project WITH a password and one WITHOUT
-const a = await admin.call('POST', '/api/projects', { name: 'Viruksha', capacityMw: 5, plannedStartDate: '2026-12-01', projectPassword: 'viruksha@12' });
+const a = await admin.call('POST', '/api/projects', { approved: true, name: 'Viruksha', capacityMw: 5, plannedStartDate: '2026-12-01', projectPassword: 'viruksha@12' });
 check('create project with password -> 201', a.status === 201, JSON.stringify(a.data));
 const A = a.data.project?.id;
 check('created project reports locked + unlocked for its creator', a.data.project?.locked === true && a.data.project?.unlocked === true);
 check('creator can open their new project', (await admin.call('GET', `/api/projects/${A}`)).status === 200);
-const noPw = await admin.call('POST', '/api/projects', { name: 'NoPw', capacityMw: 2, plannedStartDate: '2026-12-01' });
+const noPw = await admin.call('POST', '/api/projects', { approved: true, name: 'NoPw', capacityMw: 2, plannedStartDate: '2026-12-01' });
 check('create project WITHOUT password -> 400 and not created', noPw.status === 400 && !(await admin.call('GET', '/api/projects')).data.projects.some((p) => p.name === 'NoPw'));
-const b = await admin.call('POST', '/api/projects', { name: 'Second Project', capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'second-pw' });
+const b = await admin.call('POST', '/api/projects', { approved: true, name: 'Second Project', capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'second-pw' });
 const B = b.data.project?.id;
 check('create second project -> locked', b.status === 201 && b.data.project?.locked === true);
-const empty = await admin.call('POST', '/api/projects', { name: 'Bad', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: '' });
+const empty = await admin.call('POST', '/api/projects', { approved: true, name: 'Bad', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: '' });
 check('empty password rejected (400) and project NOT created', empty.status === 400 && !(await admin.call('GET', '/api/projects')).data.projects.some((p) => p.name === 'Bad'));
-const shortPw = await admin.call('POST', '/api/projects', { name: `Short pw ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'ab' });
+const shortPw = await admin.call('POST', '/api/projects', { approved: true, name: `Short pw ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'ab' });
 check('any password the user chooses is accepted (2 characters)', shortPw.status === 201, String(shortPw.status));
 
 
@@ -108,7 +108,7 @@ check('unknown project unlock -> 404', (await u.call('POST', `/api/projects/${A}
 
 
 // 9. brute force limit: 5 wrong passwords in a row on one project from one account -> 5 minute wait (own project + account)
-const c = await admin.call('POST', '/api/projects', { name: 'Brute Target', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'correct-horse' });
+const c = await admin.call('POST', '/api/projects', { approved: true, name: 'Brute Target', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'correct-horse' });
 const C = c.data.project?.id;
 const bf = new Client(); await bf.login('eng@swelect.com');
 let last = 0; for (let i = 0; i < 6; i++) last = (await bf.call('POST', `/api/projects/${C}/unlock`, { password: 'wrong' + i })).status;
@@ -119,8 +119,8 @@ check('a different account is not affected by that lockout', (await bf2.call('PO
 
 // 10. one project open at a time; '_all' locks everything
 const one = new Client(); await one.login('comm@swelect.com');
-const P1 = (await admin.call('POST', '/api/projects', { name: 'P1', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pass-one' })).data.project.id;
-const P2 = (await admin.call('POST', '/api/projects', { name: 'P2', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pass-two' })).data.project.id;
+const P1 = (await admin.call('POST', '/api/projects', { approved: true, name: 'P1', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pass-one' })).data.project.id;
+const P2 = (await admin.call('POST', '/api/projects', { approved: true, name: 'P2', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pass-two' })).data.project.id;
 check('creating P2 locks P1 for its creator (only the new project is open)', (await admin.call('GET', `/api/projects/${P1}`)).status === 423 && (await admin.call('GET', `/api/projects/${P2}`)).status === 200);
 await one.call('POST', `/api/projects/${P1}/unlock`, { password: 'pass-one' });
 check('P1 open after its password', (await one.call('GET', `/api/projects/${P1}`)).status === 200);
@@ -149,10 +149,10 @@ check('readiness check (database reachable) -> 200', ready.status === 200);
 // ── The three accounts: admin@ (view-only) and plan@ (full edit) open locked projects directly; user@ needs the password ──
 {
   const code = `T${RUN}`.toUpperCase().slice(0, 12);
-  const created = await admin.call('POST', '/api/projects', { name: `Locked ${RUN}`, projectCode: code.toLowerCase(), capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'lock-pw' });
+  const created = await admin.call('POST', '/api/projects', { approved: true, name: `Locked ${RUN}`, projectCode: code.toLowerCase(), capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'lock-pw' });
   const L = created.data.project?.id;
   check('Project ID is saved (upper case)', created.data.project?.projectCode === code);
-  check('a Project ID cannot be used twice (409)', (await admin.call('POST', '/api/projects', { name: `Dup ${RUN}`, projectCode: code, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 409);
+  check('a Project ID cannot be used twice (409)', (await admin.call('POST', '/api/projects', { approved: true, name: `Dup ${RUN}`, projectCode: code, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 409);
   const mg = new Client();
   check('admin@swelectes.com signs in', (await mg.login('admin@swelectes.com')).status === 200);
   const g = await mg.call('GET', `/api/projects/${L}`);
@@ -160,7 +160,7 @@ check('readiness check (database reachable) -> 200', ready.status === 200);
   check('admin@ (view-only) is view-only in its session', (await mg.call('GET', '/api/auth/me')).data.user?.canEdit === false);
   check('admin@ (view-only) cannot rename a project (403)', (await mg.call('PATCH', `/api/projects/${L}`, { name: 'changed' })).status === 403);
   check('admin@ (view-only) cannot change activities (403)', (await mg.call('PUT', `/api/projects/${L}/activities`, { action: 'import', activities: [] })).status === 403);
-  check('admin@ (view-only) cannot create a project (403)', (await mg.call('POST', '/api/projects', { name: 'mg', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 403);
+  check('admin@ (view-only) cannot create a project (403)', (await mg.call('POST', '/api/projects', { approved: true, name: 'mg', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 403);
   check('admin@ (view-only) cannot delete a project (403)', (await mg.call('DELETE', `/api/projects/${L}`, { password: 'lock-pw', declaration: true })).status === 403);
   check('admin@ (view-only) cannot add holidays (403)', (await mg.call('POST', '/api/holidays', { date: '2027-01-26', name: 'x', type: 'National' })).status === 403);
   check('admin@ (view-only) cannot enter manpower (403)', (await mg.call('PUT', `/api/projects/${L}/manpower`, { entries: [] })).status === 403);
@@ -202,7 +202,7 @@ check('readiness check (database reachable) -> 200', ready.status === 200);
   check('user@ cannot import a schedule (403)', (await us.call('PUT', `/api/projects/${L}/activities`, { action: 'import', activities: [] })).status === 403);
   check('user@ cannot edit project details (403)', (await us.call('PATCH', `/api/projects/${L}`, { name: 'x' })).status === 403);
   check('user@ cannot set a project password (403)', (await us.call('PUT', `/api/projects/${L}/password`, { password: 'x' })).status === 403);
-  check('user@ cannot create a project (403)', (await us.call('POST', '/api/projects', { name: 'u', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 403);
+  check('user@ cannot create a project (403)', (await us.call('POST', '/api/projects', { approved: true, name: 'u', capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'x' })).status === 403);
   check('user@ cannot open Activity History (403)', (await us.call('GET', '/api/audit')).status === 403);
   check('user@ cannot open User Management (403)', (await us.call('GET', '/api/users')).status === 403);
   check('user@ cannot open Access Control (403)', (await us.call('GET', '/api/access')).status === 403);

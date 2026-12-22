@@ -23,7 +23,7 @@ const admin = new Client();
 const bad = new Client();
 check('wrong account password refused', (await bad.call('POST', '/api/auth/login', { email: 'eng@swelect.com', password: 'not-the-password' })).status === 401);
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
-const P = (await admin.call('POST', '/api/projects', { name: `Audit ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1' })).data.project;
+const P = (await admin.call('POST', '/api/projects', { approved: true, name: `Audit ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1' })).data.project;
 const seed = (await admin.call('GET', `/api/projects/${P.id}`)).data.activities;
 const act = seed.find((a) => a.section) ?? seed[0];
 check('change an activity', (await admin.call('PUT', `/api/projects/${P.id}/activities`, { action: 'edit', activities: [{ activityId: act.activityId, remarks: `audit ${RUN}` }] })).status === 200);
@@ -67,7 +67,7 @@ const usr = new Client(); check('user@swelectes.com signs in', (await usr.login(
 const mgmt = new Client(); await mgmt.login('admin@swelectes.com');
 await new Client().call('POST', '/api/auth/login', { email: 'plan@swelectes.com', password: 'wrong-pass' }); // someone trying plan@'s account
 const owner = new Client(); check('plan@swelectes.com signs in', (await owner.login('plan@swelectes.com')).status === 200);
-const OP = (await owner.call('POST', '/api/projects', { name: `Owner ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1' })).data.project;
+const OP = (await owner.call('POST', '/api/projects', { approved: true, name: `Owner ${RUN}`, capacityMw: 1, plannedStartDate: '2026-12-01', projectPassword: 'pw-1' })).data.project;
 const oa = (await owner.call('GET', `/api/projects/${OP.id}`)).data.activities[0];
 check('plan@swelectes.com changes an activity', (await owner.call('PUT', `/api/projects/${OP.id}/activities`, { action: 'edit', activities: [{ activityId: oa.activityId, remarks: `owner ${RUN}` }] })).status === 200);
 check('plan@swelectes.com opens it', (await owner.call('POST', `/api/projects/${OP.id}/opened`)).status === 200);

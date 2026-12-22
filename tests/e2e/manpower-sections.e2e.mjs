@@ -19,7 +19,7 @@ class Client {
 
 const admin = new Client();
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
-const p = (await admin.call('POST', '/api/projects', { name: `MP Sections ${RUN}`, capacityMw: 2, projectType: 'BESS', plannedStartDate: '2026-11-02', projectPassword: 'pw-1' })).data.project;
+const p = (await admin.call('POST', '/api/projects', { approved: true, name: `MP Sections ${RUN}`, capacityMw: 2, projectType: 'BESS', plannedStartDate: '2026-11-02', projectPassword: 'pw-1' })).data.project;
 const seed = (await admin.call('GET', `/api/projects/${p.id}`)).data.activities.map((a) => a.activityId);
 const CIV = 'CIVIL & STRUCTURAL WORKS', BESS = 'BESS INSTALLATION (1 MW / 5 MWh LFP)';
 const imp = await admin.call('PUT', `/api/projects/${p.id}/activities`, { action: 'import', deleteIds: seed, activities: [
@@ -51,7 +51,7 @@ mp = (await admin.call('GET', `/api/projects/${p.id}/manpower`)).data;
 check('default again: civil only, the BESS day record is kept', mp.activities.map((a) => a.activityId).join() === 'CUS-002' && mp.daily.some((r) => r.activityId === 'CUS-003'));
 
 // a CONSTRUCTION section (e.g. U-SOLAR) is a manpower section by default
-const q = (await admin.call('POST', '/api/projects', { name: `MP Construction ${RUN}`, capacityMw: 26, plannedStartDate: '2026-11-02', projectPassword: 'pw-1' })).data.project;
+const q = (await admin.call('POST', '/api/projects', { approved: true, name: `MP Construction ${RUN}`, capacityMw: 26, plannedStartDate: '2026-11-02', projectPassword: 'pw-1' })).data.project;
 const qseed = (await admin.call('GET', `/api/projects/${q.id}`)).data.activities.map((a) => a.activityId);
 await admin.call('PUT', `/api/projects/${q.id}/activities`, { action: 'import', deleteIds: qseed, activities: [
   { activityId: 'CUS-001', sNo: 1, activityName: 'Drawings', section: 'ENGINEERING', plannedStartDate: '2026-11-02', plannedEndDate: '2026-11-10' },

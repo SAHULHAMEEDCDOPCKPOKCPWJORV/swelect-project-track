@@ -19,7 +19,7 @@ class Client {
 
 const admin = new Client();
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
-const mk = async (name, siteGroup) => (await admin.call('POST', '/api/projects', { name, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', ...(siteGroup !== undefined ? { siteGroup } : {}) })).data.project;
+const mk = async (name, siteGroup) => (await admin.call('POST', '/api/projects', { approved: true, name, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'pw-1', ...(siteGroup !== undefined ? { siteGroup } : {}) })).data.project;
 const G1 = `Siteone${RUN}`, G2 = `Sitetwo${RUN}`;
 const a = await mk(`Grp A ${RUN}`, G1);
 check('created with a site group', a?.siteGroup === G1, JSON.stringify(a));

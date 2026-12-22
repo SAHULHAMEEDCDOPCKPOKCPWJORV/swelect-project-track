@@ -55,7 +55,7 @@ check('plan@ own sign-in is not notified by default', (await feed()).items.lengt
 const other = new Client();
 const ol = await other.login('plan@swelect.com');
 check('other planner signs in', ol.status === 200, JSON.stringify(ol));
-const p = await other.call('POST', '/api/projects', { name: `Monitor ${RUN}`, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'mon-pw' });
+const p = await other.call('POST', '/api/projects', { approved: true, name: `Monitor ${RUN}`, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'mon-pw' });
 const P = p.data.project?.id;
 check('C: project created', p.status === 201);
 check('C: project creation notified', !!(await newest((n) => n.metadata.action === 'PROJECT_CREATED' && n.projectId === P && n.actorEmail === 'plan@swelect.com')));

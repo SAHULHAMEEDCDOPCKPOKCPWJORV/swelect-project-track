@@ -18,9 +18,9 @@ class Client {
 
 const admin = new Client();
 check('admin login', (await admin.login('plan@swelect.com')).status === 200);
-const h = await admin.call('POST', '/api/projects', { name: `Hidden ${RUN}`, capacityMw: 26.65, plannedStartDate: '2026-12-01', projectPassword: 'hide-pw' });
+const h = await admin.call('POST', '/api/projects', { approved: true, name: `Hidden ${RUN}`, capacityMw: 26.65, plannedStartDate: '2026-12-01', projectPassword: 'hide-pw' });
 const H = h.data.project?.id;
-const s = await admin.call('POST', '/api/projects', { name: `Shown ${RUN}`, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'show-pw' });
+const s = await admin.call('POST', '/api/projects', { approved: true, name: `Shown ${RUN}`, capacityMw: 2, plannedStartDate: '2026-12-01', projectPassword: 'show-pw' });
 const S = s.data.project?.id;
 check('two projects created', h.status === 201 && s.status === 201);
 await admin.call('PUT', `/api/projects/${H}/activities`, { activities: [{ activityId: 'X-1', activityName: 'Hidden work', section: 'Civil', plannedStartDate: '2026-12-01', plannedEndDate: '2026-12-05' }], action: 'import' });

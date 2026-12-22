@@ -49,7 +49,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
       const src = await api.project(p.id);
       const { id: _id, createdAt: _c, updatedAt: _u, ...fields } = p;
       void _id; void _c; void _u;
-      const r = await api.createProject({ ...fields, name: `${p.name} (Copy)`, projectPassword });
+      const r = await api.createProject({ ...fields, name: `${p.name} (Copy)`, projectPassword, approved: true });
       await api.updateActivities(r.project.id, {
         action: 'import',
         activities: src.activities.map((a) => ({
@@ -465,19 +465,18 @@ export function ProjectSetupPage() {
   // New project: first the type (one of the uploaded schedules, or the standard schedule), then its details.
   const [typeId, setTypeId] = useState<string | null>(null);
   const canPick = user.canEdit && !isActualsOnly(user);
-  const step = target ? 'form' : !canPick || typeId === 'standard' ? 'form' : typeId ? 'builder' : 'pick';
+  const step = target || !canPick ? 'form' : typeId ? 'builder' : 'pick';
   const back = () => { setTypeId(null); window.scrollTo({ top: 0 }); };
   return (
-    <div className={clsx('mx-auto space-y-4', step === 'form' ? 'max-w-4xl' : 'max-w-7xl')}>
-      <PageHeader title={target ? 'Project Setup' : 'Create New Project'} badge={target ? `${target.capacityMw} MW` : undefined} subtitle={target ? 'Master parameters, location hierarchy and working calendar' : 'Choose a project type, change its details, then add it to Project Storage'}
+    <div className={clsx('mx-auto space-y-4', step === 'form' ? 'max-w-4xl' : 'max-w-[1600px]')}>
+      <PageHeader title={target ? 'Project Setup' : 'Create New Project'} badge={target ? `${target.capacityMw} MW` : undefined} subtitle={target ? 'Master parameters, location hierarchy and working calendar' : 'Choose a template, change it, check the Master Schedule, then approve it'}
         right={project && user.canEdit && (mode === 'edit'
           ? <div className="flex gap-2"><Button variant="outline" onClick={() => setPwOpen(true)}><KeyRound className="h-4 w-4" />{project.locked ? 'Project password' : 'Set project password'}</Button><Button variant="outline" onClick={() => setMode('new')}><Plus className="h-4 w-4" />New project</Button></div>
           : <Button variant="outline" onClick={() => setMode('edit')}><Pencil className="h-4 w-4" />Edit {project.name}</Button>)} />
       <div className="rounded-2xl border border-dark-700 bg-[#0b111c] p-4 sm:p-6">
-        {step === 'pick' && <ProjectTypePicker onPick={(t) => { setTypeId(t); window.scrollTo({ top: 0 }); }} onStandard={() => setTypeId('standard')} standardCount={STANDARD_COUNT} />}
+        {step === 'pick' && <ProjectTypePicker onPick={(t) => { setTypeId(t); window.scrollTo({ top: 0 }); }} />}
         {step === 'builder' && <ProjectTypeBuilder key={typeId} id={typeId!} onBack={back} />}
-        {step === 'form' && !target && canPick && <Button variant="outline" className="mb-4" onClick={back}>← Project types</Button>}
-        {step === 'form' && <SetupForm key={`${mode}-${target?.id ?? 'new'}`} project={target} onDone={() => (target || !canPick ? setMode('edit') : back())} />}
+        {step === 'form' && <SetupForm key={`${mode}-${target?.id ?? 'new'}`} project={target} onDone={() => setMode('edit')} />}
       </div>
       {pwOpen && project && <ProjectPasswordModal project={project} onClose={() => setPwOpen(false)} />}
     </div>

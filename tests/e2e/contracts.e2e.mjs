@@ -18,7 +18,7 @@ class Client {
 
 const plan = new Client();
 check('Commercial lead (comm@, edit by default) signs in', (await plan.login('comm@swelect.com')).status === 200);
-const p = (await plan.call('POST', '/api/projects', { name: `Contracts ${RUN}`, projectCode: `T00PO${RUN}`, capacityMw: 1.5, plannedStartDate: '2026-12-01', projectPassword: 'pw-c1' })).data.project;
+const p = (await plan.call('POST', '/api/projects', { approved: true, name: `Contracts ${RUN}`, projectCode: `T00PO${RUN}`, capacityMw: 1.5, plannedStartDate: '2026-12-01', projectPassword: 'pw-c1' })).data.project;
 check('project created', !!p?.id);
 const P = `/api/projects/${p.id}`;
 await plan.call('POST', `${P}/unlock`, { password: 'pw-c1' });

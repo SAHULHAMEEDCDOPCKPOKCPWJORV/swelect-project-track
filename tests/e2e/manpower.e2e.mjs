@@ -24,7 +24,7 @@ class Client {
 
 const admin = new Client(); await admin.login('plan@swelect.com');
 const PW = 'manpower-pw';
-const created = await admin.call('POST', '/api/projects', { name: `Manpower ${RUN}`, capacityMw: 3, plannedStartDate: add(today, -60), projectPassword: PW });
+const created = await admin.call('POST', '/api/projects', { approved: true, name: `Manpower ${RUN}`, capacityMw: 3, plannedStartDate: add(today, -60), projectPassword: PW });
 const P = created.data.project.id;
 const civ = created.data.activities.filter((a) => /civil/i.test(a.section));
 const nonCiv = created.data.activities.find((a) => !/civil|site\s*execution/i.test(a.section));
@@ -178,7 +178,7 @@ check('manpower changes are in the activity history with the user', au.data.logs
   const secs = (l) => [...new Set(l.map((a) => a.section))];
   const std = created.data.activities;
   check('new project: 170 activities in 9 sections, section 1 = Land and Site Development', std.length === 170 && secs(std).length === 9 && secs(std)[0] === 'LAND AND SITE DEVELOPMENT', `${std.length} ${secs(std)[0]}`);
-  const po = await admin.call('POST', '/api/projects', { name: `PO on ${RUN}`, capacityMw: 3, plannedStartDate: today, projectPassword: 'po-on-pw', includePo: true });
+  const po = await admin.call('POST', '/api/projects', { approved: true, name: `PO on ${RUN}`, capacityMw: 3, plannedStartDate: today, projectPassword: 'po-on-pw', includePo: true });
   const pl = po.data.activities ?? [];
   check('PO ON at creation: 184 activities, Project Initiation & Planning is section 1 with S.No 1-14', po.status === 201 && pl.length === 184 && secs(pl)[0] === 'Project Initiation & Planning' && pl.filter((a) => a.section === 'Project Initiation & Planning').map((a) => a.sNo).join() === Array.from({ length: 14 }, (_, i) => i + 1).join());
   check('PO ON at creation: Land and Site Development starts at S.No 15', pl.find((a) => a.activityName === 'Land identification')?.sNo === 15);

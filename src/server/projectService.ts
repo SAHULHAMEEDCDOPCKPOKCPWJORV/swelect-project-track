@@ -5,11 +5,12 @@ import { WorkCalendar, addDays, diffDays, isValidIso, todayIso, fmt } from '@/li
 import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/lib/master';
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, renumberBySection, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
-import { getSetting } from './db';
+import { getSetting, setSetting } from './db';
 import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
-import { activitiesFromRows, assertCanCreate, cleanRows } from './projectTypes';
+import { activitiesFromRows, assertApproved, assertCanCreate, cleanRows } from './projectTypes';
+import { APPROVED_KEY, planDates, type ApprovedSchedule } from '@/lib/projectTypes';
 
 export async function calendar() {
   const hs = await getStore().listHolidays();
@@ -118,10 +119,20 @@ export async function createProject(u: SessionUser, input: Record<string, unknow
   // Made from a project type on the Create page: its own activities, durations and quantities.
   const fromType = input.schedule !== undefined;
   if (fromType) assertCanCreate(u);
-  let acts = fromType ? activitiesFromRows(p.id, cleanRows(input.schedule), p.plannedStartDate, cal, u.email) : generateFromMaster(p.id, p.plannedStartDate, cal, u.email, includePo);
+  const rows = fromType ? cleanRows(input.schedule) : null;
+  assertApproved(input, rows, p.plannedStartDate, cal);
+  let acts = rows ? activitiesFromRows(p.id, rows, p.plannedStartDate, cal, u.email) : generateFromMaster(p.id, p.plannedStartDate, cal, u.email, includePo);
   const target = fromType ? null : targetOf(input);
   if (target) acts = fitSchedule(acts, cal, p.plannedStartDate, target).map((a) => ({ ...a, baselineStartDate: a.plannedStartDate, baselineEndDate: a.plannedEndDate }));
   p.plannedEndDate = acts.map((a) => a.plannedEndDate).sort().pop()!;
+  if (rows) {
+    const kept = rows.filter((r) => r.on), plan = planDates(rows, p.plannedStartDate, cal);
+    const copy: ApprovedSchedule = {
+      at: new Date().toISOString(), by: u.email, type: String(input.scheduleName ?? '').slice(0, 120), start: p.plannedStartDate, finish: p.plannedEndDate, rows,
+      dates: kept.map((r) => [r.key, plan.dates.get(r.key)!.start, plan.dates.get(r.key)!.end]),
+    };
+    await setSetting(APPROVED_KEY(p.id), copy);
+  }
   await store.saveProject(p);
   await store.upsertActivities(acts);
   await store.addAudit([audit(u, { action: 'PROJECT_CREATED', projectId: p.id, projectName: p.name, newValue: `${p.capacityMw} MW, ${acts.length} activities${fromType ? ` (project type: ${String(input.scheduleName ?? '').slice(0, 120)})` : includePo ? ' (PO section on)' : ''}, ${p.plannedStartDate} → ${p.plannedEndDate}` })]);

@@ -100,7 +100,8 @@ export const api = {
   project: (id: string) => req<{ project: Project; activities: Activity[] }>(`/api/projects/${encodeURIComponent(id)}`),
   projectTypes: () => req<{ types: import('./projectTypes').ProjectTypeInfo[] }>('/api/project-types'),
   projectType: (id: string) => req<{ type: import('./projectTypes').ProjectTypeDetail }>(`/api/project-types?id=${encodeURIComponent(id)}`),
-  createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
+  approvedSchedule: (id: string) => req<{ approved: import('./projectTypes').ApprovedSchedule | null }>(`/api/projects/${encodeURIComponent(id)}/approved-schedule`),
+  createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean; approved?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil, Site Execution & Construction) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
   contracts: (id: string) => req<ContractsData>(`/api/projects/${encodeURIComponent(id)}/contracts`),
