@@ -4,7 +4,12 @@
  * The links between activities (and the dates that move because of them) exist ONLY while a project is being
  * created. The created project gets plain planned dates and no links, so nothing moves by itself afterwards.
  */
-import { addDays, diffDays, type WorkCalendar } from './calendar';
+import { addDays, diffDays, WorkCalendar } from './calendar';
+
+/** Every day counts, as in the printed dates of the PDF schedules. */
+export const PLAIN_DAYS = new WorkCalendar([]);
+/** Between the levels of a section: "SITE EXECUTION › SOLAR PV INSTALLATION". */
+export const LEVEL = ' › ';
 
 export type LinkType = 'FS' | 'SS' | 'FF' | 'SF';
 /** FS+n: starts n working days after the finish date of `to` (0 = the same day, as in the uploaded schedules). */
@@ -37,14 +42,14 @@ export interface TypeRow {
 
 export interface ProjectTypeInfo {
   id: string; name: string; capacityMw: number; projectType: string; start: string; finish: string;
-  activities: number; sections: string[]; withQuantity: number; hasLinks: boolean; refCapacity: number;
+  note?: string; activities: number; sections: string[]; withQuantity: number; hasLinks: boolean; refCapacity: number;
 }
 export interface ProjectTypeDetail extends ProjectTypeInfo { rows: TypeRow[] }
 
 type PackedLink = [number, LinkType, number];
 /** Stored form of one activity (short, because there are about 1,500 of them). */
 export type PackedRow = [string, string, string, number, number | null, PackedLink[], number, number | null, string, number | null, [number, string]?];
-export interface PackedType { id: string; name: string; capacityMw: number; projectType: string; start: string; finish: string; hasLinks: boolean; refCapacity: number; acts: PackedRow[] }
+export interface PackedType { note?: string; id: string; name: string; capacityMw: number; projectType: string; start: string; finish: string; hasLinks: boolean; refCapacity: number; acts: PackedRow[] }
 
 const SOURCES: LinkSource[] = ['pdf', 'match', 'dates', 'start'];
 export function unpackRows(acts: PackedRow[]): TypeRow[] {
@@ -54,7 +59,7 @@ export function unpackRows(acts: PackedRow[]): TypeRow[] {
   }));
 }
 export const typeInfo = (t: PackedType): ProjectTypeInfo => ({
-  id: t.id, name: t.name, capacityMw: t.capacityMw, projectType: t.projectType, start: t.start, finish: t.finish, activities: t.acts.length,
+  id: t.id, note: t.note, name: t.name, capacityMw: t.capacityMw, projectType: t.projectType, start: t.start, finish: t.finish, activities: t.acts.length,
   sections: [...new Set(t.acts.map((a) => a[1]))], withQuantity: t.acts.filter((a) => a[7] != null).length, hasLinks: t.hasLinks, refCapacity: t.refCapacity,
 });
 
@@ -281,5 +286,44 @@ export function checkSchedule(rows: TypeRow[], plan: TypePlan): ScheduleCheck[] 
 }
 
 /** The approved schedule as it was when the project was added (kept with its links, never recalculated). */
-export interface ApprovedSchedule { at: string; by: string; type: string; start: string; finish: string; rows: TypeRow[]; dates: [number, string, string][] }
+export interface ApprovedSchedule { plain?: boolean; at: string; by: string; type: string; start: string; finish: string; rows: TypeRow[]; dates: [number, string, string][] }
 export const APPROVED_KEY = (projectId: string) => `schedule.approved.${projectId}`;
+
+/** One line of the outline, numbered like MS Project: the ID counts every line, summary lines too, so it equals the ID in the PDF. */
+export interface OutlineLine { id: number; wbs: string; level: number; name: string; path: string; row?: TypeRow }
+export function outline(rows: TypeRow[], title = ''): OutlineLine[] {
+  const out: OutlineLine[] = [{ id: 1, wbs: '1', level: 0, name: title, path: '' }];
+  let cur: string[] = [];
+  const count = [0];
+  const next = (level: number) => { count.length = level; count[level - 1] = (count[level - 1] ?? 0) + 1; for (let i = 0; i < level; i++) count[i] ??= 1; return `1.${count.join('.')}`; };
+  for (const r of rows) {
+    // an activity directly under the project has its own name as section
+    const path = r.section === r.name ? [] : r.section.split(LEVEL);
+    let same = 0;
+    while (same < path.length && same < cur.length && path[same] === cur[same]) same++;
+    for (let i = same; i < path.length; i++) out.push({ id: out.length + 1, wbs: next(i + 1), level: i + 1, name: path[i], path: path.slice(0, i + 1).join(LEVEL) });
+    cur = path;
+    out.push({ id: out.length + 1, wbs: next(path.length + 1), level: path.length + 1, name: r.name, path: path.join(LEVEL), row: r });
+  }
+  return out;
+}
+export const numbersOf = (rows: TypeRow[]) => new Map(outline(rows).filter((l) => l.row).map((l) => [l.row!.key, l.id]));
+
+export interface PdfDiff { title: string; names: string[] }
+/** What was changed by hand compared with the template (empty = exactly the PDF). */
+export function changesFrom(base: TypeRow[], rows: TypeRow[]): PdfDiff[] {
+  const was = new Map(base.map((r) => [r.key, r])), now = new Map(rows.map((r) => [r.key, r]));
+  const both = rows.filter((r) => was.has(r.key));
+  const order = base.filter((r) => now.has(r.key)).map((r) => r.key);
+  const name = (r: TypeRow) => r.name;
+  const key = (r: TypeRow) => r.links.map((l) => `${l.to}${l.type}${l.lag}`).sort().join();
+  return [
+    { title: 'Added', names: rows.filter((r) => !was.has(r.key)).map(name) },
+    { title: 'Removed or left out', names: base.filter((r) => !now.get(r.key)?.on).map(name) },
+    { title: 'Renamed', names: both.filter((r) => was.get(r.key)!.name !== r.name).map((r) => `${was.get(r.key)!.name} → ${r.name}`) },
+    { title: 'Moved', names: both.filter((r, i) => order[i] !== r.key || was.get(r.key)!.section !== r.section).map(name) },
+    { title: 'Duration changed', names: both.filter((r) => was.get(r.key)!.days !== r.days).map((r) => `${r.name}: ${was.get(r.key)!.days} → ${r.days} days`) },
+    { title: 'Predecessors or gap changed', names: both.filter((r) => key(was.get(r.key)!) !== key(r) || (!r.links.length && was.get(r.key)!.offset !== r.offset)).map(name) },
+    { title: 'Quantity or UOM changed', names: both.filter((r) => was.get(r.key)!.quantity !== r.quantity || was.get(r.key)!.uom !== r.uom).map(name) },
+  ].filter((d) => d.names.length);
+}

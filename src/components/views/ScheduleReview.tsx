@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import { Button } from '../ui';
 import { addDays, diffDays, fmt, fmtMonth, toDate } from '@/lib/calendar';
-import { groupRows, linksText, type TypeDates, type TypePlan, type TypeRow } from '@/lib/projectTypes';
+import { LEVEL, linksText, outline, type TypeDates, type TypePlan, type TypeRow } from '@/lib/projectTypes';
 
 export interface RowEdit {
   patch: (key: number, p: Partial<TypeRow>) => void;
@@ -38,7 +38,7 @@ export function Cell({ value, onSave, type = 'text', className, label, title, pl
 const H = 30, HEAD = 44;
 const ZOOM = { Fit: 0, Months: 3, Weeks: 9, Days: 24 } as const;
 type Zoom = keyof typeof ZOOM;
-interface Line { kind: 'project' | 'section' | 'task'; wbs: string; name: string; id?: number; row?: TypeRow; d?: TypeDates; days: number; critical?: boolean; float?: number }
+interface Line { kind: 'project' | 'section' | 'task'; wbs: string; name: string; path: string; level: number; id: number; row?: TypeRow; d?: TypeDates; days: number; critical?: boolean; float?: number }
 
 const TaskCells = memo(function TaskCells({ l, noText, edit, bad }: { l: Line; noText: string; edit?: RowEdit; bad: boolean }) {
   const r = l.row!, d = l.d, ro = !edit;
@@ -48,7 +48,8 @@ const TaskCells = memo(function TaskCells({ l, noText, edit, bad }: { l: Line; n
     <>
       <td className={clsx(td, 'text-right font-mono text-xs text-slate-400', bad && 'bg-amber-400/20')}>{l.id}</td>
       <td className={clsx(td, 'font-mono text-xs text-slate-400')}>{l.wbs}</td>
-      <td className={clsx(td, 'pl-4')}>{ro ? <span className="block truncate text-[13px] text-slate-100" title={r.name}>{r.name}</span> : <Cell className={inp} value={r.name} label={`Name of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { name: v })} />}</td>
+      <td className={td} style={{ paddingLeft: 6 + l.level * 10 }}>{ro ? <span className="block truncate text-[13px] text-slate-100" title={r.name}>{r.name}</span> : <Cell className={inp} value={r.name} label={`Name of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { name: v })} />}</td>
+      <td className={clsx(td, 'text-right font-mono text-xs text-slate-400')}>{r.scheduleDays == null ? '' : +r.scheduleDays.toFixed(1)}</td>
       <td className={td}>{ro ? <span className="block text-right font-mono text-xs">{r.days}</span> : <Cell type="number" className={`${inp} text-right font-mono`} value={String(r.days)} label={`Duration of activity ${l.id}`} onSave={(v) => { const n = Math.round(Number(v)); if (v !== '' && n >= 0 && n <= 3000) edit.patch(r.key, { days: n }); }} />}</td>
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.start) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.start} label={`Start of activity ${l.id}`} onSave={(v) => edit.start(r.key, v)} />}</td>
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.end) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.end} label={`Finish of activity ${l.id}`} onSave={(v) => edit.finish(r.key, v)} />}</td>
@@ -74,23 +75,38 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
     o.observe(el);
     return () => o.disconnect();
   }, []);
-  const noOf = useMemo(() => new Map(rows.map((r, i) => [r.key, i + 1])), [rows]);
+  const tree = useMemo(() => outline(rows, title), [rows, title]);
+  const noOf = useMemo(() => new Map(tree.filter((l) => l.row).map((l) => [l.row!.key, l.id])), [tree]);
   const isCrit = (k: number) => (floats.get(k) ?? 1) <= 0;
 
   const lines = useMemo(() => {
-    const out: Line[] = [{ kind: 'project', wbs: '0', name: title, d: { start: plan.start, end: plan.finish }, days: plan.workingDays }];
-    groupRows(rows).forEach((s, i) => {
-      const on = s.rows.filter((r) => r.on && (!onlyCritical || (floats.get(r.key) ?? 1) <= 0));
-      if (!on.length) return;
-      const ds = s.rows.filter((r) => r.on).map((r) => plan.dates.get(r.key)).filter(Boolean) as TypeDates[];
-      const start = ds.reduce((a, d) => (!a || d.start < a ? d.start : a), ''), end = ds.reduce((a, d) => (d.end > a ? d.end : a), '');
-      out.push({ kind: 'section', wbs: String(i + 1), name: s.name, d: start ? { start, end } : undefined, days: start ? diffDays(start, end) + 1 : 0 });
-      if (closed.has(s.name)) return;
-      let n = 0;
-      for (const r of s.rows) { if (!r.on) continue; n++; if (!onlyCritical || (floats.get(r.key) ?? 1) <= 0) out.push({ kind: 'task', wbs: `${i + 1}.${n}`, name: r.name, id: noOf.get(r.key), row: r, d: plan.dates.get(r.key), days: r.days, critical: (floats.get(r.key) ?? 1) <= 0, float: floats.get(r.key) }); }
-    });
+    const crit = (r: TypeRow) => (floats.get(r.key) ?? 1) <= 0;
+    const span = new Map<string, TypeDates>(), shown = new Set<string>();
+    for (const l of tree) {
+      const d = l.row?.on ? plan.dates.get(l.row.key) : undefined;
+      if (!l.row || !d) continue;
+      const parts = l.path ? l.path.split(LEVEL) : [];
+      for (let i = 1; i <= parts.length; i++) {
+        const p = parts.slice(0, i).join(LEVEL), s = span.get(p);
+        span.set(p, s ? { start: d.start < s.start ? d.start : s.start, end: d.end > s.end ? d.end : s.end } : d);
+        if (!onlyCritical || crit(l.row)) shown.add(p);
+      }
+    }
+    const hidden = (path: string) => [...closed].some((c) => path === c || path.startsWith(c + LEVEL));
+    const out: Line[] = [];
+    for (const l of tree) {
+      const { id, wbs, level, name, path, row } = l;
+      if (row) {
+        if (!row.on || (onlyCritical && !crit(row)) || hidden(path)) continue;
+        out.push({ kind: 'task', id, wbs, level, name, path, row, d: plan.dates.get(row.key), days: row.days, critical: crit(row), float: floats.get(row.key) });
+      } else if (!level) out.push({ kind: 'project', id, wbs, level, name, path, d: { start: plan.start, end: plan.finish }, days: plan.calendarDays });
+      else {
+        const up = path.split(LEVEL).slice(0, -1).join(LEVEL), d = span.get(path);
+        if (shown.has(path) && !(up && hidden(up))) out.push({ kind: 'section', id, wbs, level, name, path, d, days: d ? diffDays(d.start, d.end) + 1 : 0 });
+      }
+    }
     return out;
-  }, [rows, plan, floats, closed, onlyCritical, title, noOf]);
+  }, [tree, plan, floats, closed, onlyCritical]);
 
   // ── Time scale ──
   const from = addDays(plan.start, -3), total = Math.max(14, diffDays(from, plan.finish) + 8);
@@ -109,7 +125,7 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
   const at = new Map(lines.map((l, i) => [l.row?.key, i]));
 
   const sync = (a: HTMLDivElement | null, b: HTMLDivElement | null) => { if (a && b && Math.abs(a.scrollTop - b.scrollTop) > 1) b.scrollTop = a.scrollTop; };
-  const names = groupRows(rows).map((s) => s.name), allClosed = names.every((n) => closed.has(n));
+  const names = tree.filter((l) => !l.row && l.level === 1).map((l) => l.path), allClosed = names.every((n) => closed.has(n));
   const th = 'sticky top-0 z-10 border-b border-r border-dark-600 bg-dark-800 px-1.5 text-left text-xs font-semibold text-slate-300';
   return (
     <div data-testid="schedule-review">
@@ -126,22 +142,22 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
         </span>
       </div>
       <div className="flex h-[68vh] min-h-[360px] overflow-hidden rounded-lg border border-dark-600 bg-dark-950">
-        <div ref={left} onScroll={() => sync(left.current, right.current)} className="w-[62%] shrink-0 overflow-auto border-r-2 border-dark-500">
-          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: 944 }}>
-            <colgroup>{[34, 40, 230, 62, 122, 122, 92, 66, 96, 80].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-            <thead><tr style={{ height: HEAD }}>{['ID', 'WBS', 'Task name', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Total float', 'Total qty', 'UOM'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <div ref={left} onScroll={() => sync(left.current, right.current)} className="w-[68%] shrink-0 overflow-auto border-r-2 border-dark-500">
+          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: 1010 }}>
+            <colgroup>{[34, 52, 230, 58, 58, 122, 122, 92, 66, 96, 80].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+            <thead><tr style={{ height: HEAD }}>{['ID', 'WBS', 'Task name', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Total float', 'Total qty', 'UOM'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>
               {lines.map((l) => (l.kind === 'task'
                 ? <tr key={l.row!.key} style={{ height: H }} data-testid="review-row"><TaskCells l={l} noText={linksText(l.row!.links, (k) => noOf.get(k) ?? 0)} edit={edit} bad={!!marked?.has(l.row!.key)} /></tr>
                 : (
-                  <tr key={`${l.kind}-${l.name}`} style={{ height: H }} className={clsx('sec-row font-bold', l.kind === 'project' ? 'bg-brand-emerald/15' : 'bg-dark-800')}>
-                    <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{l.wbs}</td>
-                    <td className="border-b border-r border-dark-700 px-1 text-[13px] text-white">
+                  <tr key={`${l.kind}-${l.path}`} style={{ height: H }} className={clsx('sec-row font-bold', l.kind === 'project' ? 'bg-brand-emerald/15' : 'bg-dark-800')}>
+                    <td className="border-b border-r border-dark-700 px-1 text-right font-mono text-xs">{l.id}</td><td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{l.wbs}</td>
+                    <td className="border-b border-r border-dark-700 px-1 text-[13px] text-white" style={{ paddingLeft: 2 + l.level * 10 }}>
                       {l.kind === 'section'
-                        ? <button type="button" className="flex w-full items-center gap-1 text-left" aria-expanded={!closed.has(l.name)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.name)) n.delete(l.name); else n.add(l.name); return n; })}>{closed.has(l.name) ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}<span className="truncate" title={l.name}>{l.name}</span></button>
+                        ? <button type="button" className="flex w-full items-center gap-1 text-left" aria-expanded={!closed.has(l.path)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.path)) n.delete(l.path); else n.add(l.path); return n; })}>{closed.has(l.path) ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}<span className="truncate" title={l.name}>{l.name}</span></button>
                         : <span className="block truncate" title={l.name}>{l.name}</span>}
                     </td>
-                    <td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.kind === 'project' ? plan.workingDays : l.days}</td>
+                    <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.days}</td>
                     <td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.start) : '—'}</td><td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.end) : '—'}</td>
                     <td colSpan={4} className="border-b border-dark-700" />
                   </tr>

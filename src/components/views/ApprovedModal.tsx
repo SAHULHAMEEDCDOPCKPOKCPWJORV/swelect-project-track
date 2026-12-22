@@ -7,18 +7,19 @@ import { useApp } from '../AppShell';
 import ScheduleReview from './ScheduleReview';
 import { api } from '@/lib/api';
 import { diffDays, fmt } from '@/lib/calendar';
-import { floatOf, type ApprovedSchedule, type TypePlan } from '@/lib/projectTypes';
+import { PLAIN_DAYS, floatOf, type ApprovedSchedule, type TypePlan } from '@/lib/projectTypes';
 
 export default function ApprovedModal({ projectId }: { projectId: string }) {
-  const { cal, project } = useApp();
+  const { cal: appCal, project } = useApp();
   const [a, setA] = useState<ApprovedSchedule | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => { let on = true; setA(null); api.approvedSchedule(projectId).then((r) => { if (on) setA(r.approved); }).catch(() => undefined); return () => { on = false; }; }, [projectId]);
   const view = useMemo(() => {
     if (!a) return null;
+    const cal = a.plain ? PLAIN_DAYS : appCal;
     const plan: TypePlan = { dates: new Map(a.dates.map(([k, start, end]) => [k, { start, end }])), start: a.start, finish: a.finish, loop: null, calendarDays: diffDays(a.start, a.finish) + 1, workingDays: cal.countWorking(a.start, a.finish) };
     return { plan, floats: floatOf(a.rows, plan, cal) };
-  }, [a, cal]);
+  }, [a, appCal]);
   if (!a || !view) return null;
   return (
     <>

@@ -19,7 +19,7 @@ ok('admin@ and user@ do not', (await admin('/api/project-types')).s === 403 && (
 ok('without signing in: refused', (await fetch(`${BASE}/api/project-types`)).status === 401);
 const { rows } = (await plan('/api/project-types?id=sample')).d.type;
 ok('unknown type → 404', (await plan('/api/project-types?id=nope')).s === 404);
-const p = { name: 'From a type', capacityMw: 5, plannedStartDate: '2027-07-01', projectPassword: 'pw-1', scheduleName: 'Sample 2 MW' };
+const p = { name: 'From a type', capacityMw: 5, plannedStartDate: '2027-07-01', projectPassword: 'pw-1', scheduleName: 'Sample 2 MW', plainDays: true };
 // the approval: every activity with the dates the user saw
 const seen = (list) => list.map(([k, a, b]) => [k, a, b]);
 const none = await plan('/api/projects', 'POST', { ...p, schedule: rows });

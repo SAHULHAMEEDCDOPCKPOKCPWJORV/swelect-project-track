@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
+import { PLAIN_DAYS, changesFrom, numbersOf, outline, checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
 import { standardType } from '../../src/lib/standardType';
 import { activitiesFromRows, assertApproved, cleanRows } from '../../src/server/projectTypes';
 
@@ -92,4 +92,20 @@ test('the standard schedule keeps its activity IDs', () => {
   const t = standardType('standard'), a = activitiesFromRows('P', cleanRows(t.rows), S, cal, 'x');
   assert.equal(a.length, 170);
   assert.deepEqual(a.map((x) => x.activityId), t.rows.map((x) => x.activityId));
+});
+
+test('outline: IDs count the section lines, like MS Project', () => {
+  const r = rows().map((x, i) => ({ ...x, section: ['A', 'A › B', 'A › B', 'C', 'Handover'][i] }));
+  assert.deepEqual(outline(r, 'P').map((l) => `${l.id} ${l.wbs} ${l.name}`), ['1 1 P', '2 1.1 A', '3 1.1.1 Survey', '4 1.1.2 B', '5 1.1.2.1 Drawings', '6 1.1.2.2 Module supply', '7 1.2 C', '8 1.2.1 Cable supply', '9 1.3 Handover']);
+  assert.equal(numbersOf(r).get(3), 8);
+});
+test('comparison with the template: empty until something is changed by hand; dates alone are no change', () => {
+  assert.deepEqual(changesFrom(rows(), rows()), []);
+  const r = rows().map((x) => (x.key === 1 ? { ...x, days: 9 } : x.key === 2 ? { ...x, name: 'Modules' } : x)).filter((x) => x.key !== 3);
+  assert.deepEqual(changesFrom(rows(), r).map((d) => `${d.title} ${d.names.length}`), ['Removed or left out 1', 'Renamed 1', 'Duration changed 1']);
+});
+test('PDF dates stay as printed on a holiday; the stored duration leaves holidays out', () => {
+  const app = new WorkCalendar([{ date: '2027-06-05', name: 'x', type: '' }]);
+  const a = activitiesFromRows('P', cleanRows(rows()), S, PLAIN_DAYS, 'x', app);
+  assert.deepEqual([a[0].plannedEndDate, a[0].plannedDuration, a[1].plannedStartDate], ['2027-06-05', 4, '2027-06-05']);
 });

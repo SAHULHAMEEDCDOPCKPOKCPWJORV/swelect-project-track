@@ -12,7 +12,7 @@ import { diffDays, fmt, isValidIso, todayIso } from '@/lib/calendar';
 import { DISTRICTS, STATES, UNION_TERRITORIES } from '@/lib/locations';
 import { PROJECT_STATUSES, PROJECT_TYPES, type Project } from '@/lib/types';
 import { isStandardType, standardType } from '@/lib/standardType';
-import { checkSchedule, floatOf, groupRows, linksText, moveStart, parseLinks, planDates, quantityFor, removeRows, scaleToDuration, type ProjectTypeDetail, type ProjectTypeInfo, type TypeDates, type TypeRow } from '@/lib/projectTypes';
+import { PLAIN_DAYS, changesFrom, checkSchedule, floatOf, groupRows, linksText, moveStart, outline, parseLinks, planDates, quantityFor, removeRows, scaleToDuration, type ProjectTypeDetail, type ProjectTypeInfo, type TypeDates, type TypeRow } from '@/lib/projectTypes';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const months = (days: number) => (days / 30.4375).toFixed(1);
@@ -75,8 +75,11 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
       </div>
       {err && <p className="mb-3 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{err}</p>}
       {!types && <Spinner label="Loading project types…" />}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {types && shown.map((t) => (
+      {types && [['Your PDF templates', shown.filter((t) => !isStandardType(t.id))] as const, ['Application standard', shown.filter((t) => isStandardType(t.id))] as const].map(([head, list]) => list.length > 0 && (
+        <div key={head} className="mb-5">
+        <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">{head} ({list.length})</h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {list.map((t) => (
           <button key={t.id} type="button" onClick={() => onPick(t.id)} data-testid="project-type"
             className={clsx('flex flex-col justify-between rounded-xl border bg-dark-900 p-4 text-left transition hover:border-brand-emerald hover:bg-dark-800 focus-visible:border-brand-emerald focus-visible:outline-none', isStandardType(t.id) ? 'border-dashed border-dark-500' : 'border-dark-600')}>
             <span className="flex items-start gap-3">
@@ -90,8 +93,10 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
             </span>
           </button>
         ))}
+        </div>
+        </div>
+      ))}
         {types && !shown.length && <p className="text-sm text-slate-400">No template fits. Change the search.</p>}
-      </div>
     </section>
   );
 }
@@ -107,8 +112,9 @@ const Row = memo(function Row({ r, no, d, moved, critical, depText, filled, firs
       <td className={clsx(td, 'w-8 text-center')}><input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={r.on} onChange={(e) => edit.patch(r.key, { on: e.target.checked })} aria-label={`Include ${r.name}`} /></td>
       <td className={clsx(td, 'w-9 text-right font-mono text-xs', critical ? 'font-bold text-rose-400' : 'text-slate-400')} title={critical ? 'On the critical path' : undefined}>{no}</td>
       <td className={clsx(td, 'min-w-[220px]')}><Cell className={box} value={r.name} label={`Name of activity ${no}`} onSave={(v) => edit.patch(r.key, { name: v.slice(0, 300) })} /></td>
+      <td className={clsx(td, 'w-[62px] text-right font-mono text-xs text-slate-400')} title="Duration as printed in the PDF (its own working hours)">{r.scheduleDays == null ? '' : +r.scheduleDays.toFixed(1)}</td>
       <td className={clsx(td, 'w-[76px]')}><Cell type="number" className={clsx(box, 'text-right font-mono !text-solar-gold')} value={String(r.days)} label={`Duration of activity ${no}`}
-        title={r.scheduleDays != null ? `Written as ${r.scheduleDays} days in the uploaded schedule. Here the days are counted from start to finish, both included, without holidays.` : undefined}
+        title="Days from start to finish, both included"
         onSave={(v) => { const n = Math.round(Number(v)); if (v !== '' && n >= 0 && n <= 3000) edit.patch(r.key, { days: n }); }} /></td>
       <td className={clsx(td, 'w-[132px]')} data-testid="type-start"><Cell type="date" disabled={!d} className={clsx(box, 'font-mono', moved && '!text-cyan-300')} value={d?.start ?? ''} label={`Start of activity ${no}`} onSave={(v) => edit.start(r.key, v)} /></td>
       <td className={clsx(td, 'w-[132px]')} data-testid="type-end"><Cell type="date" disabled={!d} className={clsx(box, 'font-mono', moved && '!text-cyan-300')} value={d?.end ?? ''} label={`Finish of activity ${no}`} onSave={(v) => edit.finish(r.key, v)} /></td>
@@ -140,12 +146,14 @@ export function ProjectTypeBuilder({ id, onBack }: { id: string; onBack: () => v
 const CONFIRM = ['Project details, start date and total duration are correct', 'Durations, start and finish dates are correct', 'Predecessors, milestones and the critical path are correct', 'I have read the warnings and checked the whole Master Schedule'];
 
 function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draft | null; onBack: () => void }) {
-  const { cal, projects, groupOrder, reloadProjects, setView, toast } = useApp();
-  const now = todayIso();
+  const { cal: appCal, projects, groupOrder, reloadProjects, setView, toast } = useApp();
+  // PDF templates count every day, so their dates are exactly the printed ones.
+  const pdf = !isStandardType(type.id), cal = pdf ? PLAIN_DAYS : appCal;
+  const now = todayIso(), first = pdf ? type.start : now;
   const [f, setF] = useState({ name: '', projectCode: '', noCode: false, shareCode: false, siteGroup: '', capacityMw: String(type.capacityMw), projectType: type.projectType, status: 'Planning', state: 'Tamil Nadu', district: '', village: '', description: '', ...(draft?.f ?? {}) });
   const set = (k: keyof typeof f, v: string | boolean) => { setTicks([]); setF((x) => ({ ...x, [k]: v })); };
   const [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
-  const [date, setDate0] = useState(draft?.date ?? { y: Number(now.slice(0, 4)), m: Number(now.slice(5, 7)), d: Number(now.slice(8, 10)) });
+  const [date, setDate0] = useState(draft?.date ?? { y: Number(first.slice(0, 4)), m: Number(first.slice(5, 7)), d: Number(first.slice(8, 10)) });
   const [rows, setRows0] = useState<TypeRow[]>(draft?.rows ?? type.rows);
   const [step, setStep] = useState(draft?.step && draft.step < 3 ? draft.step : 1);
   const [ticks, setTicks] = useState<number[]>([]);
@@ -164,7 +172,10 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const plan = useMemo(() => planDates(rows, start, cal), [rows, start, cal]);
   const base = useMemo(() => planDates(type.rows, start, cal), [type.rows, start, cal]);
   const floats = useMemo(() => floatOf(rows, plan, cal), [rows, plan, cal]);
-  const noOf = useMemo(() => new Map(rows.map((r, i) => [r.key, i + 1])), [rows]);
+  const tree = useMemo(() => outline(rows), [rows]);
+  const noOf = useMemo(() => new Map(tree.filter((l) => l.row).map((l) => [l.row!.key, l.id])), [tree]);
+  const wbsOf = useMemo(() => new Map(tree.filter((l) => !l.row).map((l) => [l.path, l.wbs])), [tree]);
+  const diff = useMemo(() => changesFrom(type.rows, rows), [type.rows, rows]);
   const checks = useMemo(() => checkSchedule(rows, plan), [rows, plan]);
   const live = useRef({ rows, start }); live.current = { rows, start };
 
@@ -194,11 +205,12 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
     },
     links: (key, text) => {
       const { rows: list, start: s } = live.current;
-      const parsed = parseLinks(text, (no) => list[no - 1]?.key);
+      const no = new Map(outline(list).filter((l) => l.row).map((l) => [l.id, l.row!.key]));
+      const parsed = parseLinks(text, (n) => no.get(n));
       if ('error' in parsed) { toast(parsed.error, 'err'); return false; }
       const next = list.map((r) => (r.key === key ? { ...r, links: parsed.links, source: 'dates' as const } : r));
       const loop = planDates(next, s, cal).loop;
-      if (loop) { toast(`Not possible: the links go round in a circle (${loop.map((k) => next.findIndex((r) => r.key === k) + 1).join(' → ')})`, 'err'); return false; }
+      if (loop) { toast(`Not possible: the links go round in a circle (${loop.map((k) => [...no].find(([, x]) => x === k)?.[0]).join(' → ')})`, 'err'); return false; }
       const d = planDates(list, s, cal).dates.get(key);
       // cleared: keep the start day it has now
       setRows(() => (parsed.links.length || !d ? next : next.map((r) => (r.key === key ? { ...r, offset: diffDays(s, d.start) } : r))));
@@ -278,9 +290,9 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
       setBusy(true);
       const { noCode, capacityMw: _c, ...rest } = f;
       const r = await api.createProject({
-        ...rest, capacityMw: cap, projectCode: noCode ? '' : f.projectCode, plannedStartDate: start, projectPassword: pw, scheduleName: type.name,
+        ...rest, capacityMw: cap, projectCode: noCode ? '' : f.projectCode, plannedStartDate: start, projectPassword: pw, scheduleName: type.name, plainDays: pdf,
         approved: true, approvedDates: used.map((x) => { const d = plan.dates.get(x.key)!; return [x.key, d.start, d.end]; }),
-        schedule: rows.map(({ key, name, section, department, days, offset, links, quantity, uom, on, activityId }) => ({ key, name, section, department, days, offset, links, quantity, uom, on, activityId })),
+        schedule: rows.map(({ key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays }) => ({ key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays })),
       } as unknown as Partial<Project>);
       writeDraft(null);
       await reloadProjects();
@@ -294,7 +306,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const allOpen = sections.every((s) => open.has(s.name));
   const summary = (
     <dl className="grid grid-cols-2 gap-3 rounded-lg border border-dark-700 bg-dark-900 p-3 sm:grid-cols-3 xl:grid-cols-6" data-testid="type-summary">
-      {[['Starts', fmt(start)], ['Finishes', fmt(plan.finish)], ['Total duration', `${plan.calendarDays} days (${months(plan.calendarDays)} months)`], ['Working days', `${plan.workingDays} (no holidays)`], ['Activities', `${used.length}${used.length !== rows.length ? ` of ${rows.length}` : ''} · ${withQty} with qty`], ['Critical · milestones', `${critical} · ${milestones}`]].map(([k, v]) => (
+      {[['Starts', fmt(start)], ['Finishes', fmt(plan.finish)], ['Total duration', `${plan.calendarDays} days (${months(plan.calendarDays)} months)`], ['Working days', `${appCal.countWorking(start, plan.finish)} (no holidays)`], ['Activities', `${used.length}${used.length !== rows.length ? ` of ${rows.length}` : ''} · ${withQty} with qty`], ['Critical · milestones', `${critical} · ${milestones}`]].map(([k, v]) => (
         <div key={k}><dt className="text-xs text-slate-400">{k}</dt><dd className="font-mono text-sm font-bold text-white">{v}</dd></div>
       ))}
     </dl>
@@ -309,8 +321,9 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   return (
     <div className="space-y-5" data-testid="type-builder">
       <Steps now={step} go={go} />
+      {type.note && step < 3 && <p className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-200" data-testid="note"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{type.note}</p>}
       {step === 1 && (<>
-      <div><h2 className="text-lg font-bold text-white">{type.name}</h2><p className="text-xs text-slate-400">{isStandardType(type.id) ? 'The standard activities of SWELECT' : `The uploaded schedule: ${fmt(type.start)} to ${fmt(type.finish)}, ${type.capacityMw} MW`}</p></div>
+      <div><h2 className="text-lg font-bold text-white">{type.name}</h2><p className="text-xs text-slate-400">{isStandardType(type.id) ? 'The standard activities of SWELECT' : `Exactly as in the PDF: ${type.activities} activities, ${fmt(type.start)} to ${fmt(type.finish)}, ${type.capacityMw} MW.${type.hasLinks ? '' : ' This PDF prints no predecessors; the links were worked out so that they give its dates.'}`}</p></div>
 
       <div className={card}>
         <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-solar-gold">Project details</h3>
@@ -352,17 +365,17 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
           <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Reset</Button>
           <Button variant="outline" size="sm" onClick={() => setOpen(allOpen ? new Set() : new Set(sections.map((s) => s.name)))}>{allOpen ? 'Close all' : 'Open all'}</Button>
         </div>
-        <p className="mb-3 text-xs text-slate-400">Predecessors: <b className="text-slate-200">5</b> = starts when activity 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF · empty = a fixed day. A typed start date is written into the gap. Duration 0 = milestone. Blue dates have moved from the template; a red number is on the critical path.</p>
+        <p className="mb-3 text-xs text-slate-400">Predecessors: <b className="text-slate-200">5</b> = starts when activity 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF · empty = a fixed day. A typed start date is written into the gap. Duration 0 = milestone. IDs count the section lines too, as in the PDF. Blue dates have moved from the template; a red number is on the critical path.</p>
         <datalist id="type-uoms">{['Nos', 'No', 'Set', 'Meters', 'Acres', 'Pairs', 'LS', 'kWp'].map((u) => <option key={u} value={u} />)}</datalist>
         <div className="space-y-2">
-          {sections.map((s, i) => {
+          {sections.map((s) => {
             const isOpen = open.has(s.name);
             return (
               <section key={s.name} className="overflow-hidden rounded-lg border border-dark-700" data-testid="type-section">
                 <div className="flex items-center bg-dark-900 pr-2 hover:bg-dark-800">
                   <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(s.name)) n.delete(s.name); else n.add(s.name); return n; })} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-left">
                     {isOpen ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
-                    <span className="mr-auto font-bold text-white">{i + 1}. {s.name}</span>
+                    <span className="mr-auto font-bold text-white"><span className="mr-2 font-mono text-xs text-slate-400">{wbsOf.get(s.name) ?? ''}</span>{s.name}</span>
                     <span className="font-mono text-xs text-slate-300">{s.on} activities · {s.qty} with quantity</span>
                     {s.s && <span className="font-mono text-xs text-solar-gold">{fmt(s.s)} – {fmt(s.e)} · {s.days} days</span>}
                   </button>
@@ -371,8 +384,8 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
                 </div>
                 {isOpen && (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1060px] text-sm">
-                      <thead><tr className="text-left text-xs text-slate-400">{['', 'No', 'Activity', 'Duration', 'Start', 'Finish', 'Predecessors', 'Total qty', 'UOM', ''].map((h, j) => <th key={j} className="border-b border-dark-700 px-2 py-2 font-semibold">{h}</th>)}</tr></thead>
+                    <table className="w-full min-w-[1110px] text-sm">
+                      <thead><tr className="text-left text-xs text-slate-400">{['', 'ID', 'Activity', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Total qty', 'UOM', ''].map((h, j) => <th key={j} className="border-b border-dark-700 px-2 py-2 font-semibold">{h}</th>)}</tr></thead>
                       <tbody>
                         {s.list.map((r, j) => {
                           const d = plan.dates.get(r.key), b = base.dates.get(r.key);
@@ -412,6 +425,11 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
           </ul>
           <p className="mt-2 text-xs text-slate-400">Red must be corrected. Yellow is only to read; it does not stop the approval.</p>
         </div>
+        {pdf && <div className={card} data-testid="compare">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><FileSpreadsheet className="h-4 w-4" />Compared with the PDF</h3>
+          <p className="text-sm text-slate-300">{diff.length ? 'Everything is as in the PDF, except what you changed:' : `Exactly as in the PDF: all ${rows.length} activities, names, order, WBS, durations, predecessors and quantities.`}{start !== type.start && ` The project starts on ${fmt(start)} instead of ${fmt(type.start)}, so the dates have moved with it.`}</p>
+          {diff.map((d) => <details key={d.title} className="mt-2 text-sm text-slate-300"><summary className="cursor-pointer font-semibold text-white">{d.title}: {d.names.length}</summary><ul className="ml-5 mt-1 list-disc text-xs">{d.names.slice(0, 200).map((n, i) => <li key={i}>{n}</li>)}</ul></details>)}
+        </div>}
         {nav('Edit schedule', 'Go to approval')}
       </>)}
 
