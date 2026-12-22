@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { PLAIN_DAYS, changesFrom, numbersOf, outline, checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
+import { indentRow, moveRow, moveSection, outdentRow, renameSection, setSuccessors, successorsOf, PLAIN_DAYS, changesFrom, numbersOf, outline, checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
 import { standardType } from '../../src/lib/standardType';
 import { activitiesFromRows, assertApproved, cleanRows } from '../../src/server/projectTypes';
 
@@ -95,7 +95,7 @@ test('the standard schedule keeps its activity IDs', () => {
 });
 
 test('outline: IDs count the section lines, like MS Project', () => {
-  const r = rows().map((x, i) => ({ ...x, section: ['A', 'A › B', 'A › B', 'C', 'Handover'][i] }));
+  const r = rows().map((x, i) => ({ ...x, section: ['A', 'A › B', 'A › B', 'C', 'Handover'][i], top: i === 4 }));
   assert.deepEqual(outline(r, 'P').map((l) => `${l.id} ${l.wbs} ${l.name}`), ['1 1 P', '2 1.1 A', '3 1.1.1 Survey', '4 1.1.2 B', '5 1.1.2.1 Drawings', '6 1.1.2.2 Module supply', '7 1.2 C', '8 1.2.1 Cable supply', '9 1.3 Handover']);
   assert.equal(numbersOf(r).get(3), 8);
 });
@@ -108,4 +108,32 @@ test('PDF dates stay as printed on a holiday; the stored duration leaves holiday
   const app = new WorkCalendar([{ date: '2027-06-05', name: 'x', type: '' }]);
   const a = activitiesFromRows('P', cleanRows(rows()), S, PLAIN_DAYS, 'x', app);
   assert.deepEqual([a[0].plannedEndDate, a[0].plannedDuration, a[1].plannedStartDate], ['2027-06-05', 4, '2027-06-05']);
+});
+
+test('successors are the same links seen from the other side', () => {
+  assert.deepEqual(successorsOf(rows(), 1).map((l) => `${l.to}${l.type}${l.lag}`), ['2FS1', '3SS2']);
+  const r = setSuccessors(rows(), 1, [{ to: 2, type: 'FS', lag: 4 }, { to: 4, type: 'FS', lag: 0 }], S, cal), p = planDates(r, S, cal);
+  assert.equal(p.dates.get(2)!.start, '2027-06-12'); // gap changed → moved
+  assert.deepEqual(r.find((x) => x.key === 3)!.links, []); // link removed…
+  assert.equal(p.dates.get(3)!.start, '2027-06-07'); // …and it keeps its date
+  assert.equal(r.find((x) => x.key === 4)!.links.length, 3);
+  assert.ok(findLoop(setSuccessors(rows(), 4, [{ to: 0, type: 'FS', lag: 0 }], S, cal)));
+});
+test('WBS: move, indent, outdent, rename', () => {
+  const r = rows().map((x, i) => ({ ...x, section: ['A', 'A › B', 'A › B', 'C', 'C'][i] })), out = (l: TypeRow[]) => l.map((x) => `${x.key}:${x.section}`).join(' ');
+  assert.equal(out(moveRow(r, 4, -1)), '0:A 1:A › B 2:A › B 4:C 3:C');
+  assert.equal(out(moveRow(r, 3, -1)), '0:A 1:A › B 2:A › B 3:A › B 4:C');
+  assert.equal(out(moveSection(r, 'C', -1)), '3:C 4:C 0:A 1:A › B 2:A › B');
+  assert.equal(out(moveSection(r, 'A › B', -1)), '1:A › B 2:A › B 0:A 3:C 4:C');
+  assert.equal(out(outdentRow(r, 1)), '0:A 2:A › B 1:A 3:C 4:C');
+  assert.equal(out(indentRow(r, 0)!), '0:A › B 1:A › B 2:A › B 3:C 4:C');
+  assert.equal(indentRow(r, 3), null);
+  assert.equal(out(indentRow(r, 3, 'D')!), '0:A 1:A › B 2:A › B 3:C › D 4:C');
+  assert.equal(out(renameSection(r, 'A', 'X')), '0:X 1:X › B 2:X › B 3:C 4:C');
+  assert.deepEqual(moveSection(r, 'A', -1), r);
+});
+
+test('an activity with the same name as its section stays inside it', () => {
+  const r = unpackRows([['Sign', 'Sign', 'PLAN', 1, 0, [], 3, null, '', 1], ['B', 'Sign', 'PLAN', 1, null, [[0, 'FS', 0]], 0, null, '', 1], ['End', 'End', 'COMM', 1, null, [[1, 'FS', 0]], 0, null, '', 1]]);
+  assert.deepEqual(outline(r).map((l) => l.wbs), ['1', '1.1', '1.1.1', '1.1.2', '1.2']);
 });

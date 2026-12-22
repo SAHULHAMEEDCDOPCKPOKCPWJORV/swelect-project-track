@@ -36,6 +36,8 @@ export interface TypeRow {
   refQuantity?: number | null;
   refUom?: string;
   on: boolean;
+  /** Directly under the project, in no section (its own name is then used as section in the stored project). */
+  top?: boolean;
   /** Activity ID of the standard schedule (kept, so reports recognise the activity). */
   activityId?: string;
 }
@@ -53,8 +55,10 @@ export interface PackedType { note?: string; id: string; name: string; capacityM
 
 const SOURCES: LinkSource[] = ['pdf', 'match', 'dates', 'start'];
 export function unpackRows(acts: PackedRow[]): TypeRow[] {
+  const n = new Map<string, number>();
+  for (const a of acts) n.set(a[1], (n.get(a[1]) ?? 0) + 1);
   return acts.map((a, key) => ({
-    key, name: a[0], section: a[1], department: a[2], days: a[3], offset: a[4] ?? 0, links: a[5].map(([to, type, lag]) => ({ to, type, lag })),
+    ...(a[0] === a[1] && n.get(a[1]) === 1 ? { top: true } : {}), key, name: a[0], section: a[1], department: a[2], days: a[3], offset: a[4] ?? 0, links: a[5].map(([to, type, lag]) => ({ to, type, lag })),
     source: SOURCES[a[6]] ?? 'dates', quantity: a[7], uom: a[8] ?? '', scheduleDays: a[9], refQuantity: a[10]?.[0] ?? null, refUom: a[10]?.[1] ?? '', on: true,
   }));
 }
@@ -297,8 +301,7 @@ export function outline(rows: TypeRow[], title = ''): OutlineLine[] {
   const count = [0];
   const next = (level: number) => { count.length = level; count[level - 1] = (count[level - 1] ?? 0) + 1; for (let i = 0; i < level; i++) count[i] ??= 1; return `1.${count.join('.')}`; };
   for (const r of rows) {
-    // an activity directly under the project has its own name as section
-    const path = r.section === r.name ? [] : r.section.split(LEVEL);
+    const path = r.top ? [] : r.section.split(LEVEL);
     let same = 0;
     while (same < path.length && same < cur.length && path[same] === cur[same]) same++;
     for (let i = same; i < path.length; i++) out.push({ id: out.length + 1, wbs: next(i + 1), level: i + 1, name: path[i], path: path.slice(0, i + 1).join(LEVEL) });
@@ -326,4 +329,78 @@ export function changesFrom(base: TypeRow[], rows: TypeRow[]): PdfDiff[] {
     { title: 'Predecessors or gap changed', names: both.filter((r) => key(was.get(r.key)!) !== key(r) || (!r.links.length && was.get(r.key)!.offset !== r.offset)).map(name) },
     { title: 'Quantity or UOM changed', names: both.filter((r) => was.get(r.key)!.quantity !== r.quantity || was.get(r.key)!.uom !== r.uom).map(name) },
   ].filter((d) => d.names.length);
+}
+
+// ── Outline editing (WBS) ──
+const isTop = (r: TypeRow) => !!r.top;
+const inside = (section: string, path: string) => section === path || section.startsWith(path + LEVEL);
+
+/** The links of the activities that follow `key`, written from its side ("to" = the successor). */
+export const successorsOf = (rows: TypeRow[], key: number): TypeLink[] => rows.flatMap((r) => r.links.filter((l) => l.to === key).map((l) => ({ ...l, to: r.key })));
+
+/** Typing the Successors of an activity changes the Predecessors of those activities. */
+export function setSuccessors(rows: TypeRow[], key: number, succ: TypeLink[], projectStart: string, cal: WorkCalendar): TypeRow[] {
+  const want = new Map(succ.map((l) => [l.to, l]));
+  const plan = planDates(rows, projectStart, cal);
+  return rows.map((r) => {
+    const w = want.get(r.key), has = r.links.find((l) => l.to === key);
+    if (!w && !has) return r;
+    if (w && has && has.type === w.type && has.lag === w.lag) return r;
+    const link = w && { to: key, type: w.type, lag: w.lag };
+    const links = has ? r.links.flatMap((l) => (l.to === key ? (link ? [link] : []) : [l])) : [...r.links, link!];
+    const d = plan.dates.get(r.key);
+    return { ...r, links, offset: !links.length && d ? Math.max(0, diffDays(projectStart, d.start)) : r.offset };
+  });
+}
+
+export function renameSection(rows: TypeRow[], path: string, name: string): TypeRow[] {
+  const parts = path.split(LEVEL), to = [...parts.slice(0, -1), name].join(LEVEL);
+  return rows.map((r) => (!isTop(r) && inside(r.section, path) ? { ...r, section: to + r.section.slice(path.length) } : r));
+}
+
+/** Up or down by one place; over the edge of its section it goes into the neighbouring one. */
+export function moveRow(rows: TypeRow[], key: number, by: -1 | 1): TypeRow[] {
+  const i = rows.findIndex((r) => r.key === key), o = rows[i + by];
+  if (!o) return rows;
+  const next = [...rows];
+  if (o.section === rows[i].section) { [next[i], next[i + by]] = [o, rows[i]]; return next; }
+  if (isTop(o) || isTop(rows[i])) return rows;
+  next[i] = { ...rows[i], section: o.section };
+  return next;
+}
+
+/** A whole section with everything in it, up or down past its neighbour on the same level. */
+export function moveSection(rows: TypeRow[], path: string, by: -1 | 1): TypeRow[] {
+  const depth = path.split(LEVEL).length, up = path.split(LEVEL).slice(0, -1).join(LEVEL);
+  const first = rows.findIndex((r) => inside(r.section, up) || !up), all = up ? rows.filter((r) => inside(r.section, up)) : rows;
+  const blocks: { id: string; rows: TypeRow[] }[] = [];
+  for (const r of all) {
+    const id = isTop(r) ? `#${r.key}` : r.section.split(LEVEL).slice(0, depth).join(LEVEL);
+    const last = blocks[blocks.length - 1];
+    if (last?.id === id) last.rows.push(r); else blocks.push({ id, rows: [r] });
+  }
+  const i = blocks.findIndex((b) => b.id === path), j = i + by;
+  if (i < 0 || !blocks[j]) return rows;
+  [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+  return [...rows.slice(0, first), ...blocks.flatMap((b) => b.rows), ...rows.slice(first + all.length)];
+}
+
+/** One level up: the activity is placed right after the section it was in. */
+export function outdentRow(rows: TypeRow[], key: number): TypeRow[] {
+  const r = rows.find((x) => x.key === key);
+  if (!r || isTop(r)) return rows;
+  const parts = r.section.split(LEVEL), last = rows.reduce((m, x, i) => (inside(x.section, r.section) ? i : m), -1);
+  const moved = { ...r, ...(parts.length > 1 ? { section: parts.slice(0, -1).join(LEVEL) } : { section: r.name, top: true }) };
+  const next = [...rows];
+  next.splice(last + 1, 0, moved);
+  return next.filter((x) => x !== r);
+}
+/** One level down: into the sub-section next to it, or into a new one with this name. Null = a name is needed. */
+export function indentRow(rows: TypeRow[], key: number, name = ''): TypeRow[] | null {
+  const i = rows.findIndex((x) => x.key === key), r = rows[i];
+  const own = isTop(r) ? '' : r.section, depth = own ? own.split(LEVEL).length : 0;
+  const deeper = [rows[i - 1], rows[i + 1]].find((x) => x && !isTop(x) && (own ? x.section.startsWith(own + LEVEL) : true));
+  const to = deeper ? deeper.section.split(LEVEL).slice(0, depth + 1).join(LEVEL) : name ? (own ? own + LEVEL : '') + name : '';
+  if (!to) return null;
+  return rows.map((x) => (x === r ? { ...r, section: to, top: false } : x));
 }

@@ -2,17 +2,27 @@
 // The Master Schedule in the form of MS Project: task table on the left, Gantt chart with links on the right.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, IndentDecrease, IndentIncrease, ListPlus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../ui';
 import { addDays, diffDays, fmt, fmtMonth, toDate } from '@/lib/calendar';
 import { LEVEL, linksText, outline, type TypeDates, type TypePlan, type TypeRow } from '@/lib/projectTypes';
 
 export interface RowEdit {
   patch: (key: number, p: Partial<TypeRow>) => void;
-  /** These three return false when the value is not possible (the old value then comes back). */
+  /** These return false when the value is not possible (the old value then comes back). */
   start: (key: number, iso: string) => boolean;
   finish: (key: number, iso: string) => boolean;
   links: (key: number, text: string) => boolean;
+  successors: (key: number, text: string) => boolean;
+  /** Changes of the outline (WBS). `section` = path of a section line. */
+  insert: (at: { key: number } | { section: string }, where: 'above' | 'below') => void;
+  remove: (at: { key: number } | { section: string }) => void;
+  move: (at: { key: number } | { section: string }, by: -1 | 1) => void;
+  indent: (key: number, by: -1 | 1) => void;
+  renameSection: (path: string, name: string) => void;
+  addSection: () => void;
+  undo?: () => void;
+  redo?: () => void;
 }
 
 /** One editable cell: the value is used when the cell is left or Enter is pressed; Esc or an impossible value brings the old one back. */
@@ -30,7 +40,7 @@ export function Cell({ value, onSave, type = 'text', className, label, title, pl
   return (
     <input type={type} list={list} disabled={disabled} aria-label={label} title={title ?? (type === 'text' ? value : undefined)} placeholder={placeholder} value={draft ?? value} {...(type === 'number' ? { min: 0, step: 'any' } : {})}
       onChange={(e) => setDraft(e.target.value)} onBlur={done}
-      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { esc.current = true; e.currentTarget.blur(); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { const i = e.currentTarget; const n = i.closest('td')?.cellIndex; let tr = i.closest('tr')?.nextElementSibling as HTMLTableRowElement | null; i.blur(); while (tr && !tr.dataset.task) tr = tr.nextElementSibling as HTMLTableRowElement | null; if (n !== undefined) tr?.cells[n]?.querySelector('input')?.focus(); } else if (e.key === 'Escape') { esc.current = true; e.currentTarget.blur(); } }}
       className={clsx('w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] text-slate-100 hover:border-dark-500 focus:border-solar-amber focus:bg-dark-900 focus:outline-none disabled:opacity-50', className)} />
   );
 }
@@ -40,7 +50,7 @@ const ZOOM = { Fit: 0, Months: 3, Weeks: 9, Days: 24 } as const;
 type Zoom = keyof typeof ZOOM;
 interface Line { kind: 'project' | 'section' | 'task'; wbs: string; name: string; path: string; level: number; id: number; row?: TypeRow; d?: TypeDates; days: number; critical?: boolean; float?: number }
 
-const TaskCells = memo(function TaskCells({ l, noText, edit, bad }: { l: Line; noText: string; edit?: RowEdit; bad: boolean }) {
+const TaskCells = memo(function TaskCells({ l, noText, sucText, edit, bad }: { l: Line; noText: string; sucText: string; edit?: RowEdit; bad: boolean }) {
   const r = l.row!, d = l.d, ro = !edit;
   const td = 'h-[30px] border-b border-r border-dark-800 px-1 py-0 align-middle leading-none';
   const inp = '!block !h-[26px] !py-0 !text-[13px]'; // the row must stay exactly as high as its bar in the Gantt chart
@@ -54,6 +64,7 @@ const TaskCells = memo(function TaskCells({ l, noText, edit, bad }: { l: Line; n
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.start) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.start} label={`Start of activity ${l.id}`} onSave={(v) => edit.start(r.key, v)} />}</td>
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.end) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.end} label={`Finish of activity ${l.id}`} onSave={(v) => edit.finish(r.key, v)} />}</td>
       <td className={td}>{ro ? <span className="font-mono text-xs">{noText}</span> : <Cell className={`${inp} font-mono`} value={noText} label={`Predecessors of activity ${l.id}`} onSave={(v) => edit.links(r.key, v)} />}</td>
+      <td className={td}>{ro ? <span className="font-mono text-xs">{sucText}</span> : <Cell className={`${inp} font-mono`} value={sucText} label={`Successors of activity ${l.id}`} onSave={(v) => edit.successors(r.key, v)} />}</td>
       <td className={clsx(td, 'text-right font-mono text-xs', l.critical ? 'font-bold text-rose-400' : 'text-slate-400')}>{l.critical ? 'Critical' : l.float}</td>
       <td className={td}>{ro ? <span className="block text-right font-mono text-xs">{r.quantity ?? ''}</span> : <Cell type="number" className={`${inp} text-right font-mono`} value={r.quantity == null ? '' : String(r.quantity)} label={`Total quantity of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { quantity: v === '' ? null : Math.max(0, Number(v)) })} />}</td>
       <td className={td}>{ro ? <span className="text-xs">{r.uom}</span> : <Cell className={inp} value={r.uom} label={`Unit of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { uom: v.trim().slice(0, 20) })} />}</td>
@@ -77,6 +88,15 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
   }, []);
   const tree = useMemo(() => outline(rows, title), [rows, title]);
   const noOf = useMemo(() => new Map(tree.filter((l) => l.row).map((l) => [l.row!.key, l.id])), [tree]);
+  const sucOf = useMemo(() => {
+    const m = new Map<number, string[]>();
+    for (const r of rows) for (const l of r.links) m.set(l.to, [...(m.get(l.to) ?? []), linksText([{ ...l, to: r.key }], (k) => noOf.get(k) ?? 0)]);
+    return m;
+  }, [rows, noOf]);
+  const [sel, setSel] = useState<{ key: number } | { section: string } | null>(null);
+  const isSel = (l: Line) => !!sel && ('key' in sel ? l.row?.key === sel.key : l.kind === 'section' && l.path === sel.section);
+  const [split, setSplit] = useState(68);
+  const box = useRef<HTMLDivElement>(null);
   const isCrit = (k: number) => (floats.get(k) ?? 1) <= 0;
 
   const lines = useMemo(() => {
@@ -141,30 +161,47 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
           <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rotate-45 bg-amber-400" />Milestone</span>
         </span>
       </div>
-      <div className="flex h-[68vh] min-h-[360px] overflow-hidden rounded-lg border border-dark-600 bg-dark-950">
-        <div ref={left} onScroll={() => sync(left.current, right.current)} className="w-[68%] shrink-0 overflow-auto border-r-2 border-dark-500">
-          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: 1010 }}>
-            <colgroup>{[34, 52, 230, 58, 58, 122, 122, 92, 66, 96, 80].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-            <thead><tr style={{ height: HEAD }}>{['ID', 'WBS', 'Task name', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Total float', 'Total qty', 'UOM'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+      {edit && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Edit the schedule" data-testid="grid-tools">
+          {([
+            ['Undo', Undo2, () => edit.undo?.(), !edit.undo], ['Redo', Redo2, () => edit.redo?.(), !edit.redo],
+            ['Insert above', ListPlus, () => sel && edit.insert(sel, 'above'), !sel], ['Insert below', Plus, () => sel && edit.insert(sel, 'below'), !sel],
+            ['Delete', Trash2, () => { if (sel) { edit.remove(sel); setSel(null); } }, !sel],
+            ['Move up', ArrowUp, () => sel && edit.move(sel, -1), !sel], ['Move down', ArrowDown, () => sel && edit.move(sel, 1), !sel],
+            ['Outdent', IndentDecrease, () => sel && 'key' in sel && edit.indent(sel.key, -1), !sel || !('key' in sel)], ['Indent', IndentIncrease, () => sel && 'key' in sel && edit.indent(sel.key, 1), !sel || !('key' in sel)],
+            ['New section', FolderPlus, () => edit.addSection(), false],
+          ] as const).map(([t, Icon, on, off]) => <button key={t} type="button" disabled={off} onClick={on} className="flex items-center gap-1.5 rounded-lg border border-dark-600 bg-dark-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-dark-500 hover:bg-dark-800 disabled:opacity-35"><Icon className="h-3.5 w-3.5" />{t}</button>)}
+          <span className="text-xs text-slate-400">{sel ? '' : 'Click a row to select it.'}</span>
+        </div>
+      )}
+      <div ref={box} className="flex h-[68vh] min-h-[360px] overflow-hidden rounded-lg border border-dark-600 bg-dark-950">
+        <div ref={left} onScroll={() => sync(left.current, right.current)} className="shrink-0 overflow-auto" style={{ width: `${split}%` }}>
+          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: 1118 }}>
+            <colgroup>{[34, 52, 230, 60, 72, 122, 122, 92, 92, 66, 96, 80].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+            <thead><tr style={{ height: HEAD }}>{['ID', 'WBS', 'Task name', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Successors', 'Total float', 'Total qty', 'UOM'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>
               {lines.map((l) => (l.kind === 'task'
-                ? <tr key={l.row!.key} style={{ height: H }} data-testid="review-row"><TaskCells l={l} noText={linksText(l.row!.links, (k) => noOf.get(k) ?? 0)} edit={edit} bad={!!marked?.has(l.row!.key)} /></tr>
+                ? <tr key={l.row!.key} style={{ height: H }} data-testid="review-row" data-task="1" aria-selected={isSel(l)} className={isSel(l) ? 'bg-brand-emerald/20' : undefined} onClick={() => edit && setSel({ key: l.row!.key })} onFocus={() => edit && setSel({ key: l.row!.key })}><TaskCells l={l} noText={linksText(l.row!.links, (k) => noOf.get(k) ?? 0)} sucText={sucOf.get(l.row!.key)?.join(', ') ?? ''} edit={edit} bad={!!marked?.has(l.row!.key)} /></tr>
                 : (
-                  <tr key={`${l.kind}-${l.path}`} style={{ height: H }} className={clsx('sec-row font-bold', l.kind === 'project' ? 'bg-brand-emerald/15' : 'bg-dark-800')}>
+                  <tr key={`${l.kind}-${l.path}`} style={{ height: H }} aria-selected={isSel(l)} className={clsx('sec-row font-bold', l.kind === 'project' ? 'bg-brand-emerald/15' : isSel(l) ? 'bg-brand-emerald/25' : 'bg-dark-800')} onClick={() => edit && l.kind === 'section' && setSel({ section: l.path })}>
                     <td className="border-b border-r border-dark-700 px-1 text-right font-mono text-xs">{l.id}</td><td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{l.wbs}</td>
                     <td className="border-b border-r border-dark-700 px-1 text-[13px] text-white" style={{ paddingLeft: 2 + l.level * 10 }}>
                       {l.kind === 'section'
-                        ? <button type="button" className="flex w-full items-center gap-1 text-left" aria-expanded={!closed.has(l.path)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.path)) n.delete(l.path); else n.add(l.path); return n; })}>{closed.has(l.path) ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}<span className="truncate" title={l.name}>{l.name}</span></button>
+                        ? <span className="flex items-center gap-0.5"><button type="button" aria-label={closed.has(l.path) ? `Open ${l.name}` : `Close ${l.name}`} aria-expanded={!closed.has(l.path)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.path)) n.delete(l.path); else n.add(l.path); return n; })}>{closed.has(l.path) ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</button>
+                          {edit ? <Cell className="!block !h-[26px] !py-0 !text-[13px] font-bold" value={l.name} label={`Name of section ${l.wbs}`} onSave={(v) => edit.renameSection(l.path, v)} /> : <span className="truncate" title={l.name}>{l.name}</span>}</span>
                         : <span className="block truncate" title={l.name}>{l.name}</span>}
                     </td>
                     <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.days}</td>
                     <td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.start) : '—'}</td><td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.end) : '—'}</td>
-                    <td colSpan={4} className="border-b border-dark-700" />
+                    <td colSpan={5} className="border-b border-dark-700" />
                   </tr>
                 )))}
             </tbody>
           </table>
         </div>
+        <div role="separator" aria-label="Drag to change the widths" aria-orientation="vertical" className="w-1.5 shrink-0 cursor-col-resize touch-none bg-dark-500 hover:bg-brand-emerald"
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => { const b = box.current?.getBoundingClientRect(); if (b && e.currentTarget.hasPointerCapture(e.pointerId)) setSplit(Math.min(90, Math.max(20, ((e.clientX - b.left) / b.width) * 100))); }} />
         <div ref={right} onScroll={() => sync(right.current, left.current)} className="min-w-0 flex-1 overflow-auto">
           <div style={{ width: W }}>
             <div className="sticky top-0 z-10 border-b border-dark-600 bg-dark-800" style={{ height: HEAD, width: W }}>

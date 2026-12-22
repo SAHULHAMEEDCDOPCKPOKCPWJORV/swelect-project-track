@@ -1,43 +1,25 @@
 /**
- * The project types are the company's own schedules, taken from their PDFs as printed. This repository is public, so
- * they are stored encrypted for a key pair that this app made itself: AES-256-GCM, its key wrapped with RSA-OAEP.
- * The private half exists only in the database (setting `projectTypes.rsa`).
+ * The project types are the company's own schedules, taken from their PDFs as printed. They are not in this (public)
+ * repository: Planning loads them once from a file on the Create page, and they are kept in the database.
  */
-import { constants, createDecipheriv, generateKeyPairSync, privateDecrypt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { getSetting, setSetting } from './db';
 import { HttpError } from './store';
-import { DATA } from './projectTypesData';
 import { DEPARTMENTS, type SessionUser } from '@/lib/types';
 import { isActualsOnly } from '@/lib/types';
-import { checkSchedule, numbersOf, planDates, typeInfo, unpackRows, type PackedType, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
+import { PLAIN_DAYS, checkSchedule, numbersOf, planDates, typeInfo, unpackRows, type PackedType, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
 import type { Activity } from '@/lib/types';
-import type { WorkCalendar } from '@/lib/calendar';
+import { isValidIso, type WorkCalendar } from '@/lib/calendar';
 import { activityKey, computeWeights } from '@/lib/schedule';
 import { hasCatalogLogic } from '@/lib/master';
 
-let cache: PackedType[] | null = null;
+const DATA_KEY = 'projectTypes.data';
 async function load(): Promise<PackedType[]> {
-  if (cache) return cache;
+  const saved = await getSetting<PackedType[] | null>(DATA_KEY, null);
+  if (saved) return saved;
   // Tests and local checks only: a plain file.
-  if (process.env.SWELECT_STORE === 'memory' && process.env.PROJECT_TYPES_FILE) return (cache = JSON.parse(readFileSync(process.env.PROJECT_TYPES_FILE, 'utf8')) as PackedType[]);
-  const saved = await getSetting<{ priv?: string } | null>('projectTypes.rsa', null);
-  if (!saved?.priv || !DATA) return [];
-  const raw = Buffer.from(DATA, 'base64'), n = 384; // wrapped key, iv, tag, data
-  const key = privateDecrypt({ key: saved.priv, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, raw.subarray(0, n));
-  const d = createDecipheriv('aes-256-gcm', key, raw.subarray(n, n + 12));
-  d.setAuthTag(raw.subarray(n + 12, n + 28));
-  return (cache = JSON.parse(gunzipSync(Buffer.concat([d.update(raw.subarray(n + 28)), d.final()])).toString('utf8')) as PackedType[]);
-}
-
-/** The public half (not a secret); the pair is made once. */
-export async function publicKey(): Promise<string> {
-  const saved = await getSetting<{ pub?: string } | null>('projectTypes.rsa', null);
-  if (saved?.pub) return saved.pub;
-  const k = generateKeyPairSync('rsa', { modulusLength: 3072, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
-  await setSetting('projectTypes.rsa', { pub: k.publicKey, priv: k.privateKey });
-  return k.publicKey;
+  if (process.env.SWELECT_STORE === 'memory' && process.env.PROJECT_TYPES_FILE) return JSON.parse(readFileSync(process.env.PROJECT_TYPES_FILE, 'utf8')) as PackedType[];
+  return [];
 }
 
 /** Only an account that can create projects (plan@) sees the project types. */
@@ -76,7 +58,7 @@ export function cleanRows(input: unknown): TypeRow[] {
     const activityId = aid && hasCatalogLogic(aid) && !ids.has(aid) ? aid : undefined; // only IDs of the standard schedule
     if (activityId) ids.add(activityId);
     return {
-      key, on, name, section, ...(activityId ? { activityId } : {}), department: (DEPARTMENTS as readonly string[]).includes(String(x.department)) ? String(x.department) : 'SITE',
+      key, on, name, section, ...(x.top === true ? { top: true } : {}), ...(activityId ? { activityId } : {}), department: (DEPARTMENTS as readonly string[]).includes(String(x.department)) ? String(x.department) : 'SITE',
       days: int(x.days, 0, 3000), offset: int(x.offset ?? 0, 0, 10000), links, scheduleDays: x.scheduleDays == null || !Number.isFinite(Number(x.scheduleDays)) ? null : Number(x.scheduleDays), source: 'dates' as const, quantity: q, uom: text(x.uom, 20),
     };
   });
@@ -97,6 +79,22 @@ export function assertApproved(input: Record<string, unknown>, rows: TypeRow[] |
   const seen = new Map((Array.isArray(input.approvedDates) ? input.approvedDates : []).filter(Array.isArray).map((d) => [Number(d[0]), `${d[1]}|${d[2]}`]));
   if (rows.some((r) => { const d = plan.dates.get(r.key)!; return r.on && seen.get(r.key) !== `${d.start}|${d.end}`; }) || seen.size !== rows.filter((r) => r.on).length)
     throw new HttpError(409, 'The dates changed after they were approved (for example a new holiday). Open the Master Schedule check again and approve it once more.');
+}
+
+/** Load the templates file (it replaces the templates that are there; projects are not touched). */
+export async function saveProjectTypes(input: unknown): Promise<ProjectTypeInfo[]> {
+  if (!Array.isArray(input) || !input.length || input.length > 60) throw new HttpError(400, 'This is not a templates file');
+  const ids = new Set<string>();
+  const list = input.map((t: PackedType) => {
+    const id = text(t?.id, 40), name = text(t?.name, 120), cap = Number(t?.capacityMw);
+    if (!/^[a-z0-9-]+$/.test(id) || ids.has(id) || !name || !(cap > 0) || !isValidIso(t.start) || !isValidIso(t.finish) || !Array.isArray(t.acts) || !t.acts.length || t.acts.some((a) => !Array.isArray(a) || !Array.isArray(a[5]))) throw new HttpError(400, 'This is not a templates file');
+    ids.add(id);
+    const rows = cleanRows(unpackRows(t.acts));
+    if (checkSchedule(rows, planDates(rows, t.start, PLAIN_DAYS)).some((c) => c.level === 'error')) throw new HttpError(400, `The schedule of "${name}" has an error`);
+    return { id, name, capacityMw: cap, projectType: text(t.projectType, 40), start: t.start, finish: t.finish, hasLinks: t.hasLinks === true, refCapacity: Number(t.refCapacity) || cap, ...(t.note ? { note: text(t.note, 600) } : {}), acts: t.acts };
+  });
+  await setSetting(DATA_KEY, list);
+  return list.map(typeInfo);
 }
 
 /** Plain activities with fixed planned dates. The links are not stored: nothing moves by itself in the created project. */

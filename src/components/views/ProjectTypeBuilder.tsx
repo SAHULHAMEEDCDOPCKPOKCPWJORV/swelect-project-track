@@ -1,18 +1,18 @@
 'use client';
 // Create New Project: 1 template → 2 edit → 3 Master Schedule check → 4 approve. Dates follow the links only here;
 // the approved schedule is stored with fixed dates.
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BatteryCharging, Building2, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet, FolderPlus, Layers, Pencil, Plus, RotateCcw, Ruler, Search, ShieldCheck, Sun, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BatteryCharging, Building2, CalendarDays, Check, CheckCircle2, FileSpreadsheet, FolderPlus, Layers, RotateCcw, Ruler, Search, ShieldCheck, Sun, Upload, XCircle } from 'lucide-react';
 import { useApp } from '../AppShell';
 import { Button, Input, SecretInput, Select, Spinner } from '../ui';
-import ScheduleReview, { Cell, type RowEdit } from './ScheduleReview';
+import ScheduleReview, { type RowEdit } from './ScheduleReview';
 import { api } from '@/lib/api';
 import { diffDays, fmt, isValidIso, todayIso } from '@/lib/calendar';
 import { DISTRICTS, STATES, UNION_TERRITORIES } from '@/lib/locations';
 import { PROJECT_STATUSES, PROJECT_TYPES, type Project } from '@/lib/types';
 import { isStandardType, standardType } from '@/lib/standardType';
-import { PLAIN_DAYS, changesFrom, checkSchedule, floatOf, groupRows, linksText, moveStart, outline, parseLinks, planDates, quantityFor, removeRows, scaleToDuration, type ProjectTypeDetail, type ProjectTypeInfo, type TypeDates, type TypeRow } from '@/lib/projectTypes';
+import { LEVEL, PLAIN_DAYS, changesFrom, checkSchedule, floatOf, indentRow, moveRow, moveSection, moveStart, outdentRow, outline, parseLinks, planDates, quantityFor, removeRows, renameSection, scaleToDuration, setSuccessors, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const months = (days: number) => (days / 30.4375).toFixed(1);
@@ -46,6 +46,20 @@ function Steps({ now, go }: { now: number; go?: (n: number) => void }) {
 
 /** Step 1: choose the template by name, kind of project or duration. */
 export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) {
+  const { toast } = useApp();
+  const file = useRef<HTMLInputElement>(null);
+  const [loading, setLoading] = useState(false);
+  const loadFile = async (x?: File) => {
+    if (!x) return;
+    setLoading(true);
+    try {
+      let data: unknown;
+      try { data = JSON.parse(await x.text()); } catch { throw new Error('This is not a templates file'); }
+      const r = await api.loadProjectTypes(data);
+      setTypes(r.types); setErr('');
+      toast(`${r.types.length} templates loaded`);
+    } catch (e) { toast((e as Error).message, 'err'); } finally { setLoading(false); if (file.current) file.current.value = ''; }
+  };
   const [types, setTypes] = useState<ProjectTypeInfo[] | null>(null);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
@@ -73,6 +87,13 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
         <Select className="w-40" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Project model"><option value="">All models</option>{[...new Set(all.map((t) => t.projectType))].map((k) => <option key={k}>{k}</option>)}</Select>
         <Select className="w-44" value={len} onChange={(e) => setLen(e.target.value)} aria-label="Duration"><option value="">Any duration</option><option value="0-150">Up to 150 days</option><option value="151-300">151 to 300 days</option><option value="301-9999">More than 300 days</option></Select>
       </div>
+      <input ref={file} type="file" accept=".json,application/json" className="hidden" aria-label="Templates file" onChange={(e) => loadFile(e.target.files?.[0])} />
+      {types && !types.length && !err && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-solar-amber/50 bg-solar-amber/10 p-4">
+          <span className="mr-auto text-sm text-slate-200"><b className="text-white">Your PDF templates are not loaded yet.</b><br />Choose the file &quot;SWELECT_PDF_templates.json&quot; once. After that they are always here.</span>
+          <Button onClick={() => file.current?.click()} loading={loading}><Upload className="h-4 w-4" />Load templates</Button>
+        </div>
+      )}
       {err && <p className="mb-3 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{err}</p>}
       {!types && <Spinner label="Loading project types…" />}
       {types && [['Your PDF templates', shown.filter((t) => !isStandardType(t.id))] as const, ['Application standard', shown.filter((t) => isStandardType(t.id))] as const].map(([head, list]) => list.length > 0 && (
@@ -96,40 +117,11 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
         </div>
         </div>
       ))}
+        {types && types.length > 0 && <button type="button" className="text-xs font-semibold text-slate-400 underline hover:text-white" onClick={() => file.current?.click()}>Load a newer templates file</button>}
         {types && !shown.length && <p className="text-sm text-slate-400">No template fits. Change the search.</p>}
     </section>
   );
 }
-
-type RowProps = { r: TypeRow; no: number; d: TypeDates | undefined; moved: boolean; critical: boolean; depText: string; filled: boolean; first: boolean; last: boolean; edit: RowEdit; onMove: (key: number, by: -1 | 1) => void; onRemove: (key: number) => void };
-const td = 'border-b border-dark-800 px-1.5 py-1 align-middle';
-const box = '!border-dark-600 !bg-dark-900 !py-1';
-
-const Row = memo(function Row({ r, no, d, moved, critical, depText, filled, first, last, edit, onMove, onRemove }: RowProps) {
-  const act = 'rounded p-1 text-slate-400 hover:bg-dark-700 hover:text-white disabled:opacity-25';
-  return (
-    <tr className={clsx(!r.on && 'opacity-45')} data-testid="type-row">
-      <td className={clsx(td, 'w-8 text-center')}><input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={r.on} onChange={(e) => edit.patch(r.key, { on: e.target.checked })} aria-label={`Include ${r.name}`} /></td>
-      <td className={clsx(td, 'w-9 text-right font-mono text-xs', critical ? 'font-bold text-rose-400' : 'text-slate-400')} title={critical ? 'On the critical path' : undefined}>{no}</td>
-      <td className={clsx(td, 'min-w-[220px]')}><Cell className={box} value={r.name} label={`Name of activity ${no}`} onSave={(v) => edit.patch(r.key, { name: v.slice(0, 300) })} /></td>
-      <td className={clsx(td, 'w-[62px] text-right font-mono text-xs text-slate-400')} title="Duration as printed in the PDF (its own working hours)">{r.scheduleDays == null ? '' : +r.scheduleDays.toFixed(1)}</td>
-      <td className={clsx(td, 'w-[76px]')}><Cell type="number" className={clsx(box, 'text-right font-mono !text-solar-gold')} value={String(r.days)} label={`Duration of activity ${no}`}
-        title="Days from start to finish, both included"
-        onSave={(v) => { const n = Math.round(Number(v)); if (v !== '' && n >= 0 && n <= 3000) edit.patch(r.key, { days: n }); }} /></td>
-      <td className={clsx(td, 'w-[132px]')} data-testid="type-start"><Cell type="date" disabled={!d} className={clsx(box, 'font-mono', moved && '!text-cyan-300')} value={d?.start ?? ''} label={`Start of activity ${no}`} onSave={(v) => edit.start(r.key, v)} /></td>
-      <td className={clsx(td, 'w-[132px]')} data-testid="type-end"><Cell type="date" disabled={!d} className={clsx(box, 'font-mono', moved && '!text-cyan-300')} value={d?.end ?? ''} label={`Finish of activity ${no}`} onSave={(v) => edit.finish(r.key, v)} /></td>
-      <td className={clsx(td, 'min-w-[110px]')}><Cell className={clsx(box, 'font-mono')} value={depText} placeholder={`day ${r.offset + 1}`} label={`Predecessors of activity ${no}`}
-        title={{ pdf: 'Link from the uploaded schedule', match: 'Link taken from the same activity in the 4.4 MW schedule', dates: 'The uploaded schedule has no link here; worked out from its dates', start: 'Starts on a fixed day of the project' }[r.source]} onSave={(v) => edit.links(r.key, v)} /></td>
-      <td className={clsx(td, 'w-[100px]')}><Cell type="number" className={clsx(box, 'text-right font-mono', filled && '!text-emerald-300')} value={r.quantity == null ? '' : String(r.quantity)} placeholder="—" label={`Total quantity of activity ${no}`} onSave={(v) => edit.patch(r.key, { quantity: v === '' ? null : Math.max(0, Number(v)) })} /></td>
-      <td className={clsx(td, 'w-[78px]')}><Cell className={box} list="type-uoms" value={r.uom} placeholder="UOM" label={`Unit of activity ${no}`} onSave={(v) => edit.patch(r.key, { uom: v.trim().slice(0, 20) })} /></td>
-      <td className={clsx(td, 'w-[84px] whitespace-nowrap')}>
-        <button type="button" className={act} disabled={first} onClick={() => onMove(r.key, -1)} aria-label={`Move activity ${no} up`}><ArrowUp className="h-3.5 w-3.5" /></button>
-        <button type="button" className={act} disabled={last} onClick={() => onMove(r.key, 1)} aria-label={`Move activity ${no} down`}><ArrowDown className="h-3.5 w-3.5" /></button>
-        <button type="button" className={clsx(act, 'hover:!text-rose-300')} onClick={() => onRemove(r.key)} aria-label={`Remove activity ${no}`}><Trash2 className="h-3.5 w-3.5" /></button>
-      </td>
-    </tr>
-  );
-});
 
 /** Steps 2 to 4 for the chosen template (`draft:<id>` = go on with the unfinished one). */
 export function ProjectTypeBuilder({ id, onBack }: { id: string; onBack: () => void }) {
@@ -157,11 +149,18 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const [rows, setRows0] = useState<TypeRow[]>(draft?.rows ?? type.rows);
   const [step, setStep] = useState(draft?.step && draft.step < 3 ? draft.step : 1);
   const [ticks, setTicks] = useState<number[]>([]);
-  // Every change takes the approval ticks away: what is approved is always what was looked at last.
-  const setRows = useCallback((fn: (l: TypeRow[]) => TypeRow[]) => { setTicks([]); setRows0(fn); }, []);
+  // Undo and redo, and every change takes the approval ticks away: what is approved is always what was looked at last.
+  const [past, setPast] = useState<TypeRow[][]>([]), [future, setFuture] = useState<TypeRow[][]>([]);
+  const live = useRef({ rows, start: '' }); live.current.rows = rows;
+  const setRows = useCallback((fn: (l: TypeRow[]) => TypeRow[]) => {
+    const now = live.current.rows, next = fn(now);
+    if (next === now) return;
+    setTicks([]); setPast((p) => [...p.slice(-49), now]); setFuture([]);
+    live.current.rows = next; setRows0(next);
+  }, []);
+  const back = () => { const p = past[past.length - 1]; if (!p) return; setTicks([]); setPast(past.slice(0, -1)); setFuture([rows, ...future]); setRows0(p); };
+  const again = () => { const n = future[0]; if (!n) return; setTicks([]); setFuture(future.slice(1)); setPast([...past, rows]); setRows0(n); };
   const setDate = (fn: (x: typeof date) => typeof date) => { setTicks([]); setDate0(fn); };
-  const [filled, setFilled] = useState<Set<number>>(new Set());
-  const [open, setOpen] = useState<Set<string>>(new Set([type.sections[0]]));
   const [marked, setMarked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const nextKey = useRef(Math.max(0, ...rows.map((r) => r.key), ...type.rows.map((r) => r.key)) + 1);
@@ -170,59 +169,109 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const inMonth = new Date(Date.UTC(date.y, date.m, 0)).getUTCDate();
   const start = `${date.y}-${String(date.m).padStart(2, '0')}-${String(Math.min(date.d, inMonth)).padStart(2, '0')}`;
   const plan = useMemo(() => planDates(rows, start, cal), [rows, start, cal]);
-  const base = useMemo(() => planDates(type.rows, start, cal), [type.rows, start, cal]);
   const floats = useMemo(() => floatOf(rows, plan, cal), [rows, plan, cal]);
-  const tree = useMemo(() => outline(rows), [rows]);
-  const noOf = useMemo(() => new Map(tree.filter((l) => l.row).map((l) => [l.row!.key, l.id])), [tree]);
-  const wbsOf = useMemo(() => new Map(tree.filter((l) => !l.row).map((l) => [l.path, l.wbs])), [tree]);
   const diff = useMemo(() => changesFrom(type.rows, rows), [type.rows, rows]);
   const checks = useMemo(() => checkSchedule(rows, plan), [rows, plan]);
-  const live = useRef({ rows, start }); live.current = { rows, start };
+  live.current.start = start;
 
-  const edit: RowEdit = useMemo(() => ({
-    patch: (key, p) => {
-      if (p.name !== undefined && !p.name.trim()) { toast('An activity needs a name', 'err'); return; }
-      setRows((l) => l.map((r) => (r.key === key ? { ...r, ...p } : r)));
-      if ('quantity' in p) setFilled((s) => { if (!s.has(key)) return s; const n = new Set(s); n.delete(key); return n; });
-    },
-    start: (key, iso) => {
-      if (!isValidIso(iso)) return false;
-      const r = moveStart(live.current.rows, key, iso, live.current.start, cal);
-      if ('error' in r) { toast(r.error, 'err'); return false; }
-      setRows(() => r);
-      return true;
-    },
-    finish: (key, iso) => {
-      const d = planDates(live.current.rows, live.current.start, cal).dates.get(key);
-      if (!isValidIso(iso) || !d) return false;
-      if (iso < d.start) { toast('The finish date is before the start date', 'err'); return false; }
-      if (iso === d.start && live.current.rows.find((r) => r.key === key)?.days === 0) return true;
-      // the start stays, so links to the finish (FF, SF) get the same change in their gap
-      const days = Math.max(1, cal.countWorking(d.start, iso));
-      const r = moveStart(live.current.rows.map((x) => (x.key === key ? { ...x, days } : x)), key, d.start, live.current.start, cal);
-      if (!('error' in r)) setRows(() => r);
-      return true;
-    },
-    links: (key, text) => {
-      const { rows: list, start: s } = live.current;
-      const no = new Map(outline(list).filter((l) => l.row).map((l) => [l.id, l.row!.key]));
-      const parsed = parseLinks(text, (n) => no.get(n));
-      if ('error' in parsed) { toast(parsed.error, 'err'); return false; }
-      const next = list.map((r) => (r.key === key ? { ...r, links: parsed.links, source: 'dates' as const } : r));
-      const loop = planDates(next, s, cal).loop;
-      if (loop) { toast(`Not possible: the links go round in a circle (${loop.map((k) => [...no].find(([, x]) => x === k)?.[0]).join(' → ')})`, 'err'); return false; }
-      const d = planDates(list, s, cal).dates.get(key);
-      // cleared: keep the start day it has now
-      setRows(() => (parsed.links.length || !d ? next : next.map((r) => (r.key === key ? { ...r, offset: diffDays(s, d.start) } : r))));
-      return true;
-    },
-  }), [cal, setRows, toast]);
+  /** Text like "5, 8SS+2" → links; the numbers are the IDs of the table. */
+  const read = useCallback((text: string) => {
+    const no = new Map(outline(live.current.rows).filter((l) => l.row).map((l) => [l.id, l.row!.key]));
+    const parsed = parseLinks(text, (n) => no.get(n));
+    if ('error' in parsed) { toast(parsed.error, 'err'); return null; }
+    return parsed.links;
+  }, [toast]);
+  const noLoop = useCallback((next: TypeRow[]) => {
+    const loop = planDates(next, live.current.start, cal).loop;
+    if (!loop) return true;
+    const no = new Map(outline(next).filter((l) => l.row).map((l) => [l.row!.key, l.id]));
+    toast(`Not possible: the links go round in a circle (${loop.map((k) => no.get(k)).join(' → ')})`, 'err');
+    return false;
+  }, [cal, toast]);
+  const clean = (v: string) => v.replace(/[\s›]+/g, ' ').trim().slice(0, 100);
 
-  const sections = useMemo(() => groupRows(rows).map(({ name, rows: list }) => {
-    const on = list.filter((r) => r.on), ds = on.map((r) => plan.dates.get(r.key)).filter(Boolean) as TypeDates[];
-    const s = ds.reduce((a, d) => (!a || d.start < a ? d.start : a), ''), e = ds.reduce((a, d) => (d.end > a ? d.end : a), '');
-    return { name, list, on: on.length, s, e, days: s ? diffDays(s, e) + 1 : 0, qty: on.filter((r) => r.quantity != null).length };
-  }), [rows, plan]);
+  const basic: RowEdit = useMemo(() => {
+    const blank = (section: string, dep: string, to?: number): TypeRow => ({ key: nextKey.current++, name: 'New activity', section, department: dep, days: 5, offset: 0, links: to === undefined ? [] : [{ to, type: 'FS', lag: 0 }], source: 'dates', quantity: null, uom: '', on: true });
+    const under = (r: TypeRow, path: string) => !r.top && (r.section === path || r.section.startsWith(path + LEVEL));
+    const taken = (path: string) => live.current.rows.some((r) => under(r, path));
+    return {
+      patch: (key, p) => {
+        if (p.name !== undefined && !p.name.trim()) { toast('An activity needs a name', 'err'); return; }
+        setRows((l) => l.map((r) => (r.key === key ? { ...r, ...p, ...(p.name !== undefined && r.top ? { section: p.name } : {}) } : r)));
+      },
+      start: (key, iso) => {
+        if (!isValidIso(iso)) return false;
+        const r = moveStart(live.current.rows, key, iso, live.current.start, cal);
+        if ('error' in r) { toast(r.error, 'err'); return false; }
+        setRows(() => r);
+        return true;
+      },
+      finish: (key, iso) => {
+        const d = planDates(live.current.rows, live.current.start, cal).dates.get(key);
+        if (!isValidIso(iso) || !d) return false;
+        if (iso < d.start) { toast('The finish date is before the start date', 'err'); return false; }
+        // the start stays, so links to the finish (FF, SF) get the same change in their gap
+        const days = Math.max(1, cal.countWorking(d.start, iso));
+        const r = moveStart(live.current.rows.map((x) => (x.key === key ? { ...x, days } : x)), key, d.start, live.current.start, cal);
+        if (!('error' in r)) setRows(() => r);
+        return true;
+      },
+      links: (key, text) => {
+        const links = read(text);
+        if (!links) return false;
+        const { rows: list, start: s } = live.current;
+        const next = list.map((r) => (r.key === key ? { ...r, links, source: 'dates' as const } : r));
+        if (!noLoop(next)) return false;
+        const d = planDates(list, s, cal).dates.get(key);
+        // cleared: keep the start day it has now
+        setRows(() => (links.length || !d ? next : next.map((r) => (r.key === key ? { ...r, offset: diffDays(s, d.start) } : r))));
+        return true;
+      },
+      successors: (key, text) => {
+        const links = read(text);
+        if (!links) return false;
+        const next = setSuccessors(live.current.rows, key, links, live.current.start, cal);
+        if (!noLoop(next)) return false;
+        setRows(() => next);
+        return true;
+      },
+      insert: (at, where) => setRows((l) => {
+        const idx = 'key' in at ? [l.findIndex((r) => r.key === at.key)] : l.flatMap((r, i) => (under(r, at.section) ? [i] : []));
+        const i = where === 'above' ? idx[0] : idx[idx.length - 1], near = l[i];
+        if (!near) return l;
+        const row = { ...blank(near.top ? 'New activity' : near.section, near.department, where === 'above' ? l[i - 1]?.key : near.key), top: near.top };
+        return [...l.slice(0, where === 'above' ? i : i + 1), row, ...l.slice(where === 'above' ? i : i + 1)];
+      }),
+      remove: (at) => {
+        const list = live.current.rows, keys = 'key' in at ? [at.key] : list.filter((r) => under(r, at.section)).map((r) => r.key);
+        if (keys.length >= list.length) { toast('A project needs at least one activity', 'err'); return; }
+        if ('section' in at && !confirm(`Delete the section "${at.section}" with its ${keys.length} activities?`)) return;
+        setRows((l) => removeRows(l, new Set(keys), live.current.start, cal));
+      },
+      move: (at, by) => setRows((l) => ('key' in at ? moveRow(l, at.key, by) : moveSection(l, at.section, by))),
+      indent: (key, by) => setRows((l) => {
+        if (by < 0) return outdentRow(l, key);
+        const n = indentRow(l, key);
+        if (n) return n;
+        const name = clean(prompt('Name of the new sub-section') ?? '');
+        return name ? indentRow(l, key, name) ?? l : l;
+      }),
+      renameSection: (path, v) => {
+        const name = clean(v), to = [...path.split(LEVEL).slice(0, -1), name].join(LEVEL);
+        if (!name) return;
+        if (taken(to)) { toast('There is already a section with this name', 'err'); return; }
+        setRows((l) => renameSection(l, path, name));
+      },
+      addSection: () => {
+        const name = clean(prompt('Name of the new section') ?? '');
+        if (!name) return;
+        if (taken(name)) { toast('There is already a section with this name', 'err'); return; }
+        setRows((l) => [...l, blank(name, 'SITE', l[l.length - 1]?.key)]);
+      },
+    };
+  }, [cal, setRows, toast, read, noLoop]);
+  const edit: RowEdit = { ...basic, undo: past.length ? back : undefined, redo: future.length ? again : undefined };
+
   const used = rows.filter((r) => r.on);
   const withQty = used.filter((r) => r.quantity != null).length;
   const critical = used.filter((r) => (floats.get(r.key) ?? 1) <= 0).length;
@@ -240,35 +289,9 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
     const done = new Map<number, { quantity: number | null; uom: string }>();
     for (const r of rows) { const o = by.get(r.key); const q = o && quantityFor(o, cap, type.capacityMw, type.refCapacity); if (q?.quantity != null) done.set(r.key, q); }
     setRows((l) => l.map((r) => (done.has(r.key) ? { ...r, ...done.get(r.key)! } : r)));
-    setFilled(new Set(done.keys()));
     toast(done.size ? `${done.size} quantities worked out for ${cap} MW. Please check them.` : 'This template has no quantities to work from. Please type them.', done.size ? 'ok' : 'err');
   };
-  const addActivity = (section: string) => {
-    const key = nextKey.current++;
-    setRows((l) => {
-      const last = l.map((r) => r.section).lastIndexOf(section), prev = l[last];
-      const row: TypeRow = { key, name: 'New activity', section, department: prev.department, days: 5, offset: 0, links: [{ to: prev.key, type: 'FS', lag: 0 }], source: 'dates', quantity: null, uom: '', on: true };
-      return [...l.slice(0, last + 1), row, ...l.slice(last + 1)];
-    });
-  };
-  const askSection = (old = '') => {
-    const v = prompt(old ? 'New name of the section' : 'Name of the new section', old)?.replace(/\s+/g, ' ').trim().slice(0, 120);
-    if (!v || v === old) return;
-    if (sections.some((s) => s.name.toLowerCase() === v.toLowerCase() && s.name !== old)) { toast('There is already a section with this name', 'err'); return; }
-    if (old) setRows((l) => l.map((r) => (r.section === old ? { ...r, section: v } : r)));
-    else {
-      const key = nextKey.current++;
-      setRows((l) => [...l, { key, name: 'New activity', section: v, department: 'SITE', days: 5, offset: 0, links: l.length ? [{ to: l[l.length - 1].key, type: 'FS', lag: 0 }] : [], source: 'dates', quantity: null, uom: '', on: true }]);
-    }
-    setOpen((o) => new Set([...o, v]));
-  };
-  const remove = useCallback((keys: number[], what: string) => {
-    if (keys.length >= live.current.rows.length) { toast('A project needs at least one activity', 'err'); return; }
-    if (confirm(`Remove ${what}? What follows it is linked to what came before it.`)) setRows((l) => removeRows(l, new Set(keys), live.current.start, cal));
-  }, [cal, setRows, toast]);
-  const removeOne = useCallback((key: number) => remove([key], `"${live.current.rows.find((r) => r.key === key)?.name}"`), [remove]);
-  const move = useCallback((key: number, by: -1 | 1) => setRows((l) => { const i = l.findIndex((r) => r.key === key), j = i + by; if (!l[j] || l[j].section !== l[i].section) return l; const n = [...l]; [n[i], n[j]] = [n[j], n[i]]; return n; }), [setRows]);
-  const reset = () => { if (confirm('Put all activities, durations, links and quantities back to the template?')) { setRows(() => type.rows); setFilled(new Set()); } };
+  const reset = () => { if (confirm('Put all activities, durations, links and quantities back to the template?')) setRows(() => type.rows); };
 
   const same = f.noCode || !f.projectCode.trim() ? [] : projects.filter((p) => (p.projectCode ?? '').toUpperCase() === f.projectCode.trim().toUpperCase());
   const detailsError = () => (!f.name.trim() ? 'Enter the project name' : !f.noCode && !f.projectCode.trim() ? 'Enter the Project ID (e.g. S001PR0210), or tick "No Project ID"'
@@ -292,7 +315,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
       const r = await api.createProject({
         ...rest, capacityMw: cap, projectCode: noCode ? '' : f.projectCode, plannedStartDate: start, projectPassword: pw, scheduleName: type.name, plainDays: pdf,
         approved: true, approvedDates: used.map((x) => { const d = plan.dates.get(x.key)!; return [x.key, d.start, d.end]; }),
-        schedule: rows.map(({ key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays }) => ({ key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays })),
+        schedule: rows.map(({ key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays, top }) => ({ top, key, name, section, department, days, offset, links, quantity, uom, on, activityId, scheduleDays })),
       } as unknown as Partial<Project>);
       writeDraft(null);
       await reloadProjects();
@@ -303,7 +326,6 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
 
   const districts = DISTRICTS[f.state];
   const years = Array.from({ length: 12 }, (_, i) => Number(now.slice(0, 4)) - 2 + i);
-  const allOpen = sections.every((s) => open.has(s.name));
   const summary = (
     <dl className="grid grid-cols-2 gap-3 rounded-lg border border-dark-700 bg-dark-900 p-3 sm:grid-cols-3 xl:grid-cols-6" data-testid="type-summary">
       {[['Starts', fmt(start)], ['Finishes', fmt(plan.finish)], ['Total duration', `${plan.calendarDays} days (${months(plan.calendarDays)} months)`], ['Working days', `${appCal.countWorking(start, plan.finish)} (no holidays)`], ['Activities', `${used.length}${used.length !== rows.length ? ` of ${rows.length}` : ''} · ${withQty} with qty`], ['Critical · milestones', `${critical} · ${milestones}`]].map(([k, v]) => (
@@ -358,49 +380,14 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
         <p className="mt-2 text-xs text-slate-400">Changing the total duration stretches or shortens all activities together. Changing one activity moves every activity that depends on it. Dates move by themselves only here; after the approval they stay fixed.</p>
       </div>
 
-      <div className={card}>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><Layers className="h-4 w-4" />WBS: sections and activities</h3>
+      <div>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><Layers className="h-4 w-4" />Schedule</h3>
           <Button variant="outline" size="sm" onClick={fillQuantities}><Ruler className="h-4 w-4" />Work out quantities for {cap > 0 ? cap : '…'} MW</Button>
-          <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Reset</Button>
-          <Button variant="outline" size="sm" onClick={() => setOpen(allOpen ? new Set() : new Set(sections.map((s) => s.name)))}>{allOpen ? 'Close all' : 'Open all'}</Button>
+          <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Back to the template</Button>
         </div>
-        <p className="mb-3 text-xs text-slate-400">Predecessors: <b className="text-slate-200">5</b> = starts when activity 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF · empty = a fixed day. A typed start date is written into the gap. Duration 0 = milestone. IDs count the section lines too, as in the PDF. Blue dates have moved from the template; a red number is on the critical path.</p>
-        <datalist id="type-uoms">{['Nos', 'No', 'Set', 'Meters', 'Acres', 'Pairs', 'LS', 'kWp'].map((u) => <option key={u} value={u} />)}</datalist>
-        <div className="space-y-2">
-          {sections.map((s) => {
-            const isOpen = open.has(s.name);
-            return (
-              <section key={s.name} className="overflow-hidden rounded-lg border border-dark-700" data-testid="type-section">
-                <div className="flex items-center bg-dark-900 pr-2 hover:bg-dark-800">
-                  <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(s.name)) n.delete(s.name); else n.add(s.name); return n; })} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5 text-left">
-                    {isOpen ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
-                    <span className="mr-auto font-bold text-white"><span className="mr-2 font-mono text-xs text-slate-400">{wbsOf.get(s.name) ?? ''}</span>{s.name}</span>
-                    <span className="font-mono text-xs text-slate-300">{s.on} activities · {s.qty} with quantity</span>
-                    {s.s && <span className="font-mono text-xs text-solar-gold">{fmt(s.s)} – {fmt(s.e)} · {s.days} days</span>}
-                  </button>
-                  <button type="button" className="rounded p-1.5 text-slate-400 hover:text-white" onClick={() => askSection(s.name)} aria-label={`Rename section ${s.name}`}><Pencil className="h-3.5 w-3.5" /></button>
-                  <button type="button" className="rounded p-1.5 text-slate-400 hover:text-rose-300" onClick={() => remove(s.list.map((r) => r.key), `section "${s.name}" with its ${s.list.length} activities`)} aria-label={`Remove section ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-                {isOpen && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1110px] text-sm">
-                      <thead><tr className="text-left text-xs text-slate-400">{['', 'ID', 'Activity', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Total qty', 'UOM', ''].map((h, j) => <th key={j} className="border-b border-dark-700 px-2 py-2 font-semibold">{h}</th>)}</tr></thead>
-                      <tbody>
-                        {s.list.map((r, j) => {
-                          const d = plan.dates.get(r.key), b = base.dates.get(r.key);
-                          return <Row key={r.key} r={r} no={noOf.get(r.key)!} d={d} moved={!b || !d || b.start !== d.start || b.end !== d.end} critical={r.on && (floats.get(r.key) ?? 1) <= 0} depText={linksText(r.links, (k) => noOf.get(k) ?? 0)} filled={filled.has(r.key)} first={!j} last={j === s.list.length - 1} edit={edit} onMove={move} onRemove={removeOne} />;
-                        })}
-                      </tbody>
-                    </table>
-                    <button type="button" onClick={() => addActivity(s.name)} className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-emerald-300 hover:text-emerald-200"><Plus className="h-4 w-4" />Add an activity</button>
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-        <Button variant="outline" size="sm" className="mt-3" onClick={() => askSection()}><Plus className="h-4 w-4" />Add a section</Button>
+        <p className="mb-3 text-xs text-slate-400">Every cell can be changed; Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
+        <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} edit={edit} />
       </div>
       {nav('Templates', 'Check the Master Schedule')}
       </>)}
