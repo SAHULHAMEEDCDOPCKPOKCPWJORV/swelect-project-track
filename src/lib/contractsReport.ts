@@ -4,7 +4,7 @@
 // and the register of every PO, invoice and payment with its number and date.
 import type { Activity, Project } from './types';
 import { isAdvance, type ContractPackage, type ContractPayment } from './contracts';
-import { boardRow, boardTotals, byVendor } from './contractBoard';
+import { boardRow, boardTotals, byVendor, eligibility } from './contractBoard';
 import { finishPdf, fileSafe, newPdf, nextPage, type PdfSession } from './pdfKit';
 import { pdfPicture, sheetPicture, vendorGraphPng } from './pageCharts';
 import { finishWorkbook, newWorkbook } from './exportExcel';
@@ -22,6 +22,8 @@ export function rowsOf(x: ContractsCtx) {
   const advance = (id: string) => x.payments.filter((e) => e.packageId === id && isAdvance(e)).reduce((s, e) => s + e.amount, 0);
   return { vendors: byVendor(rows, x.activities), total: boardTotals(rows, x.activities), advance };
 }
+/** "Eligible — Needs 10.0% progress, now 84.0%"; '' when it cannot be judged. */
+const statusOf = (r: Parameters<typeof eligibility>[0]) => ((e) => (e ? `${e.ok ? 'Eligible' : 'Not eligible'} — ${e.why}` : ''))(eligibility(r));
 const isNa = (v: string) => /^n\/?a$/i.test(v.trim());
 /** One graph with a row per vendor (for a single slide); long lists of contracts are shown as a count. */
 export function vendorGraph(x: ContractsCtx): string | null {
@@ -64,22 +66,22 @@ export function addContractSheets(wb: any, x: ContractsCtx, prefix = '') {
   };
 
   const ws = wb.addWorksheet(`${prefix}Vendor-wise contracts`.slice(0, 31));
-  title(ws, 'Vendor-wise contracts', 11);
+  title(ws, 'Vendor-wise contracts', 12);
   ws.addRow([]);
-  style(ws.addRow(['S.No', 'Vendor', 'Contract', 'Progress %', 'PO value', 'Work done', 'Eligible', 'Invoiced', 'Paid', 'of which advance', 'Balance']), true);
+  style(ws.addRow(['S.No', 'Vendor', 'Contract', 'Progress %', 'PO value', 'Work done', 'Eligible', 'Invoiced', 'Paid', 'of which advance', 'Balance', 'Eligible as per actual progress']), true);
   let sn = 0;
   for (const v of vendors) for (const r of v.rows) {
     const adv = advance(r.pkg.id);
-    const row = ws.addRow([++sn, r.vendor, r.pkg.name, r.progressPct, r.po, r.workDone, r.eligible, r.invoiced, r.paid, adv || null, r.balance]);
+    const row = ws.addRow([++sn, r.vendor, r.pkg.name, r.progressPct, r.po, r.workDone, r.eligible, r.invoiced, r.paid, adv || null, r.balance, statusOf(r)]);
     [5, 6, 7, 8, 9, 10, 11].forEach((c) => (row.getCell(c).numFmt = INR));
     row.getCell(4).numFmt = '0.0"%"';
     style(row);
   }
-  const tr = ws.addRow([null, `Total — ${vendors.length} vendors`, `${vendors.reduce((s, v) => s + v.rows.length, 0)} contracts`, total.progressPct, total.po, total.workDone, total.eligible, total.invoiced, total.paid, null, total.balance]);
+  const tr = ws.addRow([null, `Total — ${vendors.length} vendors`, `${vendors.reduce((s, v) => s + v.rows.length, 0)} contracts`, total.progressPct, total.po, total.workDone, total.eligible, total.invoiced, total.paid, null, total.balance, null]);
   [5, 6, 7, 8, 9, 11].forEach((c) => (tr.getCell(c).numFmt = INR));
   tr.getCell(4).numFmt = '0.0"%"';
   style(tr, false, 'FFE2E8F0');
-  ws.columns.forEach((c: { width?: number }, i: number) => (c.width = [7, 26, 40, 12, 18, 18, 18, 18, 18, 16, 18][i]));
+  ws.columns.forEach((c: { width?: number }, i: number) => (c.width = [7, 26, 40, 12, 18, 18, 18, 18, 18, 16, 18, 34][i]));
 
   const imgs = contractGraphs(x);
   if (imgs.length) {
@@ -136,7 +138,7 @@ export async function drawContractsPdf(s: PdfSession, x: ContractsCtx) {
   const body = vendors.flatMap((v) => v.rows.map((r) => {
     const adv = advance(r.pkg.id);
     return [clean(r.vendor), clean(r.pkg.name) + (pos(r.pkg.id, 'po') ? `\n${pos(r.pkg.id, 'po').split('\n').map((l) => `PO ${l}`).join('\n')}` : ''),
-      r.progressPct == null ? '-' : `${r.progressPct.toFixed(1)}%`, inr(r.po), inr(r.workDone), inr(r.eligible),
+      r.progressPct == null ? '-' : `${r.progressPct.toFixed(1)}%`, inr(r.po), inr(r.workDone), inr(r.eligible) + (statusOf(r) ? `\n${clean(statusOf(r))}` : ''),
       inr(r.invoiced) + (pos(r.pkg.id, 'invoice') ? `\n${pos(r.pkg.id, 'invoice')}` : ''),
       inr(r.paid) + (adv ? `\n(Advance ${inr(adv)})` : '') + (pos(r.pkg.id, 'payment') ? `\n${pos(r.pkg.id, 'payment')}` : ''),
       inr(r.balance)];

@@ -10,7 +10,7 @@ import VendorGraph from './VendorGraph';
 import type { Activity } from '@/lib/types';
 import type { ContractPackage, ContractPayment } from '@/lib/contracts';
 import { isAdvance, pct, rupees } from '@/lib/contracts';
-import { boardRow, boardTotals, byVendor, shortRupees } from '@/lib/contractBoard';
+import { boardRow, boardTotals, byVendor, eligibility, eligibleSplit, shortRupees } from '@/lib/contractBoard';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
 
 type Field = 'contractValue' | 'eligible' | 'invoiced' | 'paid';
@@ -35,6 +35,7 @@ export default function ContractBoard({ packages, activities, entries = [], canE
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
+  const split = useMemo(() => eligibleSplit(rows), [rows]);
   // serial no. of each contract, the same in the graph and the table
   const sno = useMemo(() => new Map(vendors.flatMap((v) => v.rows).map((r, i) => [r.pkg.id, i + 1])), [vendors]);
   // POs, invoices and payments of each contract, oldest date first (no date last)
@@ -61,7 +62,7 @@ export default function ContractBoard({ packages, activities, entries = [], canE
       <VendorGraph vendors={vendors} sno={sno} />
 
 
-      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Eligible, Invoiced, Paid, the vendor, or a PO no. / PO date to enter / change it. Work done = PO value × Progress %. Eligible = payable now as per the payment terms. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Work done = PO value × Progress %. Eligible = payable now as per the payment terms. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
+      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Eligible, Invoiced, Paid, the vendor, or a PO no. / PO date to enter / change it. Work done = PO value × Progress %. Eligible / Not eligible: the actual progress % has or has not reached the share of the PO value to be paid. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Work done = PO value × Progress %. Eligible / Not eligible: the actual progress % has or has not reached the share of the PO value to be paid. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
         right={canEdit ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => onAdd('vendor')}><UserPlus className="h-4 w-4" />Add vendor</Button><Button size="sm" onClick={() => onAdd('contract')}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}>
         <div className="overflow-x-auto">
           <table className={clsx(tableCls, '[&_td]:px-2 [&_td]:text-sm [&_th]:px-2 [&_th]:text-xs')} data-testid="vendor-table">
@@ -92,7 +93,7 @@ export default function ContractBoard({ packages, activities, entries = [], canE
                     <td className={clsx(td, 'min-w-[120px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
                     <td className={clsx(td, num, 'text-cyan-300')} title="PO value × progress %">{rupees(r.workDone)}</td>
-                    <td className={clsx(td, num, 'text-pink-300')}><Editable kind="money" align="right" value={r.eligible} canEdit={canEdit} label={`Eligible amount of ${r.pkg.name}`} display={rupees(r.eligible)} onCommit={(x) => onAmount(r.pkg, 'eligible', x as number | null)} /></td>
+                    <td className={clsx(td, num, 'text-pink-300')}><Editable kind="money" align="right" value={r.eligible} canEdit={canEdit} label={`Eligible amount of ${r.pkg.name}`} display={rupees(r.eligible)} onCommit={(x) => onAmount(r.pkg, 'eligible', x as number | null)} /><EligibleTag e={eligibility(r)} /></td>
                     <td className={clsx(td, num, 'align-top text-blue-300')}>
                       <Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} />
                       <AmountLines list={byKind.invoice.get(r.pkg.id)} testId="contract-invoices" />
@@ -117,7 +118,9 @@ export default function ContractBoard({ packages, activities, entries = [], canE
                 <td className={clsx(td, 'min-w-[120px]')}><ProgressCell v={t.progressPct} /></td>
                 <td className={clsx(td, num)}>{rupees(t.po)}</td>
                 <td className={clsx(td, num, 'text-cyan-300')}>{rupees(t.workDone)}</td>
-                <td className={clsx(td, num, 'text-pink-300')}>{rupees(t.eligible)}</td>
+                <td className={clsx(td, num, 'text-pink-300')}>{rupees(t.eligible)}
+                  {split.yesCount + split.noCount > 0 && <div className="mt-1 space-y-0.5 text-xs" data-testid="eligible-split"><div className="text-emerald-300">Eligible ({split.yesCount}): {shortRupees(split.yes)}</div><div className="text-rose-300">Not eligible ({split.noCount}): {shortRupees(split.no)}</div></div>}
+                </td>
                 <td className={clsx(td, num, 'text-blue-300')}>{rupees(t.invoiced)}</td>
                 <td className={clsx(td, num, 'text-emerald-300')}>{rupees(t.paid)}</td>
                 <td className={clsx(td, num, 'text-solar-gold')}>{rupees(t.balance)}</td>
@@ -170,6 +173,17 @@ function AmountLines({ list, testId }: { list?: ContractPayment[]; testId: strin
           <div className="whitespace-nowrap font-mono text-slate-400">{e.paidOn ? dmy(e.paidOn) : 'date not given'} · <span className="text-slate-200">{rupees(e.amount)}</span>{isAdvance(e) && <span className="ml-1 text-amber-300">(Advance)</span>}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Eligible / Not eligible as per the actual progress, with the reason. */
+function EligibleTag({ e }: { e: ReturnType<typeof eligibility> }) {
+  if (!e) return null;
+  return (
+    <div className="mt-1 text-right font-sans" data-testid="eligible-tag">
+      <span className={clsx('inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ring-1', e.ok ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/50' : 'bg-rose-500/15 text-rose-300 ring-rose-400/50')}>{e.ok ? 'Eligible' : 'Not eligible'}</span>
+      <div className="ml-auto mt-0.5 max-w-[150px] whitespace-normal text-[11px] font-normal leading-tight text-slate-400">{e.why}</div>
     </div>
   );
 }

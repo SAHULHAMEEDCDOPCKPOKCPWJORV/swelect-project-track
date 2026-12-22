@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Info, Users, X } from 'lucide-react';
 import { Card } from '../ui';
 import { pct, rupees } from '@/lib/contracts';
-import { shortRupees, type BoardRow, type VendorRow } from '@/lib/contractBoard';
+import { eligibility, shortRupees, type BoardRow, type VendorRow } from '@/lib/contractBoard';
 
 const COL = { po: '#94a3b8', workDone: '#06b6d4', eligible: '#ec4899', invoiced: '#3b82f6', paid: '#10b981', balance: '#f59e0b' };
 const AMOUNTS = [['po', 'PO value'], ['workDone', 'Work done'], ['eligible', 'Eligible'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['balance', 'Balance']] as const;
@@ -40,7 +40,7 @@ function explain(v: VendorRow, k: Key): { title: string; value: string; lines: s
       return { title: 'Eligible', value: R(v.eligible), lines: [
         'Amount payable now as per the payment terms of the contract (entered in the table).',
         ...(v.po && v.eligible != null ? [`${pct((v.eligible / v.po) * 100)} of the PO value.`] : []),
-        ...(v.eligible != null && v.workDone != null ? [`Work done so far is worth ${shortRupees(v.workDone)}.`] : []),
+        ...((e) => (e ? [`${e.ok ? 'Eligible' : 'Not eligible'} as per the actual progress: ${e.why}.`] : []))(eligibility(v)),
       ] };
     case 'invoiced':
       return { title: 'Invoiced', value: R(v.invoiced), lines: [
@@ -123,6 +123,7 @@ export default function VendorGraph({ vendors, sno }: { vendors: VendorRow[]; /*
 
 function ContractRow({ v, n: sn, max, sel, onTap, onClose }: { v: VendorRow; n: number; max: number; sel: Key | null; onTap: (k: Key) => void; onClose: () => void }) {
   const p = v.progressPct;
+  const el = eligibility(v);
   // only the amounts that are entered; the balance bar only when something is paid (before that it is just the PO value)
   const amounts = AMOUNTS.filter(([k]) => v[k] != null && (k !== 'balance' || v.paid != null));
   return (
@@ -150,9 +151,10 @@ function ContractRow({ v, n: sn, max, sel, onTap, onClose }: { v: VendorRow; n: 
               className={`grid w-full grid-cols-[82px_minmax(0,1fr)] items-center gap-2 rounded-md px-1 text-left transition hover:bg-dark-800 ${sel === k ? 'bg-dark-800 ring-1 ring-slate-400/50' : ''}`}>
               <span className="text-xs font-semibold text-slate-400">{n}</span>
               <div className="flex min-h-5 min-w-0 items-center gap-2">
-                {/* bar scaled to the room left after its amount, so the amount always fits at the end of the bar (phones too) */}
-                {w > 0 && <div className="h-4 shrink-0 rounded-md" style={{ width: `max(6px, calc((100% - 5.75rem) * ${w / 100}))`, background: k === 'balance' && a < 0 ? '#f43f5e' : COL[k] }} />}
+                {/* bar scaled to the room left after its amount, and Eligible / Not eligible, so they always fit at the end of the bar (phones too) */}
+                {w > 0 && <div className="h-4 shrink-0 rounded-md" style={{ width: `max(6px, calc((100% - 11rem) * ${w / 100}))`, background: k === 'balance' && a < 0 ? '#f43f5e' : COL[k] }} />}
                 <span className="shrink-0 font-mono text-[15px] font-extrabold tabular-nums text-white">{shortRupees(a)}</span>
+                {k === 'eligible' && el && <span className={`shrink-0 text-xs font-bold ${el.ok ? 'text-emerald-300' : 'text-rose-300'}`} title={el.why}>{el.ok ? 'Eligible' : 'Not eligible'}</span>}
               </div>
             </button>
           );

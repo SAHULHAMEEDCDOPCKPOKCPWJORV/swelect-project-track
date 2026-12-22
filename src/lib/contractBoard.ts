@@ -117,3 +117,27 @@ export function moneyTicks(max: number): number[] {
   const n = Math.max(1, Math.ceil(max / step));
   return Array.from({ length: n + 1 }, (_, i) => i * step);
 }
+
+/**
+ * Is the payment supported by the actual progress in the Master Schedule?
+ *  - eligible amount entered: progress % must have reached (eligible amount ÷ PO value);
+ *  - not entered: there must be work done that is not paid yet.
+ * null when it cannot be judged (no PO value or no activities linked).
+ */
+export function eligibility(r: Pick<BoardRow, 'po' | 'progressPct' | 'workDone' | 'eligible' | 'paid'>): { ok: boolean; needPct: number | null; why: string } | null {
+  if (!r.po || r.progressPct == null) return null;
+  const now = `${r.progressPct.toFixed(1)}%`;
+  if (r.eligible != null) {
+    const need = round2((r.eligible / r.po) * 100);
+    return { ok: r.progressPct > 0 && r.progressPct >= need, needPct: need, why: `Needs ${need.toFixed(1)}% progress, now ${now}` };
+  }
+  const due = round2((r.workDone ?? 0) - (r.paid ?? 0));
+  return { ok: due > 0, needPct: null, why: r.progressPct <= 0 ? 'No progress yet' : due > 0 ? `Work done but not paid: ${shortRupees(due)}` : 'Work done is already paid' };
+}
+/** The entered eligible amounts split by whether the actual progress supports them. */
+export function eligibleSplit(rows: BoardRow[]) {
+  const pick = (ok: boolean) => rows.filter((r) => r.eligible != null && eligibility(r)?.ok === ok);
+  const sum = (xs: BoardRow[]) => round2(xs.reduce((s, r) => s + (r.eligible ?? 0), 0));
+  const y = pick(true), n = pick(false);
+  return { yes: sum(y), no: sum(n), yesCount: y.length, noCount: n.length };
+}

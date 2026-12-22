@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardRow, boardTotals, byVendor, moneyTicks, shortRupees, weightedProgress } from '../../src/lib/contractBoard';
+import { boardRow, boardTotals, byVendor, eligibility, eligibleSplit, moneyTicks, shortRupees, weightedProgress } from '../../src/lib/contractBoard';
 
 const act = (id: string, sNo: number, progressPercent: number, weightage: number) => ({ activityId: id, sNo, progressPercent, weightage, section: 'CIVIL' }) as never;
 const acts = [act('A', 1, 100, 3), act('B', 2, 0, 1), act('C', 3, 50, 0), act('D', 4, 20, 1)];
@@ -63,4 +63,19 @@ test('graph scale uses round ₹ steps', () => {
   assert.deepEqual(moneyTicks(100000), [0, 25000, 50000, 75000, 100000]);
   assert.deepEqual(moneyTicks(350000), [0, 100000, 200000, 300000, 400000]);
   assert.deepEqual(moneyTicks(45000), [0, 20000, 40000, 60000]);
+});
+
+test('eligible only when the actual progress has reached the share to be paid', () => {
+  const row = (progressPct: number | null, eligible: number | null, paid: number | null = null, po: number | null = 1000) => ({ po, progressPct, eligible, paid, workDone: po == null ? null : (po * (progressPct ?? 0)) / 100 });
+  assert.equal(eligibility(row(84, 100))?.ok, true); // 10 % advance, 84 % done
+  assert.equal(eligibility(row(10, 100))?.ok, true); // exactly reached
+  assert.equal(eligibility(row(9.9, 100))?.ok, false);
+  assert.equal(eligibility(row(97.16, 1000))?.ok, false); // 100 % claimed, not finished
+  assert.equal(eligibility(row(0, 200))?.ok, false);
+  assert.equal(eligibility(row(null, 100)), null); // no activities linked
+  assert.equal(eligibility(row(50, 100, null, null)), null); // no PO value
+  assert.equal(eligibility(row(50, null, 200))?.ok, true); // amount not entered: work done 500, paid 200
+  assert.equal(eligibility(row(50, null, 500))?.ok, false);
+  const mk = (id: string, ids: string[], eligible: number) => boardRow({ ...pkg(id, 'V', ids, { contractValue: 1000 }), eligible }, acts);
+  assert.deepEqual(eligibleSplit([mk('x', ['A'], 1000), mk('y', ['B'], 200)]), { yes: 1000, no: 200, yesCount: 1, noCount: 1 });
 });
