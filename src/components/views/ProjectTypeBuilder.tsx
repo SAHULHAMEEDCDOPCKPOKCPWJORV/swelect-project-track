@@ -51,6 +51,7 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
   const [loading, setLoading] = useState(false);
   const loadFile = async (x?: File) => {
     if (!x) return;
+    if (/\.pdf$/i.test(x.name)) { toast('Please choose the file SWELECT_PDF_templates.json, not a PDF', 'err'); return; }
     setLoading(true);
     try {
       let data: unknown;
@@ -87,7 +88,7 @@ export function ProjectTypePicker({ onPick }: { onPick: (id: string) => void }) 
         <Select className="w-40" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Project model"><option value="">All models</option>{[...new Set(all.map((t) => t.projectType))].map((k) => <option key={k}>{k}</option>)}</Select>
         <Select className="w-44" value={len} onChange={(e) => setLen(e.target.value)} aria-label="Duration"><option value="">Any duration</option><option value="0-150">Up to 150 days</option><option value="151-300">151 to 300 days</option><option value="301-9999">More than 300 days</option></Select>
       </div>
-      <input ref={file} type="file" accept=".json,application/json" className="hidden" aria-label="Templates file" onChange={(e) => loadFile(e.target.files?.[0])} />
+      <input ref={file} type="file" className="hidden" aria-label="Templates file" onChange={(e) => loadFile(e.target.files?.[0])} />
       {types && !types.length && !err && (
         <button type="button" disabled={loading} onClick={() => file.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); }}
           className="flex w-full flex-col items-center gap-3 rounded-xl border-2 border-dashed border-brand-emerald bg-brand-emerald/10 px-6 py-14 text-center hover:bg-brand-emerald/20" data-testid="load-templates">
@@ -348,7 +349,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
       <Steps now={step} go={go} />
       {type.note && step < 3 && <p className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-200" data-testid="note"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{type.note}</p>}
       {step === 1 && (<>
-      <div><h2 className="text-lg font-bold text-white">{type.name}</h2><p className="text-xs text-slate-400">{isStandardType(type.id) ? 'The standard activities of SWELECT' : `Exactly as in the PDF: ${type.activities} activities, ${fmt(type.start)} to ${fmt(type.finish)}, ${type.capacityMw} MW.${type.hasLinks ? '' : ' This PDF prints no predecessors; the links were worked out so that they give its dates.'}`}</p></div>
+      <div><h2 className="text-lg font-bold text-white">{type.name}</h2><p className="text-xs text-slate-400">{isStandardType(type.id) ? 'The standard activities of SWELECT' : `From the PDF, with its baseline dates: ${type.activities} activities, ${fmt(type.start)} to ${fmt(type.finish)}, ${type.capacityMw} MW.${type.hasLinks ? '' : ' This PDF prints no predecessors; the links were worked out so that they give its dates.'}`}</p></div>
 
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-2">

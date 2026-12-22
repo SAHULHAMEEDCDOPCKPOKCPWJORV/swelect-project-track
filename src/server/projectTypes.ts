@@ -3,6 +3,7 @@
  * repository: Planning loads them once from a file on the Create page, and they are kept in the database.
  */
 import { readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import { getSetting, setSetting } from './db';
 import { HttpError } from './store';
 import { DEPARTMENTS, type SessionUser } from '@/lib/types';
@@ -15,8 +16,9 @@ import { hasCatalogLogic } from '@/lib/master';
 
 const DATA_KEY = 'projectTypes.data';
 async function load(): Promise<PackedType[]> {
-  const saved = await getSetting<PackedType[] | null>(DATA_KEY, null);
-  if (saved) return saved;
+  // plain, or packed (brotli, base64) when it was put in the database directly
+  const saved = await getSetting<PackedType[] | { br: string } | null>(DATA_KEY, null);
+  if (saved) return Array.isArray(saved) ? saved : (JSON.parse(brotliDecompressSync(Buffer.from(saved.br, 'base64')).toString('utf8')) as PackedType[]);
   // Tests and local checks only: a plain file.
   if (process.env.SWELECT_STORE === 'memory' && process.env.PROJECT_TYPES_FILE) return JSON.parse(readFileSync(process.env.PROJECT_TYPES_FILE, 'utf8')) as PackedType[];
   return [];
