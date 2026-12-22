@@ -1,0 +1,6 @@
+[{"id":"sample","name":"Sample 2 MW","capacityMw":2,"projectType":"Solar EPC","start":"2027-06-01","finish":"2027-06-20","hasLinks":true,"refCapacity":4,"acts":[
+["Survey","LAND","LAND",5,0,[],3,null,"",3],
+["Drawings","ENGINEERING","ENG",4,null,[[0,"FS",0]],0,1,"No",2],
+["Module supply","PROCUREMENT","PRO",6,null,[[1,"FS",1]],0,1000,"Nos",5],
+["Cable supply","PROCUREMENT","PRO",3,null,[[1,"SS",2]],1,null,"",2,[400,"Meters"]],
+["Handover","HANDOVER","COMM",0,null,[[2,"FS",0],[3,"FS",0]],2,null,"",0]]}]

@@ -6,6 +6,7 @@ import clsx from 'clsx';
 import { useApp, statusPill } from '../AppShell';
 import { Button, C, Modal, Input, SecretInput, Select, Empty, SERIES, Field } from '../ui';
 import { PageHeader } from '../Brand';
+import { ProjectTypeBuilder, ProjectTypePicker } from './ProjectTypeBuilder';
 import { api } from '@/lib/api';
 import type { Project } from '@/lib/types';
 import { PROJECT_STATUSES, PROJECT_TYPES, bypassesProjectLock, isActualsOnly, isViewOnly } from '@/lib/types';
@@ -18,7 +19,7 @@ const STATUS_COL: Record<string, string> = { Planning: C.violet, 'In Progress': 
 const TYPE_LABEL: Record<string, string> = { 'Solar EPC': 'Solar EPC (Engineering, Procurement & Construction)', 'Solar IPP': 'Solar IPP (Independent Power Producer)', BESS: 'BESS (Battery Energy Storage System)', Rooftop: 'Rooftop (Rooftop Solar)' };
 
 export default function ProjectsView({ notice }: { notice?: string } = {}) {
-  const { projects, groupOrder, groupSeq, groupTotals, summaries, user, openProject, reloadProjects, toast, project: current, cal } = useApp();
+  const { projects, groupOrder, groupSeq, groupTotals, summaries, user, openProject, reloadProjects, toast, project: current, cal, setView } = useApp();
   const [editing, setEditing] = useState<Project | null | 'new'>(null);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
@@ -205,7 +206,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                 ))}
               </div>
             </div>
-            {canCreate && <Button onClick={() => setEditing('new')} className="shadow-lg shadow-emerald-500/30"><Plus className="h-4 w-4" />Create New Project</Button>}
+            {canCreate && <Button onClick={() => setView('setup')} className="shadow-lg shadow-emerald-500/30"><Plus className="h-4 w-4" />Create New Project</Button>}
           </div>
 
           {projects.length > 0 && (
@@ -461,14 +462,22 @@ export function ProjectSetupPage() {
   const [mode, setMode] = useState<'edit' | 'new'>('new');
   const target = mode === 'edit' ? project : null;
   const [pwOpen, setPwOpen] = useState(false);
+  // New project: first the type (one of the uploaded schedules, or the standard schedule), then its details.
+  const [typeId, setTypeId] = useState<string | null>(null);
+  const canPick = user.canEdit && !isActualsOnly(user);
+  const step = target ? 'form' : !canPick || typeId === 'standard' ? 'form' : typeId ? 'builder' : 'pick';
+  const back = () => { setTypeId(null); window.scrollTo({ top: 0 }); };
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <PageHeader title={target ? 'Project Setup' : 'Create New Project'} badge={target ? `${target.capacityMw} MW` : `${STANDARD_COUNT} Work Packages`} subtitle="Master parameters, location hierarchy and working calendar"
+    <div className={clsx('mx-auto space-y-4', step === 'form' ? 'max-w-4xl' : 'max-w-7xl')}>
+      <PageHeader title={target ? 'Project Setup' : 'Create New Project'} badge={target ? `${target.capacityMw} MW` : undefined} subtitle={target ? 'Master parameters, location hierarchy and working calendar' : 'Choose a project type, change its details, then add it to Project Storage'}
         right={project && user.canEdit && (mode === 'edit'
           ? <div className="flex gap-2"><Button variant="outline" onClick={() => setPwOpen(true)}><KeyRound className="h-4 w-4" />{project.locked ? 'Project password' : 'Set project password'}</Button><Button variant="outline" onClick={() => setMode('new')}><Plus className="h-4 w-4" />New project</Button></div>
           : <Button variant="outline" onClick={() => setMode('edit')}><Pencil className="h-4 w-4" />Edit {project.name}</Button>)} />
-      <div className="rounded-2xl border border-dark-700 bg-[#0b111c] p-6">
-        <SetupForm key={`${mode}-${target?.id ?? 'new'}`} project={target} onDone={() => setMode('edit')} />
+      <div className="rounded-2xl border border-dark-700 bg-[#0b111c] p-4 sm:p-6">
+        {step === 'pick' && <ProjectTypePicker onPick={(t) => { setTypeId(t); window.scrollTo({ top: 0 }); }} onStandard={() => setTypeId('standard')} standardCount={STANDARD_COUNT} />}
+        {step === 'builder' && <ProjectTypeBuilder key={typeId} id={typeId!} onBack={back} />}
+        {step === 'form' && !target && canPick && <Button variant="outline" className="mb-4" onClick={back}>← Project types</Button>}
+        {step === 'form' && <SetupForm key={`${mode}-${target?.id ?? 'new'}`} project={target} onDone={() => (target || !canPick ? setMode('edit') : back())} />}
       </div>
       {pwOpen && project && <ProjectPasswordModal project={project} onClose={() => setPwOpen(false)} />}
     </div>

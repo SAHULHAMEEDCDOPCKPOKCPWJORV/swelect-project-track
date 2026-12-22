@@ -9,6 +9,7 @@ import { getSetting } from './db';
 import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
+import { activitiesFromRows, assertCanCreate, cleanRows } from './projectTypes';
 
 export async function calendar() {
   const hs = await getStore().listHolidays();
@@ -114,13 +115,16 @@ export async function createProject(u: SessionUser, input: Record<string, unknow
   await assertCodeFree(p, { shareCode: input.shareCode });
   const cal = await calendar();
   const includePo = input.includePo === true || input.includePo === 'true';
-  let acts = generateFromMaster(p.id, p.plannedStartDate, cal, u.email, includePo);
-  const target = targetOf(input);
+  // Made from a project type on the Create page: its own activities, durations and quantities.
+  const fromType = input.schedule !== undefined;
+  if (fromType) assertCanCreate(u);
+  let acts = fromType ? activitiesFromRows(p.id, cleanRows(input.schedule), p.plannedStartDate, cal, u.email) : generateFromMaster(p.id, p.plannedStartDate, cal, u.email, includePo);
+  const target = fromType ? null : targetOf(input);
   if (target) acts = fitSchedule(acts, cal, p.plannedStartDate, target).map((a) => ({ ...a, baselineStartDate: a.plannedStartDate, baselineEndDate: a.plannedEndDate }));
   p.plannedEndDate = acts.map((a) => a.plannedEndDate).sort().pop()!;
   await store.saveProject(p);
   await store.upsertActivities(acts);
-  await store.addAudit([audit(u, { action: 'PROJECT_CREATED', projectId: p.id, projectName: p.name, newValue: `${p.capacityMw} MW, ${acts.length} activities${includePo ? ' (PO section on)' : ''}, ${p.plannedStartDate} → ${p.plannedEndDate}` })]);
+  await store.addAudit([audit(u, { action: 'PROJECT_CREATED', projectId: p.id, projectName: p.name, newValue: `${p.capacityMw} MW, ${acts.length} activities${fromType ? ` (project type: ${String(input.scheduleName ?? '').slice(0, 120)})` : includePo ? ' (PO section on)' : ''}, ${p.plannedStartDate} → ${p.plannedEndDate}` })]);
   return { project: p, activities: acts };
 }
 

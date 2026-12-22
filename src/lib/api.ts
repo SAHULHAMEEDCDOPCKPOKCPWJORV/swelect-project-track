@@ -98,6 +98,8 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) => req('/api/auth/password', { method: 'POST', json: { currentPassword, newPassword } }),
   projects: () => req<{ projects: Project[]; summaries: ProjectSummary[]; groupOrder?: string[]; groupSeq?: Record<string, string[]>; groupTotals?: Record<string, { totalMw: number; stations: number }> }>('/api/projects'),
   project: (id: string) => req<{ project: Project; activities: Activity[] }>(`/api/projects/${encodeURIComponent(id)}`),
+  projectTypes: () => req<{ types: import('./projectTypes').ProjectTypeInfo[] }>('/api/project-types'),
+  projectType: (id: string) => req<{ type: import('./projectTypes').ProjectTypeDetail }>(`/api/project-types?id=${encodeURIComponent(id)}`),
   createProject: (p: Partial<Project> & { projectPassword?: string; includePo?: boolean }) => req<{ project: Project; activities: Activity[] }>('/api/projects', { method: 'POST', json: p }),
   // ── Manpower Management (Civil, Site Execution & Construction) ──
   manpower: (id: string) => req<ManpowerData>(`/api/projects/${encodeURIComponent(id)}/manpower`),
