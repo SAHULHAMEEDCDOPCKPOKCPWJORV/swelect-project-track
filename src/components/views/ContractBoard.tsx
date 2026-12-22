@@ -13,7 +13,7 @@ import { isAdvance, pct, rupees } from '@/lib/contracts';
 import { boardRow, boardTotals, byVendor, shortRupees } from '@/lib/contractBoard';
 import { Editable, Tile, dmy, num, tableCls, td, th, totalRow } from './contractsUi';
 
-type Field = 'contractValue' | 'invoiced' | 'paid';
+type Field = 'contractValue' | 'eligible' | 'invoiced' | 'paid';
 /** progress has its own colour (violet), different from all the money bars */
 const progressColor = (v: number | null | undefined) => (v == null ? '#64748b' : '#a855f7');
 const lakhTxt = shortRupees;
@@ -35,6 +35,8 @@ export default function ContractBoard({ packages, activities, entries = [], canE
   const rows = useMemo(() => packages.map((p) => boardRow(p, activities)), [packages, activities]);
   const vendors = useMemo(() => byVendor(rows, activities), [rows, activities]);
   const t = useMemo(() => boardTotals(rows, activities), [rows, activities]);
+  // serial no. of each contract, the same in the graph and the table
+  const sno = useMemo(() => new Map(vendors.flatMap((v) => v.rows).map((r, i) => [r.pkg.id, i + 1])), [vendors]);
   // POs, invoices and payments of each contract, oldest date first (no date last)
   const byKind = useMemo(() => {
     const m = { po: new Map<string, ContractPayment[]>(), invoice: new Map<string, ContractPayment[]>(), payment: new Map<string, ContractPayment[]>() };
@@ -56,17 +58,17 @@ export default function ContractBoard({ packages, activities, entries = [], canE
         <Tile label="Balance" value={lakhTxt(t.balance)} sub="PO value − paid" tone="amber" />
       </div>
 
-      <VendorGraph vendors={vendors} />
+      <VendorGraph vendors={vendors} sno={sno} />
 
 
-      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Invoiced, Paid, the vendor, or a PO no. / PO date to enter / change it. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
+      <Card title="Vendor-wise contracts" subtitle={canEdit ? 'Double-click PO value, Eligible, Invoiced, Paid, the vendor, or a PO no. / PO date to enter / change it. Work done = PO value × Progress %. Eligible = payable now as per the payment terms. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.' : 'Work done = PO value × Progress %. Eligible = payable now as per the payment terms. Balance = PO value − Paid. Progress % comes from the contract’s Master Schedule activities.'} bodyClass="p-0"
         right={canEdit ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => onAdd('vendor')}><UserPlus className="h-4 w-4" />Add vendor</Button><Button size="sm" onClick={() => onAdd('contract')}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}>
         <div className="overflow-x-auto">
-          <table className={tableCls} data-testid="vendor-table">
+          <table className={clsx(tableCls, '[&_td]:px-2 [&_td]:text-sm [&_th]:px-2 [&_th]:text-xs')} data-testid="vendor-table">
             <thead>
               <tr>
-                {[...['Vendor', 'Contract', 'Progress %', 'PO value', 'Invoiced', 'Paid', 'Balance'], ...(canEdit ? [''] : [])].map((h, i) => (
-                  <th key={h || 'actions'} className={clsx(th, i >= 2 && 'text-right')}>{h}</th>
+                {[...['S.No', 'Vendor', 'Contract', 'Progress %', 'PO value', 'Work done', 'Eligible', 'Invoiced', 'Paid', 'Balance'], ...(canEdit ? [''] : [])].map((h, i) => (
+                  <th key={h || 'actions'} className={clsx(th, 'whitespace-nowrap', i >= 3 && 'text-right')}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -74,22 +76,23 @@ export default function ContractBoard({ packages, activities, entries = [], canE
               {vendors.map((v) => [
                 ...v.rows.map((r, i) => (
                   <tr key={r.pkg.id} className="hover:bg-dark-800/60" data-testid="vendor-row">
-                    {i === 0 && (
-                      <td className={clsx(td, 'min-w-[170px] whitespace-normal align-top font-semibold text-white')} rowSpan={v.rows.length}>
+                    <td className={clsx(td, 'w-[1%] text-right align-top font-mono text-slate-400')}>{sno.get(r.pkg.id)}</td>
+                    <td className={clsx(td, 'min-w-[100px] whitespace-normal align-top font-semibold text-white')}>
                         <Editable value={r.pkg.contractor} canEdit={canEdit} label={`Vendor of ${r.pkg.name}`} onCommit={(x) => onVendor(v.rows.map((o) => o.pkg), String(x ?? ''))} />
-                        {canEdit && !/^n\/?a$/i.test(v.vendor.trim()) && (
+                        {i === 0 && canEdit && !/^n\/?a$/i.test(v.vendor.trim()) && (
                           <button type="button" onClick={() => onAdd('contract', r.pkg.contractor)} className="mt-1 flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/10" title={`Add another contract for ${r.pkg.contractor}`}>
                             <Plus className="h-3.5 w-3.5" />contract
                           </button>
                         )}
                       </td>
-                    )}
-                    <td className={clsx(td, 'min-w-[330px] whitespace-normal align-top')}>
+                    <td className={clsx(td, 'min-w-[190px] whitespace-normal align-top')}>
                       <div className="font-medium">{r.pkg.name}</div>
                       <EntryLines pos={pos.get(r.pkg.id)} canEdit={canEdit && !!onPo} name={r.pkg.name} onPo={onPo} />
                     </td>
-                    <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={r.progressPct} /></td>
+                    <td className={clsx(td, 'min-w-[120px]')}><ProgressCell v={r.progressPct} /></td>
                     <td className={clsx(td, num)}><Editable kind="money" align="right" value={r.po} canEdit={canEdit} label={`PO value of ${r.pkg.name}`} display={rupees(r.po)} onCommit={(x) => onAmount(r.pkg, 'contractValue', x as number | null)} /></td>
+                    <td className={clsx(td, num, 'text-cyan-300')} title="PO value × progress %">{rupees(r.workDone)}</td>
+                    <td className={clsx(td, num, 'text-pink-300')}><Editable kind="money" align="right" value={r.eligible} canEdit={canEdit} label={`Eligible amount of ${r.pkg.name}`} display={rupees(r.eligible)} onCommit={(x) => onAmount(r.pkg, 'eligible', x as number | null)} /></td>
                     <td className={clsx(td, num, 'align-top text-blue-300')}>
                       <Editable kind="money" align="right" value={r.invoiced} canEdit={canEdit} label={`Invoiced for ${r.pkg.name}`} display={rupees(r.invoiced)} onCommit={(x) => onAmount(r.pkg, 'invoiced', x as number | null)} />
                       <AmountLines list={byKind.invoice.get(r.pkg.id)} testId="contract-invoices" />
@@ -110,9 +113,11 @@ export default function ContractBoard({ packages, activities, entries = [], canE
                 )),
               ])}
               <tr className={totalRow}>
-                <td className={td} colSpan={2}>Total — {vendors.length} vendors, {rows.length} contracts</td>
-                <td className={clsx(td, 'min-w-[160px]')}><ProgressCell v={t.progressPct} /></td>
+                <td className={td} colSpan={3}>Total — {vendors.length} vendor{vendors.length === 1 ? '' : 's'}, {rows.length} contracts</td>
+                <td className={clsx(td, 'min-w-[120px]')}><ProgressCell v={t.progressPct} /></td>
                 <td className={clsx(td, num)}>{rupees(t.po)}</td>
+                <td className={clsx(td, num, 'text-cyan-300')}>{rupees(t.workDone)}</td>
+                <td className={clsx(td, num, 'text-pink-300')}>{rupees(t.eligible)}</td>
                 <td className={clsx(td, num, 'text-blue-300')}>{rupees(t.invoiced)}</td>
                 <td className={clsx(td, num, 'text-emerald-300')}>{rupees(t.paid)}</td>
                 <td className={clsx(td, num, 'text-solar-gold')}>{rupees(t.balance)}</td>

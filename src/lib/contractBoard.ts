@@ -15,6 +15,8 @@ export interface BoardRow {
   po: number | null;
   /** value of the work actually done = PO value × progress % (null until the PO value is entered) */
   workDone: number | null;
+  /** payable now as per the payment terms (entered) */
+  eligible: number | null;
   invoiced: number | null;
   paid: number | null;
   balance: number | null;
@@ -25,6 +27,8 @@ export interface VendorRow {
   progressPct: number | null;
   po: number | null;
   workDone: number | null;
+  /** payable now as per the payment terms (entered) */
+  eligible: number | null;
   invoiced: number | null;
   paid: number | null;
   balance: number | null;
@@ -55,7 +59,7 @@ export function boardRow(pkg: ContractPackage, acts: Activity[]): BoardRow {
   const po = pkg.contractValue ?? null, paid = pkg.paid ?? null;
   return {
     pkg, vendor: pkg.contractor.trim() || 'Not entered', sNos: list.map((a) => Number(a.sNo)),
-    progressPct: weightedProgress(list), po, workDone: workDoneOf(po, weightedProgress(list)), invoiced: pkg.invoiced ?? null, paid, balance: balanceOf(po, paid),
+    progressPct: weightedProgress(list), po, workDone: workDoneOf(po, weightedProgress(list)), eligible: pkg.eligible ?? null, invoiced: pkg.invoiced ?? null, paid, balance: balanceOf(po, paid),
   };
 }
 
@@ -73,7 +77,7 @@ export function byVendor(rows: BoardRow[], acts: Activity[]): VendorRow[] {
     const po = sumOrNull(rs.map((r) => r.po)), paid = sumOrNull(rs.map((r) => r.paid));
     return {
       vendor: rs[0].vendor, rows: rs, progressPct: weightedProgress(acts.filter((a) => ids.has(a.activityId))),
-      po, workDone: sumOrNull(rs.map((r) => r.workDone)), invoiced: sumOrNull(rs.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
+      po, workDone: sumOrNull(rs.map((r) => r.workDone)), eligible: sumOrNull(rs.map((r) => r.eligible)), invoiced: sumOrNull(rs.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
     };
   });
 }
@@ -83,7 +87,7 @@ export function boardTotals(rows: BoardRow[], acts: Activity[]) {
   const po = sumOrNull(rows.map((r) => r.po)), paid = sumOrNull(rows.map((r) => r.paid));
   return {
     progressPct: weightedProgress(acts.filter((a) => ids.has(a.activityId))),
-    po, workDone: sumOrNull(rows.map((r) => r.workDone)), invoiced: sumOrNull(rows.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
+    po, workDone: sumOrNull(rows.map((r) => r.workDone)), eligible: sumOrNull(rows.map((r) => r.eligible)), invoiced: sumOrNull(rows.map((r) => r.invoiced)), paid, balance: balanceOf(po, paid),
     withPo: rows.filter((r) => r.po != null).length,
   };
 }

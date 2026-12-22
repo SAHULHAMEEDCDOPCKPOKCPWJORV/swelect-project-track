@@ -34,17 +34,17 @@ export function shortInr(v: number | null | undefined): string {
   return `${s}₹${f(a / 1e7, 2)}Cr`;
 }
 
-export interface VendorBars { vendor: string; contracts: string; progressPct: number | null; po: number | null; workDone: number | null; invoiced: number | null; paid: number | null; balance: number | null; advance?: number }
-const AMT = [['po', 'PO value', '#94a3b8'], ['workDone', 'Work done', '#06b6d4'], ['invoiced', 'Invoiced', '#3b82f6'], ['paid', 'Paid', '#10b981'], ['balance', 'Balance', '#f59e0b']] as const;
+export interface VendorBars { vendor: string; contracts: string; progressPct: number | null; po: number | null; workDone: number | null; eligible?: number | null; invoiced: number | null; paid: number | null; balance: number | null; advance?: number }
+const AMT = [['po', 'PO value', '#94a3b8'], ['workDone', 'Work done', '#06b6d4'], ['eligible', 'Eligible', '#ec4899'], ['invoiced', 'Invoiced', '#3b82f6'], ['paid', 'Paid', '#10b981'], ['balance', 'Balance', '#f59e0b']] as const;
 
-export function vendorGraphPng(rows: VendorBars[], sub: string): string {
+export function vendorGraphPng(rows: VendorBars[], sub: string, scale?: number): string {
   const W = 1500, T = 110, BAR = 22, GAP = 6, PAD = 22;
-  const rowH = PAD * 2 + 6 * (BAR + GAP);
+  const rowH = PAD * 2 + 7 * (BAR + GAP);
   const H = T + rows.length * rowH + 30;
   const [cv, g] = canvas(W, H);
   title(g, W, 'Vendor-wise contracts', sub, '#a855f7');
   const L = 380, LBL = 120, R = 230, pw = W - L - LBL - R;
-  const max = Math.max(1, ...rows.flatMap((r) => AMT.map(([k]) => Math.max(0, Number(r[k]) || 0))));
+  const max = scale ?? Math.max(1, ...rows.flatMap((r) => AMT.map(([k]) => Math.max(0, Number(r[k]) || 0))));
   // legend
   const legend: [string, string][] = [['Progress %', '#a855f7'], ...AMT.map(([, label, c]) => [label, c] as [string, string])];
   g.font = `15px ${FONT}`; g.textAlign = 'left';
@@ -60,7 +60,7 @@ export function vendorGraphPng(rows: VendorBars[], sub: string): string {
     for (const w of words) { if (g.measureText(`${line} ${w}`).width > L - 60 && line) { g.fillText(line, 28, ly); ly += 19; line = w; } else line = line ? `${line} ${w}` : w; }
     if (line && ly < y0 + rowH - 8) g.fillText(line, 28, ly);
     const bars: [string, string, number | null, string][] = [['Progress', '#a855f7', r.progressPct, r.progressPct == null ? '—' : `${r.progressPct.toFixed(1)}%`],
-      ...AMT.map(([k, label, c]) => [label, c, r[k], shortInr(r[k] as number | null) + (k === 'paid' && r.advance ? `  (Advance ${shortInr(r.advance)})` : '')] as [string, string, number | null, string])];
+      ...AMT.map(([k, label, c]) => [label, c, r[k] ?? null, shortInr(r[k] as number | null) + (k === 'paid' && r.advance ? `  (Advance ${shortInr(r.advance)})` : '')] as [string, string, number | null, string])];
     bars.forEach(([label, c, v, txt], j) => {
       const y = y0 + PAD + j * (BAR + GAP);
       g.fillStyle = '#475569'; g.font = `15px ${FONT}`; g.textAlign = 'right'; g.fillText(label, L + LBL - 12, y + 16);

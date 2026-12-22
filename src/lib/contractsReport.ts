@@ -22,13 +22,23 @@ export function rowsOf(x: ContractsCtx) {
   const advance = (id: string) => x.payments.filter((e) => e.packageId === id && isAdvance(e)).reduce((s, e) => s + e.amount, 0);
   return { vendors: byVendor(rows, x.activities), total: boardTotals(rows, x.activities), advance };
 }
-/** The vendor graph of the page (vendors with a real name; N/A left out, as on the page). */
+const isNa = (v: string) => /^n\/?a$/i.test(v.trim());
+/** One graph with a row per vendor (for a single slide); long lists of contracts are shown as a count. */
 export function vendorGraph(x: ContractsCtx): string | null {
   const { vendors, advance } = rowsOf(x);
-  const list = vendors.filter((v) => !/^n\/?a$/i.test(v.vendor.trim()));
+  const list = vendors.filter((v) => !isNa(v.vendor));
   if (!list.length) return null;
-  return vendorGraphPng(list.map((v) => ({ vendor: v.vendor, contracts: v.rows.map((r) => r.pkg.name).join(', '), progressPct: v.progressPct, po: v.po, workDone: v.workDone, invoiced: v.invoiced, paid: v.paid, balance: v.balance,
+  return vendorGraphPng(list.map((v) => ({ vendor: v.vendor, contracts: v.rows.length > 4 ? `${v.rows.length} contracts` : v.rows.map((r) => r.pkg.name).join(', '), progressPct: v.progressPct, po: v.po, workDone: v.workDone, eligible: v.eligible, invoiced: v.invoiced, paid: v.paid, balance: v.balance,
     advance: v.rows.reduce((t, r) => t + advance(r.pkg.id), 0) })), `${x.project.name} · progress % from the Master Schedule · one ₹ scale for every vendor · as on ${dmy(x.today)}`);
+}
+/** The graph of the page: a row per contract, grouped by vendor, 4 contracts per picture, one ₹ scale for all. */
+export function contractGraphs(x: ContractsCtx): string[] {
+  const { vendors, advance } = rowsOf(x);
+  const rows = vendors.filter((v) => !isNa(v.vendor)).flatMap((v) => v.rows);
+  const scale = Math.max(1, ...rows.flatMap((r) => [r.po, r.workDone, r.eligible, r.invoiced, r.paid, r.balance].map((n) => Math.max(0, n ?? 0))));
+  const pages = Math.ceil(rows.length / 4);
+  return Array.from({ length: pages }, (_, i) => vendorGraphPng(rows.slice(i * 4, i * 4 + 4).map((r) => ({ vendor: r.pkg.name, contracts: r.vendor, progressPct: r.progressPct, po: r.po, workDone: r.workDone, eligible: r.eligible, invoiced: r.invoiced, paid: r.paid, balance: r.balance, advance: advance(r.pkg.id) })),
+    `${x.project.name} · progress % from the Master Schedule · one ₹ scale for every contract · as on ${dmy(x.today)}${pages > 1 ? ` · ${i + 1} of ${pages}` : ''}`, scale));
 }
 const register = (x: ContractsCtx) => {
   const byId = new Map(x.packages.map((p) => [p.id, p]));
@@ -54,27 +64,29 @@ export function addContractSheets(wb: any, x: ContractsCtx, prefix = '') {
   };
 
   const ws = wb.addWorksheet(`${prefix}Vendor-wise contracts`.slice(0, 31));
-  title(ws, 'Vendor-wise contracts', 8);
+  title(ws, 'Vendor-wise contracts', 11);
   ws.addRow([]);
-  style(ws.addRow(['Vendor', 'Contract', 'Progress %', 'PO value', 'Invoiced', 'Paid', 'of which advance', 'Balance']), true);
+  style(ws.addRow(['S.No', 'Vendor', 'Contract', 'Progress %', 'PO value', 'Work done', 'Eligible', 'Invoiced', 'Paid', 'of which advance', 'Balance']), true);
+  let sn = 0;
   for (const v of vendors) for (const r of v.rows) {
     const adv = advance(r.pkg.id);
-    const row = ws.addRow([r.vendor, r.pkg.name, r.progressPct, r.po, r.invoiced, r.paid, adv || null, r.balance]);
-    [4, 5, 6, 7, 8].forEach((c) => (row.getCell(c).numFmt = INR));
-    row.getCell(3).numFmt = '0.0"%"';
+    const row = ws.addRow([++sn, r.vendor, r.pkg.name, r.progressPct, r.po, r.workDone, r.eligible, r.invoiced, r.paid, adv || null, r.balance]);
+    [5, 6, 7, 8, 9, 10, 11].forEach((c) => (row.getCell(c).numFmt = INR));
+    row.getCell(4).numFmt = '0.0"%"';
     style(row);
   }
-  const tr = ws.addRow([`Total — ${vendors.length} vendors`, `${vendors.reduce((s, v) => s + v.rows.length, 0)} contracts`, total.progressPct, total.po, total.invoiced, total.paid, null, total.balance]);
-  [4, 5, 6, 8].forEach((c) => (tr.getCell(c).numFmt = INR));
-  tr.getCell(3).numFmt = '0.0"%"';
+  const tr = ws.addRow([null, `Total — ${vendors.length} vendors`, `${vendors.reduce((s, v) => s + v.rows.length, 0)} contracts`, total.progressPct, total.po, total.workDone, total.eligible, total.invoiced, total.paid, null, total.balance]);
+  [5, 6, 7, 8, 9, 11].forEach((c) => (tr.getCell(c).numFmt = INR));
+  tr.getCell(4).numFmt = '0.0"%"';
   style(tr, false, 'FFE2E8F0');
-  ws.columns.forEach((c: { width?: number }, i: number) => (c.width = [26, 28, 12, 18, 18, 18, 16, 18][i]));
+  ws.columns.forEach((c: { width?: number }, i: number) => (c.width = [7, 26, 40, 12, 18, 18, 18, 18, 18, 16, 18][i]));
 
-  const img = vendorGraph(x);
-  if (img) {
+  const imgs = contractGraphs(x);
+  if (imgs.length) {
     const gs = wb.addWorksheet(`${prefix}Vendor graph`.slice(0, 31));
     title(gs, 'Vendor-wise graph', 14);
-    sheetPicture(wb, gs, img, 0, 3, 1100);
+    let at = 3; // rows are 20 px high
+    for (const img of imgs) at += Math.ceil(sheetPicture(wb, gs, img, 0, at, 1100) / 20) + 1;
   }
 
   const rs = wb.addWorksheet(`${prefix}PO, invoices & payments`.slice(0, 31));
@@ -110,8 +122,7 @@ export async function drawContractsPdf(s: PdfSession, x: ContractsCtx) {
     doc.setTextColor(30, 41, 59);
   };
   const { vendors, total, advance } = rowsOf(x);
-  const img = vendorGraph(x);
-  if (img) {
+  for (const img of contractGraphs(x)) {
     nextPage(s);
     banner('Contractor & Payments - Vendor-wise graph');
     pdfPicture(doc, img, 10, 23, W - 20, doc.internal.pageSize.getHeight() - 33);
@@ -125,16 +136,16 @@ export async function drawContractsPdf(s: PdfSession, x: ContractsCtx) {
   const body = vendors.flatMap((v) => v.rows.map((r) => {
     const adv = advance(r.pkg.id);
     return [clean(r.vendor), clean(r.pkg.name) + (pos(r.pkg.id, 'po') ? `\n${pos(r.pkg.id, 'po').split('\n').map((l) => `PO ${l}`).join('\n')}` : ''),
-      r.progressPct == null ? '-' : `${r.progressPct.toFixed(1)}%`, inr(r.po),
+      r.progressPct == null ? '-' : `${r.progressPct.toFixed(1)}%`, inr(r.po), inr(r.workDone), inr(r.eligible),
       inr(r.invoiced) + (pos(r.pkg.id, 'invoice') ? `\n${pos(r.pkg.id, 'invoice')}` : ''),
       inr(r.paid) + (adv ? `\n(Advance ${inr(adv)})` : '') + (pos(r.pkg.id, 'payment') ? `\n${pos(r.pkg.id, 'payment')}` : ''),
       inr(r.balance)];
   }));
   autoTable(doc, {
-    startY: 29, theme: 'grid', styles: { fontSize: 7.5, valign: 'top', cellPadding: 1.6 }, headStyles: { fillColor: navy },
-    head: [['Vendor', 'Contract & POs', 'Progress %', 'PO value', 'Invoiced', 'Paid', 'Balance']],
-    body: [...body, [`Total - ${vendors.length} vendors`, '', total.progressPct == null ? '-' : `${total.progressPct.toFixed(1)}%`, inr(total.po), inr(total.invoiced), inr(total.paid), inr(total.balance)]],
-    columnStyles: { 0: { cellWidth: 30, fontStyle: 'bold' }, 1: { cellWidth: 58 }, 2: { halign: 'right', cellWidth: 17 }, 3: { halign: 'right', cellWidth: 28 }, 4: { halign: 'right', cellWidth: 56 }, 5: { halign: 'right', cellWidth: 60 }, 6: { halign: 'right' } },
+    startY: 29, theme: 'grid', styles: { fontSize: 6.8, valign: 'top', cellPadding: 1.6 }, headStyles: { fillColor: navy },
+    head: [['Vendor', 'Contract & POs', 'Progress %', 'PO value', 'Work done', 'Eligible', 'Invoiced', 'Paid', 'Balance']],
+    body: [...body, [`Total - ${vendors.length} vendors`, '', total.progressPct == null ? '-' : `${total.progressPct.toFixed(1)}%`, inr(total.po), inr(total.workDone), inr(total.eligible), inr(total.invoiced), inr(total.paid), inr(total.balance)]],
+    columnStyles: { 0: { cellWidth: 26, fontStyle: 'bold' }, 1: { cellWidth: 42 }, 2: { halign: 'right', cellWidth: 15 }, 3: { halign: 'right', cellWidth: 25 }, 4: { halign: 'right', cellWidth: 25 }, 5: { halign: 'right', cellWidth: 25 }, 6: { halign: 'right', cellWidth: 40 }, 7: { halign: 'right', cellWidth: 44 }, 8: { halign: 'right' } },
     didParseCell: (c) => { if (c.section === 'body' && c.row.index === body.length) { c.cell.styles.fillColor = [226, 232, 240]; c.cell.styles.fontStyle = 'bold'; } },
   });
 }

@@ -22,6 +22,7 @@ export interface ContractPackage {
   sections: string[]; // whole sections in this package (new activities in them are included automatically)
   contractValue: number | null; // ₹, as per work order / PO value (null = not entered yet)
   invoiced?: number | null; // ₹ invoiced so far (entered on the page)
+  eligible?: number | null; // ₹ payable now as per the payment terms (entered on the page)
   paid?: number | null; // ₹ paid so far (entered on the page); balance = PO value − paid
   values: Record<string, ActivityValue>; // activityId -> amounts entered
   note: string;

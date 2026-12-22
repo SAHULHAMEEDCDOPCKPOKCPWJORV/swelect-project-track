@@ -351,7 +351,7 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
       const lw = 7.3;
       panel(s, M, TOP, lw, CH, 'Vendor graph panel');
       if (graph) {
-        const H = 110 + named.length * (22 * 2 + 6 * 28) + 30;
+        const H = 110 + named.length * (22 * 2 + 7 * 28) + 30;
         picture(s, graph, M + 0.08, TOP + 0.08, lw - 0.16, CH - 0.16, 1500 / H, 'Vendor-wise progress and amounts');
       }
       const rx = M + lw + 0.25, tw = (W - M - rx - 0.2) / 2, th = (CH - 2 * 0.2) / 3;
