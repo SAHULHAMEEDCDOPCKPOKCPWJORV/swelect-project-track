@@ -153,17 +153,19 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const [step, setStep] = useState(draft?.step && draft.step < 3 ? draft.step : 1);
   const [ticks, setTicks] = useState<number[]>([]);
   // Undo and redo, and every change takes the approval ticks away: what is approved is always what was looked at last.
-  const [past, setPast] = useState<TypeRow[][]>([]), [future, setFuture] = useState<TypeRow[][]>([]);
-  const live = useRef({ rows, start: '' }); live.current.rows = rows;
+  type Moment = { rows: TypeRow[]; date: typeof date };
+  const [past, setPast] = useState<Moment[]>([]), [future, setFuture] = useState<Moment[]>([]);
+  const live = useRef({ rows, date, start: '' }); live.current.rows = rows; live.current.date = date;
   const setRows = useCallback((fn: (l: TypeRow[]) => TypeRow[]) => {
     const now = live.current.rows, next = fn(now);
     if (next === now) return;
-    setTicks([]); setPast((p) => [...p.slice(-49), now]); setFuture([]);
+    setTicks([]); setPast((p) => [...p.slice(-49), { rows: now, date: live.current.date }]); setFuture([]);
     live.current.rows = next; setRows0(next);
   }, []);
-  const back = () => { const p = past[past.length - 1]; if (!p) return; setTicks([]); setPast(past.slice(0, -1)); setFuture([rows, ...future]); setRows0(p); };
-  const again = () => { const n = future[0]; if (!n) return; setTicks([]); setFuture(future.slice(1)); setPast([...past, rows]); setRows0(n); };
-  const setDate = (fn: (x: typeof date) => typeof date) => { setTicks([]); setDate0(fn); };
+  const go2 = (m: Moment) => { setTicks([]); setRows0(m.rows); setDate0(m.date); };
+  const back = () => { const p = past[past.length - 1]; if (!p) return; setPast(past.slice(0, -1)); setFuture([{ rows, date }, ...future]); go2(p); };
+  const again = () => { const n = future[0]; if (!n) return; setFuture(future.slice(1)); setPast([...past, { rows, date }]); go2(n); };
+  const setDate = (fn: (x: typeof date) => typeof date) => { setTicks([]); setPast((p) => [...p.slice(-49), { rows, date }]); setFuture([]); setDate0(fn(date)); };
   const [marked, setMarked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const details = useRef<HTMLDivElement>(null);
@@ -194,7 +196,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   }, [cal, toast]);
   const clean = (v: string) => v.replace(/[\s›]+/g, ' ').trim().slice(0, 100);
 
-  const basic: RowEdit = useMemo(() => {
+  const basic: Omit<RowEdit, 'project'> = useMemo(() => {
     const blank = (section: string, dep: string, to?: number): TypeRow => ({ key: nextKey.current++, name: 'New activity', section, department: dep, days: 5, offset: 0, links: to === undefined ? [] : [{ to, type: 'FS', lag: 0 }], source: 'dates', quantity: null, uom: '', on: true });
     const under = (r: TypeRow, path: string) => !r.top && (r.section === path || r.section.startsWith(path + LEVEL));
     const taken = (path: string) => live.current.rows.some((r) => under(r, path));
@@ -274,7 +276,6 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
       },
     };
   }, [cal, setRows, toast, read, noLoop]);
-  const edit: RowEdit = { ...basic, undo: past.length ? back : undefined, redo: future.length ? again : undefined };
 
   const used = rows.filter((r) => r.on);
   const withQty = used.filter((r) => r.quantity != null).length;
@@ -286,6 +287,15 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
     const n = Math.round(Number(v));
     if (!(n >= 5 && n <= 5000)) { toast('The total duration must be 5 to 5,000 days', 'err'); return; }
     if (n !== plan.calendarDays) setRows((l) => scaleToDuration(l, start, cal, n));
+  };
+  const edit: RowEdit = {
+    ...basic, undo: past.length ? back : undefined, redo: future.length ? again : undefined,
+    project: {
+      name: (v) => { if (v.trim()) set('name', v.trim().slice(0, 200)); },
+      days: (n) => applyTotal(String(n)),
+      start: (iso) => { if (isValidIso(iso) && iso >= '2000-01-01') setDate(() => ({ y: Number(iso.slice(0, 4)), m: Number(iso.slice(5, 7)), d: Number(iso.slice(8, 10)) })); },
+      finish: (iso) => { if (!isValidIso(iso)) return; if (iso < start) { toast('The finish date is before the project start', 'err'); return; } applyTotal(String(diffDays(start, iso) + 1)); },
+    },
   };
   const fillQuantities = () => {
     if (!(cap > 0)) { toast('Enter the capacity first', 'err'); return; }
@@ -329,7 +339,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   };
 
   const districts = DISTRICTS[f.state];
-  const years = Array.from({ length: 12 }, (_, i) => Number(now.slice(0, 4)) - 2 + i);
+  const years = [...new Set([...Array.from({ length: 12 }, (_, i) => Number(now.slice(0, 4)) - 2 + i), date.y])].sort();
   const summary = (
     <dl className="grid grid-cols-2 gap-3 rounded-lg border border-dark-700 bg-dark-900 p-3 sm:grid-cols-3 xl:grid-cols-6" data-testid="type-summary">
       {[['Starts', fmt(start)], ['Finishes', fmt(plan.finish)], ['Total duration', `${plan.calendarDays} days (${months(plan.calendarDays)} months)`], ['Working days', `${appCal.countWorking(start, plan.finish)} (no holidays)`], ['Activities', `${used.length}${used.length !== rows.length ? ` of ${rows.length}` : ''} · ${withQty} with qty`], ['Critical · milestones', `${critical} · ${milestones}`]].map(([k, v]) => (
@@ -357,7 +367,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
           <Button variant="outline" size="sm" onClick={fillQuantities}><Ruler className="h-4 w-4" />Work out quantities for {cap > 0 ? cap : '…'} MW</Button>
           <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Back to the template</Button>
         </div>
-        <p className="mb-3 text-xs text-slate-400">Every cell can be changed; Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
+        <p className="mb-3 text-xs text-slate-400">Every cell can be changed, also the project line at the top: a new start moves all activities, a new duration or finish stretches or shortens them. Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
         <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} edit={edit} />
       </div>
 

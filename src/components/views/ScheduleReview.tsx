@@ -21,6 +21,8 @@ export interface RowEdit {
   indent: (key: number, by: -1 | 1) => void;
   renameSection: (path: string, name: string) => void;
   addSection: () => void;
+  /** The project line: its name, total days, start (everything moves) and finish (everything is stretched or shortened). */
+  project: { name: (v: string) => void; days: (n: number) => void; start: (iso: string) => void; finish: (iso: string) => void };
   undo?: () => void;
   redo?: () => void;
 }
@@ -31,7 +33,19 @@ export function Cell({ value, onSave, type = 'text', className, label, title, pl
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const esc = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stop = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => stop, []);
+  // A chosen date is used by itself after a moment (day, month and year are often changed one after the other).
+  const save = useRef(onSave); save.current = onSave;
+  const change = (v: string) => {
+    setDraft(v);
+    if (type !== 'date') return;
+    stop();
+    if (v >= '2000-01-01' && v !== value) timer.current = setTimeout(() => { timer.current = null; setDraft(null); save.current(v); }, 900);
+  };
   const done = () => {
+    stop();
     const v = draft;
     setDraft(null);
     if (!esc.current && v !== null && v !== value) onSave(v);
@@ -39,7 +53,7 @@ export function Cell({ value, onSave, type = 'text', className, label, title, pl
   };
   return (
     <input type={type} list={list} disabled={disabled} aria-label={label} title={title ?? (type === 'text' ? value : undefined)} placeholder={placeholder} value={draft ?? value} {...(type === 'number' ? { min: 0, step: 'any' } : {})}
-      onChange={(e) => setDraft(e.target.value)} onBlur={done}
+      onChange={(e) => change(e.target.value)} onBlur={done}
       onKeyDown={(e) => { if (e.key === 'Enter') { const i = e.currentTarget; const n = i.closest('td')?.cellIndex; let tr = i.closest('tr')?.nextElementSibling as HTMLTableRowElement | null; i.blur(); while (tr && !tr.dataset.task) tr = tr.nextElementSibling as HTMLTableRowElement | null; if (n !== undefined) tr?.cells[n]?.querySelector('input')?.focus(); } else if (e.key === 'Escape') { esc.current = true; e.currentTarget.blur(); } }}
       className={clsx('w-full rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] text-slate-100 hover:border-dark-500 focus:border-solar-amber focus:bg-dark-900 focus:outline-none disabled:opacity-50', className)} />
   );
@@ -189,10 +203,17 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
                       {l.kind === 'section'
                         ? <span className="flex items-center gap-0.5"><button type="button" aria-label={closed.has(l.path) ? `Open ${l.name}` : `Close ${l.name}`} aria-expanded={!closed.has(l.path)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.path)) n.delete(l.path); else n.add(l.path); return n; })}>{closed.has(l.path) ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</button>
                           {edit ? <Cell className="!block !h-[26px] !py-0 !text-[13px] font-bold" value={l.name} label={`Name of section ${l.wbs}`} onSave={(v) => edit.renameSection(l.path, v)} /> : <span className="truncate" title={l.name}>{l.name}</span>}</span>
-                        : <span className="block truncate" title={l.name}>{l.name}</span>}
+                        : edit ? <Cell className="!block !h-[26px] !py-0 !text-[13px] font-bold" value={l.name} label="Project name in the schedule" onSave={edit.project.name} /> : <span className="block truncate" title={l.name}>{l.name}</span>}
                     </td>
+                    {l.kind === 'project' && edit ? (<>
+                      <td className="border-b border-r border-dark-700" />
+                      <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="number" className="!block !h-[26px] !py-0 !text-[13px] text-right font-mono font-bold" value={String(plan.calendarDays)} label="Total duration in the schedule" title="Total days: a new number stretches or shortens all activities" onSave={(v) => { if (v !== '') edit.project.days(Number(v)); }} /></td>
+                      <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="date" className="!block !h-[26px] !py-0 !text-[13px] font-mono font-bold" value={plan.start} label="Project start in the schedule" title="Project start: all activities move with it" onSave={edit.project.start} /></td>
+                      <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="date" className="!block !h-[26px] !py-0 !text-[13px] font-mono font-bold" value={plan.finish} label="Project finish in the schedule" title="Project finish: all activities are stretched or shortened to it" onSave={edit.project.finish} /></td>
+                    </>) : (<>
                     <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.days}</td>
                     <td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.start) : '—'}</td><td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.end) : '—'}</td>
+                    </>)}
                     <td colSpan={5} className="border-b border-dark-700" />
                   </tr>
                 )))}
