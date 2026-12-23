@@ -12,7 +12,7 @@ import { diffDays, fmt, isValidIso, todayIso } from '@/lib/calendar';
 import { DISTRICTS, STATES, UNION_TERRITORIES } from '@/lib/locations';
 import { PROJECT_STATUSES, PROJECT_TYPES, type Project } from '@/lib/types';
 import { isStandardType, standardType } from '@/lib/standardType';
-import { LEVEL, PLAIN_DAYS, changesFrom, checkSchedule, floatOf, indentRow, moveRow, moveSection, moveStart, outdentRow, outline, parseLinks, planDates, quantityFor, removeRows, renameSection, scaleToDuration, setSuccessors, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
+import { LEVEL, PLAIN_DAYS, baselineOf, changesFrom, checkSchedule, floatOf, indentRow, moveRow, moveSection, moveStart, outdentRow, outline, parseLinks, planDates, quantityFor, removeRows, renameSection, scaleToDuration, setSuccessors, type ProjectTypeDetail, type ProjectTypeInfo, type TypeRow } from '@/lib/projectTypes';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const months = (days: number) => (days / 30.4375).toFixed(1);
@@ -175,6 +175,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
   const inMonth = new Date(Date.UTC(date.y, date.m, 0)).getUTCDate();
   const start = `${date.y}-${String(date.m).padStart(2, '0')}-${String(Math.min(date.d, inMonth)).padStart(2, '0')}`;
   const plan = useMemo(() => planDates(rows, start, cal), [rows, start, cal]);
+  const base = useMemo(() => baselineOf(type, cal), [type, cal]);
   const floats = useMemo(() => floatOf(rows, plan, cal), [rows, plan, cal]);
   const diff = useMemo(() => changesFrom(type.rows, rows), [type.rows, rows]);
   const checks = useMemo(() => checkSchedule(rows, plan), [rows, plan]);
@@ -367,8 +368,8 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
           <Button variant="outline" size="sm" onClick={fillQuantities}><Ruler className="h-4 w-4" />Work out quantities for {cap > 0 ? cap : '…'} MW</Button>
           <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" />Back to the template</Button>
         </div>
-        <p className="mb-3 text-xs text-slate-400">Every cell can be changed, also the project line at the top: a new start moves all activities, a new duration or finish stretches or shortens them. Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
-        <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} edit={edit} />
+        <p className="mb-3 text-xs text-slate-400">All cells except % Complete, Baseline, WBS and float can be changed, also the project line at the top: a new start moves all activities, a new duration or finish stretches or shortens them. Enter goes to the next row, Esc cancels. Predecessors and Successors: <b className="text-slate-200">5</b> = starts when 5 finishes · <b className="text-slate-200">5+3</b> = 3 days later · <b className="text-slate-200">8SS+2</b> = 2 days after 8 starts · also FF and SF. A typed start date is written into the gap. Duration 0 = milestone.</p>
+        <ScheduleReview title={f.name || type.name} rows={rows} plan={plan} floats={floats} base={base} edit={edit} />
       </div>
 
       <div className={card}>
@@ -413,7 +414,7 @@ function Builder({ type, draft, onBack }: { type: ProjectTypeDetail; draft: Draf
           <p className="mb-3 text-sm text-slate-400">From {type.name}. Not in Project Storage yet. You can still change the names, durations, dates, predecessors and quantities here; everything that depends on them moves at once.</p>
           {summary}
         </div>
-        <ScheduleReview title={f.name} rows={rows} plan={plan} floats={floats} edit={edit} marked={marked} />
+        <ScheduleReview title={f.name} rows={rows} plan={plan} floats={floats} base={base} edit={edit} marked={marked} />
         <div className={card}>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-solar-gold"><ShieldCheck className="h-4 w-4" />Automatic checks</h3>
           <ul className="grid gap-2 lg:grid-cols-2" data-testid="checks">

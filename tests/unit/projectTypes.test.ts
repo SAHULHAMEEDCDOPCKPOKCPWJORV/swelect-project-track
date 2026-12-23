@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { indentRow, moveRow, moveSection, outdentRow, renameSection, setSuccessors, successorsOf, PLAIN_DAYS, changesFrom, numbersOf, outline, checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
+import { baselineOf, indentRow, moveRow, moveSection, outdentRow, renameSection, setSuccessors, successorsOf, PLAIN_DAYS, changesFrom, numbersOf, outline, checkSchedule, findLoop, floatOf, moveStart, removeRows, type TypeRow, linksText, parseLinks, planDates, quantityFor, scaleQuantity, scaleToDuration, unpackRows, type PackedType } from '../../src/lib/projectTypes';
 import { standardType } from '../../src/lib/standardType';
 import { activitiesFromRows, assertApproved, cleanRows } from '../../src/server/projectTypes';
 
@@ -136,4 +136,12 @@ test('WBS: move, indent, outdent, rename', () => {
 test('an activity with the same name as its section stays inside it', () => {
   const r = unpackRows([['Sign', 'Sign', 'PLAN', 1, 0, [], 3, null, '', 1], ['B', 'Sign', 'PLAN', 1, null, [[0, 'FS', 0]], 0, null, '', 1], ['End', 'End', 'COMM', 1, null, [[1, 'FS', 0]], 0, null, '', 1]]);
   assert.deepEqual(outline(r).map((l) => l.wbs), ['1', '1.1', '1.1.1', '1.1.2', '1.2']);
+});
+
+test('baseline: the dates of the template, null where the PDF prints none', () => {
+  const t = { rows: rows(), start: S };
+  assert.equal(baselineOf(t, cal).get(2)!.start, '2027-06-09');
+  const b = baselineOf({ ...t, note: 'In this PDF the baseline of 2 activities is NA: Drawings; Cable supply. The Start and Finish dates are used.' }, cal);
+  assert.deepEqual([...b].filter(([, d]) => !d).map(([k]) => k), [1, 3]);
+  assert.ok([...baselineOf({ ...t, note: 'This PDF has no Baseline columns, so its Start and Finish dates are used.' }, cal).values()].every((d) => d === null));
 });

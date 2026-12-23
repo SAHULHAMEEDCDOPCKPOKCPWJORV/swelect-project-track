@@ -404,3 +404,19 @@ export function indentRow(rows: TypeRow[], key: number, name = ''): TypeRow[] | 
   if (!to) return null;
   return rows.map((x) => (x === r ? { ...r, section: to, top: false } : x));
 }
+
+/**
+ * The baseline of a template by activity. The dates of a template are the baseline dates of its PDF; its note names the
+ * activities (or says that it is the whole PDF) for which none is printed: those are null.
+ */
+export function baselineOf(t: Pick<ProjectTypeDetail, 'rows' | 'start' | 'note'>, cal: WorkCalendar): Map<number, TypeDates | null> {
+  const note = t.note ?? '', none = note.startsWith('This PDF has no Baseline columns');
+  // the note names them in the order of the schedule: "a; b; c. …"
+  let list = /baseline of \d+ activit(?:y|ies) (?:is|are) NA: (.*)$/s.exec(note)?.[1] ?? '';
+  const { dates } = planDates(t.rows, t.start, cal);
+  return new Map(t.rows.map((r) => {
+    const na = !!list && list.startsWith(r.name) && /^(; |\. )/.test(list.slice(r.name.length));
+    if (na) list = list[r.name.length] === ';' ? list.slice(r.name.length + 2) : '';
+    return [r.key, none || na ? null : dates.get(r.key) ?? null];
+  }));
+}

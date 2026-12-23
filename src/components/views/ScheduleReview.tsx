@@ -2,7 +2,7 @@
 // The Master Schedule in the form of MS Project: task table on the left, Gantt chart with links on the right.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, IndentDecrease, IndentIncrease, ListPlus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarCheck2, Info, Pin, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, IndentDecrease, IndentIncrease, ListPlus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../ui';
 import { addDays, diffDays, fmt, fmtMonth, toDate } from '@/lib/calendar';
 import { LEVEL, linksText, outline, type TypeDates, type TypePlan, type TypeRow } from '@/lib/projectTypes';
@@ -59,34 +59,47 @@ export function Cell({ value, onSave, type = 'text', className, label, title, pl
   );
 }
 
-const H = 30, HEAD = 44;
+const H = 30, HEAD = 54;
 const ZOOM = { Fit: 0, Months: 3, Weeks: 9, Days: 24 } as const;
 type Zoom = keyof typeof ZOOM;
 interface Line { kind: 'project' | 'section' | 'task'; wbs: string; name: string; path: string; level: number; id: number; row?: TypeRow; d?: TypeDates; days: number; critical?: boolean; float?: number }
 
-const TaskCells = memo(function TaskCells({ l, noText, sucText, edit, bad }: { l: Line; noText: string; sucText: string; edit?: RowEdit; bad: boolean }) {
+/** The columns of the PDF schedules in their order, then the extra ones of this page. */
+const COLS: [string, number, string?][] = [
+  ['ID', 34], ['i', 26, 'Information about the activity'], ['Task Mode', 46, 'Auto: moves with its predecessors. Pin: no predecessor, starts on a fixed day'], ['Task Name', 230], ['Duration', 66, 'Days from start to finish, both included'], ['Start', 122], ['Finish', 122],
+  ['% Complete', 70, 'A new project starts at 0 %. Progress is entered in the Master Schedule after the approval'], ['Quantity', 90], ['UOM', 72], ['Predecessors', 96], ['Baseline Estimated Start', 104, 'As in the PDF; it does not move'], ['Baseline Estimated Finish', 104, 'As in the PDF; it does not move'],
+  ['Successors', 96], ['WBS', 56], ['Total float', 64], ['PDF duration', 64, 'Duration as printed in the PDF (its own working hours)'],
+];
+
+const TaskCells = memo(function TaskCells({ l, noText, sucText, base, edit, bad }: { l: Line; noText: string; sucText: string; base: TypeDates | null | undefined; edit?: RowEdit; bad: boolean }) {
   const r = l.row!, d = l.d, ro = !edit;
   const td = 'h-[30px] border-b border-r border-dark-800 px-1 py-0 align-middle leading-none';
+  const info = base === undefined ? 'Added by you; not in the PDF' : base === null ? 'The PDF prints no baseline for this activity' : d && (d.start !== base.start || d.end !== base.end) ? `Moved from the baseline: ${diffDays(base.end, d.end) >= 0 ? '+' : ''}${diffDays(base.end, d.end)} days at the finish` : '';
   const inp = '!block !h-[26px] !py-0 !text-[13px]'; // the row must stay exactly as high as its bar in the Gantt chart
   return (
     <>
       <td className={clsx(td, 'text-right font-mono text-xs text-slate-400', bad && 'bg-amber-400/20')}>{l.id}</td>
-      <td className={clsx(td, 'font-mono text-xs text-slate-400')}>{l.wbs}</td>
+      <td className={clsx(td, 'text-center')}>{info && <span title={info} aria-label={info} role="img"><Info className="mx-auto h-3.5 w-3.5 text-sky-400" /></span>}</td>
+      <td className={clsx(td, 'text-center text-slate-400')}>{r.links.length ? <span title="Auto: moves with its predecessors"><CalendarCheck2 className="mx-auto h-3.5 w-3.5 text-emerald-400" /></span> : <span title="No predecessor: starts on a fixed day of the project"><Pin className="mx-auto h-3.5 w-3.5 text-amber-400" /></span>}</td>
       <td className={td} style={{ paddingLeft: 6 + l.level * 10 }}>{ro ? <span className="block truncate text-[13px] text-slate-100" title={r.name}>{r.name}</span> : <Cell className={inp} value={r.name} label={`Name of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { name: v })} />}</td>
-      <td className={clsx(td, 'text-right font-mono text-xs text-slate-400')}>{r.scheduleDays == null ? '' : +r.scheduleDays.toFixed(1)}</td>
       <td className={td}>{ro ? <span className="block text-right font-mono text-xs">{r.days}</span> : <Cell type="number" className={`${inp} text-right font-mono`} value={String(r.days)} label={`Duration of activity ${l.id}`} onSave={(v) => { const n = Math.round(Number(v)); if (v !== '' && n >= 0 && n <= 3000) edit.patch(r.key, { days: n }); }} />}</td>
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.start) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.start} label={`Start of activity ${l.id}`} onSave={(v) => edit.start(r.key, v)} />}</td>
       <td className={td}>{ro || !d ? <span className="font-mono text-xs">{d ? fmt(d.end) : '—'}</span> : <Cell type="date" className={`${inp} font-mono`} value={d.end} label={`Finish of activity ${l.id}`} onSave={(v) => edit.finish(r.key, v)} />}</td>
-      <td className={td}>{ro ? <span className="font-mono text-xs">{noText}</span> : <Cell className={`${inp} font-mono`} value={noText} label={`Predecessors of activity ${l.id}`} onSave={(v) => edit.links(r.key, v)} />}</td>
-      <td className={td}>{ro ? <span className="font-mono text-xs">{sucText}</span> : <Cell className={`${inp} font-mono`} value={sucText} label={`Successors of activity ${l.id}`} onSave={(v) => edit.successors(r.key, v)} />}</td>
-      <td className={clsx(td, 'text-right font-mono text-xs', l.critical ? 'font-bold text-rose-400' : 'text-slate-400')}>{l.critical ? 'Critical' : l.float}</td>
-      <td className={td}>{ro ? <span className="block text-right font-mono text-xs">{r.quantity ?? ''}</span> : <Cell type="number" className={`${inp} text-right font-mono`} value={r.quantity == null ? '' : String(r.quantity)} label={`Total quantity of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { quantity: v === '' ? null : Math.max(0, Number(v)) })} />}</td>
+      <td className={clsx(td, 'text-right font-mono text-xs text-slate-300')}>0%</td>
+      <td className={td}>{ro ? <span className="block text-right font-mono text-xs">{r.quantity ?? ''}</span> : <Cell type="number" className={`${inp} text-right font-mono`} value={r.quantity == null ? '' : String(r.quantity)} label={`Quantity of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { quantity: v === '' ? null : Math.max(0, Number(v)) })} />}</td>
       <td className={td}>{ro ? <span className="text-xs">{r.uom}</span> : <Cell className={inp} value={r.uom} label={`Unit of activity ${l.id}`} onSave={(v) => edit.patch(r.key, { uom: v.trim().slice(0, 20) })} />}</td>
+      <td className={td}>{ro ? <span className="font-mono text-xs">{noText}</span> : <Cell className={`${inp} font-mono`} value={noText} label={`Predecessors of activity ${l.id}`} onSave={(v) => edit.links(r.key, v)} />}</td>
+      <td className={clsx(td, 'font-mono text-xs text-slate-300')} data-testid="base-start">{base ? fmt(base.start) : 'NA'}</td>
+      <td className={clsx(td, 'font-mono text-xs text-slate-300')} data-testid="base-finish">{base ? fmt(base.end) : 'NA'}</td>
+      <td className={td}>{ro ? <span className="font-mono text-xs">{sucText}</span> : <Cell className={`${inp} font-mono`} value={sucText} label={`Successors of activity ${l.id}`} onSave={(v) => edit.successors(r.key, v)} />}</td>
+      <td className={clsx(td, 'font-mono text-xs text-slate-400')}>{l.wbs}</td>
+      <td className={clsx(td, 'text-right font-mono text-xs', l.critical ? 'font-bold text-rose-400' : 'text-slate-400')}>{l.critical ? 'Critical' : l.float}</td>
+      <td className={clsx(td, 'text-right font-mono text-xs text-slate-400')}>{r.scheduleDays == null ? '' : +r.scheduleDays.toFixed(1)}</td>
     </>
   );
 });
 
-export default function ScheduleReview({ title, rows, plan, floats, edit, marked }: { title: string; rows: TypeRow[]; plan: Pick<TypePlan, 'dates' | 'start' | 'finish' | 'calendarDays' | 'workingDays'>; floats: Map<number, number>; edit?: RowEdit; marked?: Set<number> }) {
+export default function ScheduleReview({ title, rows, plan, floats, edit, marked, base }: { title: string; /** Dates of the PDF by activity; null = the PDF prints none. Left out = the dates shown are the baseline. */ base?: Map<number, TypeDates | null>; rows: TypeRow[]; plan: Pick<TypePlan, 'dates' | 'start' | 'finish' | 'calendarDays' | 'workingDays'>; floats: Map<number, number>; edit?: RowEdit; marked?: Set<number> }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState<Zoom>('Fit');
   const [onlyCritical, setOnlyCritical] = useState(false);
@@ -142,6 +155,21 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
     return out;
   }, [tree, plan, floats, closed, onlyCritical]);
 
+  // Baseline of the summary lines: first start and last finish of what is inside.
+  const baseOf = base ?? (plan.dates as Map<number, TypeDates | null>);
+  const baseSpan = useMemo(() => {
+    const m = new Map<string, TypeDates>();
+    const add = (k: string, d: TypeDates) => { const s = m.get(k); m.set(k, s ? { start: d.start < s.start ? d.start : s.start, end: d.end > s.end ? d.end : s.end } : d); };
+    for (const l of tree) {
+      const d = l.row?.on ? baseOf.get(l.row.key) : null;
+      if (!l.row || !d) continue;
+      add('', d);
+      const parts = l.path ? l.path.split(LEVEL) : [];
+      for (let i = 1; i <= parts.length; i++) add(parts.slice(0, i).join(LEVEL), d);
+    }
+    return m;
+  }, [tree, baseOf]);
+
   // ── Time scale ──
   const from = addDays(plan.start, -3), total = Math.max(14, diffDays(from, plan.finish) + 8);
   const px = ZOOM[zoom] || Math.max(0.8, (wide - 2) / total);
@@ -160,7 +188,7 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
 
   const sync = (a: HTMLDivElement | null, b: HTMLDivElement | null) => { if (a && b && Math.abs(a.scrollTop - b.scrollTop) > 1) b.scrollTop = a.scrollTop; };
   const names = tree.filter((l) => !l.row && l.level === 1).map((l) => l.path), allClosed = names.every((n) => closed.has(n));
-  const th = 'sticky top-0 z-10 border-b border-r border-dark-600 bg-dark-800 px-1.5 text-left text-xs font-semibold text-slate-300';
+  const th = 'sticky top-0 z-10 border-b border-r border-dark-600 bg-dark-800 px-1.5 py-0 text-left text-xs font-semibold leading-4 text-slate-300';
   return (
     <div data-testid="schedule-review">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-300">
@@ -190,15 +218,15 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
       )}
       <div ref={box} className="flex h-[68vh] min-h-[360px] overflow-hidden rounded-lg border border-dark-600 bg-dark-950">
         <div ref={left} onScroll={() => sync(left.current, right.current)} className="shrink-0 overflow-auto" style={{ width: `${split}%` }}>
-          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: 1118 }}>
-            <colgroup>{[34, 52, 230, 60, 72, 122, 122, 92, 92, 66, 96, 80].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-            <thead><tr style={{ height: HEAD }}>{['ID', 'WBS', 'Task name', 'PDF duration', 'Duration (days)', 'Start', 'Finish', 'Predecessors', 'Successors', 'Total float', 'Total qty', 'UOM'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <table className="table-fixed border-separate border-spacing-0 text-slate-200" style={{ width: COLS.reduce((a, c) => a + c[1], 0) }}>
+            <colgroup>{COLS.map(([h, w]) => <col key={h} style={{ width: w }} />)}</colgroup>
+            <thead><tr style={{ height: HEAD }}>{COLS.map(([h, , t]) => <th key={h} className={th} title={t}>{h === 'i' ? <Info className="mx-auto h-4 w-4 text-sky-400" aria-label="Information" /> : h}</th>)}</tr></thead>
             <tbody>
               {lines.map((l) => (l.kind === 'task'
-                ? <tr key={l.row!.key} style={{ height: H }} data-testid="review-row" data-task="1" aria-selected={isSel(l)} className={isSel(l) ? 'bg-brand-emerald/20' : undefined} onClick={() => edit && setSel({ key: l.row!.key })} onFocus={() => edit && setSel({ key: l.row!.key })}><TaskCells l={l} noText={linksText(l.row!.links, (k) => noOf.get(k) ?? 0)} sucText={sucOf.get(l.row!.key)?.join(', ') ?? ''} edit={edit} bad={!!marked?.has(l.row!.key)} /></tr>
+                ? <tr key={l.row!.key} style={{ height: H }} data-testid="review-row" data-task="1" aria-selected={isSel(l)} className={isSel(l) ? 'bg-brand-emerald/20' : undefined} onClick={() => edit && setSel({ key: l.row!.key })} onFocus={() => edit && setSel({ key: l.row!.key })}><TaskCells l={l} noText={linksText(l.row!.links, (k) => noOf.get(k) ?? 0)} sucText={sucOf.get(l.row!.key)?.join(', ') ?? ''} base={baseOf.get(l.row!.key)} edit={edit} bad={!!marked?.has(l.row!.key)} /></tr>
                 : (
                   <tr key={`${l.kind}-${l.path}`} style={{ height: H }} aria-selected={isSel(l)} className={clsx('sec-row font-bold', l.kind === 'project' ? 'bg-brand-emerald/15' : isSel(l) ? 'bg-brand-emerald/25' : 'bg-dark-800')} onClick={() => edit && l.kind === 'section' && setSel({ section: l.path })}>
-                    <td className="border-b border-r border-dark-700 px-1 text-right font-mono text-xs">{l.id}</td><td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{l.wbs}</td>
+                    <td className="border-b border-r border-dark-700 px-1 text-right font-mono text-xs">{l.id}</td><td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700" />
                     <td className="border-b border-r border-dark-700 px-1 text-[13px] text-white" style={{ paddingLeft: 2 + l.level * 10 }}>
                       {l.kind === 'section'
                         ? <span className="flex items-center gap-0.5"><button type="button" aria-label={closed.has(l.path) ? `Open ${l.name}` : `Close ${l.name}`} aria-expanded={!closed.has(l.path)} onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(l.path)) n.delete(l.path); else n.add(l.path); return n; })}>{closed.has(l.path) ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</button>
@@ -206,15 +234,19 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
                         : edit ? <Cell className="!block !h-[26px] !py-0 !text-[13px] font-bold" value={l.name} label="Project name in the schedule" onSave={edit.project.name} /> : <span className="block truncate" title={l.name}>{l.name}</span>}
                     </td>
                     {l.kind === 'project' && edit ? (<>
-                      <td className="border-b border-r border-dark-700" />
                       <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="number" className="!block !h-[26px] !py-0 !text-[13px] text-right font-mono font-bold" value={String(plan.calendarDays)} label="Total duration in the schedule" title="Total days: a new number stretches or shortens all activities" onSave={(v) => { if (v !== '') edit.project.days(Number(v)); }} /></td>
                       <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="date" className="!block !h-[26px] !py-0 !text-[13px] font-mono font-bold" value={plan.start} label="Project start in the schedule" title="Project start: all activities move with it" onSave={edit.project.start} /></td>
                       <td className="border-b border-r border-dark-700 px-1 py-0"><Cell type="date" className="!block !h-[26px] !py-0 !text-[13px] font-mono font-bold" value={plan.finish} label="Project finish in the schedule" title="Project finish: all activities are stretched or shortened to it" onSave={edit.project.finish} /></td>
                     </>) : (<>
-                    <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.days}</td>
+                    <td className="border-b border-r border-dark-700 px-2 text-right font-mono text-xs">{l.days}</td>
                     <td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.start) : '—'}</td><td className="border-b border-r border-dark-700 px-2 font-mono text-xs">{l.d ? fmt(l.d.end) : '—'}</td>
                     </>)}
-                    <td colSpan={5} className="border-b border-dark-700" />
+                    <td className="border-b border-r border-dark-700 px-1 text-right font-mono text-xs">0%</td>
+                    <td colSpan={3} className="border-b border-r border-dark-700" />
+                    <td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{baseSpan.has(l.path) ? fmt(baseSpan.get(l.path)!.start) : 'NA'}</td>
+                    <td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{baseSpan.has(l.path) ? fmt(baseSpan.get(l.path)!.end) : 'NA'}</td>
+                    <td className="border-b border-r border-dark-700" /><td className="border-b border-r border-dark-700 px-1 font-mono text-xs">{l.wbs}</td>
+                    <td colSpan={2} className="border-b border-dark-700" />
                   </tr>
                 )))}
             </tbody>
@@ -226,8 +258,8 @@ export default function ScheduleReview({ title, rows, plan, floats, edit, marked
         <div ref={right} onScroll={() => sync(right.current, left.current)} className="min-w-0 flex-1 overflow-auto">
           <div style={{ width: W }}>
             <div className="sticky top-0 z-10 border-b border-dark-600 bg-dark-800" style={{ height: HEAD, width: W }}>
-              {months.map((m) => <span key={m.x} className="absolute top-0 overflow-hidden whitespace-nowrap border-r border-dark-600 px-1 text-center text-[11px] font-semibold leading-[22px] text-slate-200" style={{ left: m.x, width: m.w, height: every ? 22 : HEAD }}>{m.w > 34 ? m.t : m.w > 20 ? m.t.slice(0, 3) : ''}</span>)}
-              {ticks.map((t) => <span key={t.x} className="absolute top-[22px] border-l border-dark-700 pl-0.5 font-mono text-[10px] leading-[22px] text-slate-400" style={{ left: t.x, height: 22 }}>{t.t}</span>)}
+              {months.map((m) => <span key={m.x} className="absolute top-0 overflow-hidden whitespace-nowrap border-r border-dark-600 px-1 text-center text-[11px] font-semibold leading-[22px] text-slate-200" style={{ left: m.x, width: m.w, height: every ? 27 : HEAD }}>{m.w > 34 ? m.t : m.w > 20 ? m.t.slice(0, 3) : ''}</span>)}
+              {ticks.map((t) => <span key={t.x} className="absolute top-[27px] border-l border-dark-700 pl-0.5 font-mono text-[10px] leading-[22px] text-slate-400" style={{ left: t.x, height: 22 }}>{t.t}</span>)}
             </div>
             <svg width={W} height={body} role="img" aria-label="Gantt chart" className="block" data-testid="review-gantt">
               <defs>{[['a', '#94a3b8'], ['c', '#f43f5e']].map(([id, c]) => <marker key={id} id={`rv-${id}`} viewBox="0 0 6 6" refX="5.5" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L6 3L0 6z" fill={c} /></marker>)}</defs>
