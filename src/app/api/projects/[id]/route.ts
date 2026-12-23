@@ -5,7 +5,7 @@ import { getStore, HttpError } from '@/server/store';
 import { cleanGroup, getGroups, setProjectGroup, withGroup } from '@/server/projectGroups';
 import { setManpowerSections } from '@/server/manpowerSections';
 import { clientIp, enforce, LIMITS } from '@/server/rateLimit';
-import { getSetting, setSetting } from '@/server/db';
+import { getSetting, remove } from '@/server/db';
 import { APPROVED_KEY } from '@/lib/projectTypes';
 import { PROGRESS_MODEL_KEY, type ProgressModel } from '@/lib/qtyProgress';
 
@@ -71,7 +71,7 @@ export const DELETE = handler(async (req: Request, ctx: Ctx) => {
   await forgetPassword(id);
   await setProjectGroup(id, '');
   await setManpowerSections(id, []);
-  if (await getSetting(APPROVED_KEY(id), null)) await setSetting(APPROVED_KEY(id), null);
+  await remove('swelect_settings', { key: APPROVED_KEY(id) }); // a setting cannot be empty: the row goes
   await store.addAudit([audit(u, { action: 'PROJECT_DELETED', projectId: id, projectName: prev.name, newValue: `Deleted with project password and signed declaration by ${u.email}` })]);
   return ok({ ok: true });
 });

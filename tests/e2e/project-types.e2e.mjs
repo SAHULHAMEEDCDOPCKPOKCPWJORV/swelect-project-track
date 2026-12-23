@@ -51,4 +51,6 @@ const after = (await plan(`/api/projects/${id}`)).d.activities;
 ok('after creation: changing one activity changes that activity', ch.s === 200 && after[0].plannedEndDate === '2027-08-09', [ch, after[0]]);
 ok('after creation: no other date moves by itself', before.slice(1).every((a, i) => a.plannedStartDate === after[i + 1].plannedStartDate && a.plannedEndDate === after[i + 1].plannedEndDate));
 ok('the approved copy did not change', JSON.stringify((await plan(`/api/projects/${id}/approved-schedule`)).d.approved) === JSON.stringify(kept));
+const del = await plan(`/api/projects/${id}`, 'DELETE', { password: 'pw-1', declaration: true });
+ok('a project from a type can be deleted, without an error', del.s === 200 && !(await plan('/api/projects')).d.projects.some((x) => x.id === id), del);
 process.exit(bad ? 1 : 0);

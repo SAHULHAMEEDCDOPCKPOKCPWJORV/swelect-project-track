@@ -73,6 +73,8 @@ export async function upsert(table: string, rows: Row[], opts: { onConflict?: st
     }
     return out;
   }
+  // like the database: a setting must have a value
+  if (table === 'swelect_settings' && rows.some((r) => 'value' in r && r.value == null)) throw new Error('null value in column "value" of "swelect_settings"');
   const t = mem(table);
   const out: Row[] = [];
   for (const r of rows) {
