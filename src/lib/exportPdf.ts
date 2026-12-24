@@ -140,9 +140,9 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
     text(fmt(sc.expectedCod), M + 101, cY + 13.5, { size: 8, bold: true, color: rgb('#9333ea') });
   }
   chip('WEEKLY S-CURVE', M + cW - 32, cY + 9, BLUE);
-  const overallPts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, expectedCod: sc.expectedCod });
+  const overallPts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, expectedCod: sc.expectedCod, plannedCod: sc.plannedCod });
   const chW = cW - 6, chH = 110;
-  doc.addImage(siteSCurvePng(overallPts, { width: chW * PX, height: chH * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, expectedCod: sc.expectedCod }), 'PNG', M + 3, cY + 17, chW, chH, undefined, 'FAST');
+  doc.addImage(siteSCurvePng(overallPts, { width: chW * PX, height: chH * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, expectedCod: sc.expectedCod, plannedCod: sc.plannedCod }), 'PNG', M + 3, cY + 17, chW, chH, undefined, 'FAST');
   const tiles: [string, string, string][] = [
     ['Interval Precision', 'Weekly Tracking', '#0f172a'],
     ['Checkpoint Periods', `${overallPts.filter((q) => q.date && new Date(`${q.date}T00:00:00Z`).getUTCDay() === 0).length} Weeks`, '#b45309'],
@@ -167,7 +167,7 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
   const rows: [string, string, string?][] = [
     ['Planned Progress', pct(sc.plannedToday), '#2563eb'],
     ['Schedule Variance', pp(sc.variance), sc.variance < -0.005 ? '#e11d48' : '#059669'],
-    ['Planned COD', fmt(sc.baselineTarget), '#b45309'],
+    ['Planned COD', fmt(sc.plannedCod ?? sc.baselineTarget), '#b45309'],
     ['Expected COD', sc.expectedCod ? fmt(sc.expectedCod) : '—', '#9333ea'],
     ['Forecast Finish', `${fmt(sc.forecastDate)}${fcDelay > 0 ? `  (+${fcDelay} wd)` : ''}`, fcDelay > 0 ? '#e11d48' : '#059669'],
     ['Working Days Left', String(k.workingDaysRemaining)],

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildProjectSCurve, buildTimePhasedSCurve } from '../../src/lib/scurve';
+import { chartPoints } from '../../src/lib/scurveView';
 import { endLinesAtFinish } from '../../src/lib/sectionColors';
 import type { Activity } from '../../src/lib/types';
 
@@ -97,11 +98,16 @@ import { WorkCalendar } from '../../src/lib/calendar';
   test('a later actual end does not move the activity below', () => assert.equal(an.byId.get('C2')!.forecastStart, '2026-12-06'));
 }
 
-test('an Expected COD fixed for the project replaces only that date', () => {
+test('COD dates fixed for the project: only the dates change, and the chart always reaches them', () => {
   const opt = { cal: { isWorking: () => true }, today: '2026-07-10' };
   const a = [act('A', '2026-07-01', '2026-07-05', 5, 100, { sNo: 1 }), act('B', '2026-07-06', '2026-07-15', 10, 0, { sNo: 2, actualEndDate: '2026-08-15' })];
   const plain = buildTimePhasedSCurve(a, opt);
   assert.equal(plain.expectedCod, '2026-08-15');
   assert.deepEqual(buildProjectSCurve({}, a, opt), plain);
-  assert.deepEqual(buildProjectSCurve({ expectedCod: '2026-07-30' }, a, opt), { ...plain, expectedCod: '2026-07-30' });
+  const r = buildProjectSCurve({ expectedCod: '2026-12-30', plannedCod: '2026-07-20' }, a, opt);
+  assert.deepEqual([r.expectedCod, r.plannedCod, r.baselineTarget, r.actualToday, r.plannedToday, r.forecastDate], ['2026-12-30', '2026-07-20', plain.baselineTarget, plain.actualToday, plain.plannedToday, plain.forecastDate]);
+  for (const mode of ['week', 'month'] as const) {
+    const pts = chartPoints(r.points, { mode, today: opt.today, baseline: r.baselineTarget, expectedCod: r.expectedCod, plannedCod: r.plannedCod }).map((p) => p.date);
+    assert.ok(pts.includes('2026-12-30') && pts.includes('2026-07-20'), mode);
+  }
 });

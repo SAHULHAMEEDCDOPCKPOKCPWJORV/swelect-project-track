@@ -30,6 +30,8 @@ export interface Project {
   siteGroup?: string;
   /** Expected COD fixed by Planning for this project; without it the finish of the last activity is used. */
   expectedCod?: string;
+  /** Planned COD fixed by Planning; without it the last planned finish is used. */
+  plannedCod?: string;
   capacityMw: number;
   projectType: string;
   state: string;

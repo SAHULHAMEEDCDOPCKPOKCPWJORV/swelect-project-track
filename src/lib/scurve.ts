@@ -19,6 +19,8 @@ export interface SCurveOptions {
   hint?: (a: Activity) => ForecastHint | undefined;
   /** Extra dates to include as checkpoints (e.g. one and two weeks before the reporting date). */
   extraDates?: string[];
+  /** COD dates fixed by hand: always a checkpoint, the chart reaches at least to them. */
+  codDates?: string[];
 }
 
 export interface SCurveResult {
@@ -29,6 +31,8 @@ export interface SCurveResult {
   activityCount: number;
   /** max(planned end): planned reaches 100% here. */
   baselineTarget: string;
+  /** Planned COD fixed by hand (otherwise the baseline target is the Planned COD). */
+  plannedCod?: string;
   /** Latest forecast / actual finish of the work. */
   forecastDate: string;
   /**
@@ -105,10 +109,12 @@ export function expectedCod(acts: Activity[]): string | null {
     .reduce<string | null>((m, d) => (m == null || d > m ? d : m), null);
 }
 
-/** The curve of the whole project: an Expected COD fixed for the project replaces the one of the last activity. */
-export function buildProjectSCurve(project: { expectedCod?: string } | null | undefined, acts: Activity[], opt: SCurveOptions): SCurveResult {
-  const r = buildTimePhasedSCurve(acts, opt);
-  return project?.expectedCod ? { ...r, expectedCod: project.expectedCod } : r;
+/** The curve of the whole project: a Planned or Expected COD fixed for the project replaces the date of the schedule. The curve itself stays. */
+export function buildProjectSCurve(project: { expectedCod?: string; plannedCod?: string } | null | undefined, acts: Activity[], opt: SCurveOptions): SCurveResult {
+  const { plannedCod, expectedCod: fixed } = project ?? {};
+  const dates = [plannedCod, fixed].filter((d): d is string => !!d);
+  const r = buildTimePhasedSCurve(acts, dates.length ? { ...opt, codDates: dates } : opt);
+  return { ...r, ...(plannedCod ? { plannedCod } : {}), ...(fixed ? { expectedCod: fixed } : {}) };
 }
 
 export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): SCurveResult {
@@ -194,7 +200,7 @@ export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): 
 
   // Checkpoints.
   const start = rows.map((r) => r.ps).reduce(minIso);
-  const last = maxIso(maxIso(baselineTarget, forecastDate), today);
+  const last = [maxIso(maxIso(baselineTarget, forecastDate), today), ...(opt.codDates ?? [])].reduce(maxIso);
   const set = new Set<string>();
   const sd = toDate(start);
   const firstSunday = addDays(start, (7 - sd.getUTCDay()) % 7);
@@ -203,7 +209,7 @@ export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): 
   set.add(today);
   set.add(baselineTarget);
   set.add(forecastDate);
-  for (const d of opt.extraDates ?? []) set.add(d);
+  for (const d of [...(opt.extraDates ?? []), ...(opt.codDates ?? [])]) set.add(d);
   // No checkpoints after the last finish: the chart ends where the work ends.
   const sorted = [...set].filter((d) => d >= start && d <= last).sort();
 

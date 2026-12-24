@@ -142,6 +142,7 @@ export const api = {
   /** Set or change a project password (it cannot be removed). */
   setProjectPassword: (id: string, json: { newPassword?: string; currentPassword?: string }) =>
     req<{ ok: boolean; locked: boolean }>(`/api/projects/${encodeURIComponent(id)}/password`, { method: 'PUT', json }),
+  setCod: (id: string, cod: { planned?: string | null; expected?: string | null }) => req<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', json: { cod } }),
   updateProject: (id: string, p: Partial<Project>) => req<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', json: p }),
   setPoSection: (id: string, enabled: boolean) => req<{ project: Project; activities: Activity[]; changed: boolean }>(`/api/projects/${encodeURIComponent(id)}/po-section`, { method: 'PUT', json: { enabled } }),
   /** Needs the project's password and the signed declaration. */

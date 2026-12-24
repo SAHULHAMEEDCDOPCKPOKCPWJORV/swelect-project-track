@@ -376,7 +376,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     reloadProjects, reloadProject, reloadHolidays,
     applyUpdate: (r) => {
       // Some routes return the project without its progress model: keep the one already loaded.
-      setProject((prev) => (prev?.id === r.project.id ? { ...r.project, progressModel: r.project.progressModel ?? prev.progressModel, expectedCod: r.project.expectedCod ?? prev.expectedCod } : r.project));
+      setProject((prev) => (prev?.id === r.project.id ? { ...r.project, progressModel: r.project.progressModel ?? prev.progressModel, expectedCod: r.project.expectedCod ?? prev.expectedCod, plannedCod: r.project.plannedCod ?? prev.plannedCod } : r.project));
       setActivities(r.activities);
       setProjects((ps) => ps.map((p) => (p.id === r.project.id ? r.project : p)));
       reloadProjects().catch(() => undefined);

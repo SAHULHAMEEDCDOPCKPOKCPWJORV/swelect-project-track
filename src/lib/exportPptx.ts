@@ -177,9 +177,9 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
       { text: '   |   Forecast ', options: { color: HEX.mute } }, { text: fmt(sc.forecastDate), options: { bold: true, color: sc.forecastDate > sc.baselineTarget ? HEX.drose : HEX.green } },
       ...(sc.expectedCod ? [{ text: '   |   Expected COD ', options: { color: HEX.mute } }, { text: fmt(sc.expectedCod), options: { bold: true, color: HEX.violet } }] : []),
     ], { x: M + 0.25, y: TOP + 0.15, w: lw - 0.5, h: 0.35, fontSize: 12 });
-    const pts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, expectedCod: sc.expectedCod });
+    const pts = chartPoints(sc.points, { mode: 'week', today, baseline: sc.baselineTarget, expectedCod: sc.expectedCod, plannedCod: sc.plannedCod });
     const cw = lw - 0.3, chh = CH - 0.65;
-    s.addImage({ data: img(siteSCurvePng(pts, { width: cw * PX, height: chh * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, expectedCod: sc.expectedCod })), x: M + 0.15, y: TOP + 0.55, w: cw, h: chh, objectName: 'Overall S-curve', altText: 'Overall project S-curve: planned, actual and forecast' });
+    s.addImage({ data: img(siteSCurvePng(pts, { width: cw * PX, height: chh * PX, today, baseline: sc.baselineTarget, forecast: sc.forecastDate, expectedCod: sc.expectedCod, plannedCod: sc.plannedCod })), x: M + 0.15, y: TOP + 0.55, w: cw, h: chh, objectName: 'Overall S-curve', altText: 'Overall project S-curve: planned, actual and forecast' });
     const rx = M + lw + 0.25, rw = W - M - rx;
     panel(s, rx, TOP, rw, CH, 'Activity status panel');
     txt(s, 'Activity status', { x: rx + 0.2, y: TOP + 0.15, w: rw - 0.4, h: 0.35, fontSize: 14, bold: true });

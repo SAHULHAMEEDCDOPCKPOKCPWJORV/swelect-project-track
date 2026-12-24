@@ -50,6 +50,8 @@ export interface SiteCurveOpts {
   height: number;
   today: string;
   baseline: string;
+  /** Planned COD fixed by hand; otherwise the baseline. */
+  plannedCod?: string;
   forecast: string;
   /** Expected COD: actual end date of the last activity (violet line, like Planned COD) */
   expectedCod?: string | null;
@@ -109,7 +111,8 @@ export function siteSCurvePng(data: ChartPoint[], o: SiteCurveOpts): string {
     g.beginPath(); g.moveTo(X(i), T); g.lineTo(X(i), T + ph); g.stroke(); g.setLineDash([]);
   };
   const ti = data.findIndex((p) => p.date && p.date >= o.today);
-  const ci = data.findIndex((p) => p.date === o.baseline) >= 0 ? data.findIndex((p) => p.date === o.baseline) : data.findIndex((p) => p.date && p.date >= o.baseline);
+  const pcod = o.plannedCod ?? o.baseline;
+  const ci = data.findIndex((p) => p.date === pcod) >= 0 ? data.findIndex((p) => p.date === pcod) : data.findIndex((p) => p.date && p.date >= pcod);
   if (ti >= 0) vline(ti, '#34d399', [2, 3]);
   if (ci >= 0) vline(ci, AMBER, [6, 3]);
   const ai = o.expectedCod ? (data.findIndex((p) => p.date === o.expectedCod) >= 0 ? data.findIndex((p) => p.date === o.expectedCod) : data.findIndex((p) => p.date && p.date >= o.expectedCod!)) : -1;
@@ -145,7 +148,7 @@ export function siteSCurvePng(data: ChartPoint[], o: SiteCurveOpts): string {
     const right = ci / Math.max(1, n - 1) > 0.5;
     g.fillStyle = '#d97706';
     g.textAlign = right ? 'right' : 'left';
-    g.fillText(`Planned COD ${fmt(o.baseline)}`, X(ci) + (right ? -5 : 5), T - 7);
+    g.fillText(`Planned COD ${fmt(pcod)}`, X(ci) + (right ? -5 : 5), T - 7);
   }
   if (ai >= 0) {
     // one row above the Planned COD text, above the plot (same as the website)

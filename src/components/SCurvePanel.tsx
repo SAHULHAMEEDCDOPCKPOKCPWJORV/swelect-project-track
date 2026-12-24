@@ -11,8 +11,16 @@ import { useReducedMotion } from './motion';
 
 const BLUE = '#3b82f6', GREEN = '#10b981', ORANGE = '#10b981', COD = '#c084fc';
 
+/** A COD date that can be changed: double-click, double-tap, or Enter. */
+function CodText({ label, date, color, onEdit }: { label: string; date: string; color: string; onEdit: () => void }) {
+  return (
+    <span role="button" tabIndex={0} title="Double-click to change" aria-label={`${label} ${date ? fmt(date) : 'not set'}. Double-click to change`} onDoubleClick={onEdit} onKeyDown={(e) => { if (e.key === 'Enter') onEdit(); }}
+      className="cursor-pointer touch-manipulation select-none rounded px-1 py-0.5 hover:bg-dark-700">{label}: <b className="underline decoration-dotted underline-offset-2" style={{ color }}>{date ? fmt(date) : '—'}</b></span>
+  );
+}
+
 /** Overall S-curve with weekly / monthly checkpoints and summary tiles. */
-export function SCurvePanel({ curve, today, baseline, forecast, actualPct, height = 320, title = 'Overall Project S-Curve Progression', accent, badge, mode: forcedMode, compact, plannedPct, expectedCod }: {
+export function SCurvePanel({ curve, today, baseline, forecast, actualPct, height = 320, title = 'Overall Project S-Curve Progression', accent, badge, mode: forcedMode, compact, plannedPct, expectedCod, plannedCod, onEditCod }: {
   curve: SPoint[]; today: string; baseline: string; forecast: string; actualPct: number; height?: number;
   /** Section / department panels reuse the overall design with their own title and colour. */
   title?: ReactNode; accent?: string; badge?: ReactNode; mode?: 'week' | 'month'; compact?: boolean;
@@ -20,15 +28,21 @@ export function SCurvePanel({ curve, today, baseline, forecast, actualPct, heigh
   plannedPct?: number;
   /** Expected COD: actual end date of the last Master Schedule activity of this curve (drawn like Planned COD). */
   expectedCod?: string | null;
+  /** Planned COD fixed by hand; otherwise the baseline target. */
+  plannedCod?: string;
+  /** Double-click on Planned or Expected COD (only for who may change them). */
+  onEditCod?: (kind: 'planned' | 'expected') => void;
 }) {
   const anim = !useReducedMotion();
   const [ownMode, setMode] = useState<'week' | 'month'>('week'); // weekly first; Monthly is one click away
   const mode = forcedMode ?? ownMode;
-  const data = useMemo(() => chartPoints(curve, { mode, today, baseline, expectedCod }), [curve, mode, today, baseline, expectedCod]);
+  const data = useMemo(() => chartPoints(curve, { mode, today, baseline, expectedCod, plannedCod }), [curve, mode, today, baseline, expectedCod, plannedCod]);
+  const pcod = plannedCod ?? baseline;
+  const editProps = (kind: 'planned' | 'expected') => (onEditCod ? { onDoubleClick: () => onEditCod(kind), style: { cursor: 'pointer', touchAction: 'manipulation' as const } } : {});
   const plannedNow = plannedPct ?? [...curve].reverse().find((p) => p.date <= today)?.planned ?? 0;
   const todayLabel = data.find((p) => p.date && p.date >= today)?.label;
   const late = forecast > baseline;
-  const plannedEndLabel = baseline ? data.find((p) => p.date === baseline)?.label ?? data.find((p) => p.date && p.date >= baseline)?.label : undefined;
+  const plannedEndLabel = pcod ? data.find((p) => p.date === pcod)?.label ?? data.find((p) => p.date && p.date >= pcod)?.label : undefined;
   const expectedCodLabel = expectedCod ? data.find((p) => p.date === expectedCod)?.label ?? data.find((p) => p.date && p.date >= expectedCod)?.label : undefined;
 
   return (
@@ -36,7 +50,7 @@ export function SCurvePanel({ curve, today, baseline, forecast, actualPct, heigh
       <div className={clsx('flex flex-wrap items-start justify-between gap-3 border-b border-dark-700', compact ? 'px-4 py-3' : 'px-5 py-4')} style={accent ? { background: `linear-gradient(180deg, ${accent}22, transparent)` } : undefined}>
         <div className={clsx('min-w-0', forcedMode && 'w-full')}>
           <h3 className={clsx('flex items-center gap-2 font-bold text-white', compact && 'text-sm')}><TrendingUp className="h-5 w-5 shrink-0" style={{ color: accent ?? 'rgb(var(--ac-500))' }} /><span className="flex min-w-0 flex-1 items-center gap-2 truncate">{title}</span>{badge}</h3>
-          <p className="mt-1 font-mono text-xs text-slate-400">Baseline Target: <b className="text-solar-gold">{fmt(baseline)}</b> <span className="mx-1 text-slate-600">|</span> Forecast: <b className={late ? 'text-rose-300' : 'text-emerald-300'}>{fmt(forecast)}</b>{expectedCod ? <> <span className="mx-1 text-slate-600">|</span> Expected COD: <b style={{ color: COD }}>{fmt(expectedCod)}</b></> : null}</p>
+          <p className="mt-1 font-mono text-xs text-slate-400">Baseline Target: <b className="text-solar-gold">{fmt(baseline)}</b> <span className="mx-1 text-slate-600">|</span> Forecast: <b className={late ? 'text-rose-300' : 'text-emerald-300'}>{fmt(forecast)}</b>{onEditCod ? <> <span className="mx-1 text-slate-600">|</span> <CodText label="Planned COD" date={pcod} color="#f59e0b" onEdit={() => onEditCod('planned')} /></> : plannedCod ? <> <span className="mx-1 text-slate-600">|</span> Planned COD: <b style={{ color: '#f59e0b' }}>{fmt(plannedCod)}</b></> : null}{onEditCod ? <> <span className="mx-1 text-slate-600">|</span> <CodText label="Expected COD" date={expectedCod ?? ''} color={COD} onEdit={() => onEditCod('expected')} /></> : expectedCod ? <> <span className="mx-1 text-slate-600">|</span> Expected COD: <b style={{ color: COD }}>{fmt(expectedCod)}</b></> : null}</p>
         </div>
         {!forcedMode && <div className="flex rounded-lg border border-dark-600 bg-dark-900 p-1">
           {(['week', 'month'] as const).map((k) => (
@@ -59,13 +73,13 @@ export function SCurvePanel({ curve, today, baseline, forecast, actualPct, heigh
               // Text sits beside the line, on the side with room, so it is never cut off at the chart edge.
               const right = data.findIndex((p) => p.label === plannedEndLabel) / Math.max(1, data.length - 1) > 0.5;
               const x = (lp.viewBox?.x ?? 0) + (right ? -6 : 6), y = (lp.viewBox?.y ?? 0) - 8;
-              return <text x={x} y={y} textAnchor={right ? 'end' : 'start'} fill="#f59e0b" fontSize={11} fontWeight={700}>{`Planned COD ${fmt(baseline)}`}</text>;
+              return <text x={x} y={y} textAnchor={right ? 'end' : 'start'} fill="#f59e0b" fontSize={11} fontWeight={700} data-testid="cod-planned" {...editProps('planned')}>{onEditCod && <title>Double-click to change</title>}{`Planned COD ${fmt(pcod)}`}</text>;
             }} />}
             {expectedCodLabel && <ReferenceLine x={expectedCodLabel} stroke={COD} strokeWidth={1.5} strokeDasharray="6 3" label={(lp: { viewBox?: { x?: number; y?: number } }) => {
               // one row above the Planned COD text, so the two labels never sit on each other
               const right = data.findIndex((p) => p.label === expectedCodLabel) / Math.max(1, data.length - 1) > 0.5;
               const x = (lp.viewBox?.x ?? 0) + (right ? -6 : 6), y = (lp.viewBox?.y ?? 0) - 24;
-              return <text x={x} y={y} textAnchor={right ? 'end' : 'start'} fill={COD} fontSize={11} fontWeight={700}>{`Expected COD ${fmt(expectedCod!)}`}</text>;
+              return <text x={x} y={y} textAnchor={right ? 'end' : 'start'} fill={COD} fontSize={11} fontWeight={700} data-testid="cod-expected" {...editProps('expected')}>{onEditCod && <title>Double-click to change</title>}{`Expected COD ${fmt(expectedCod!)}`}</text>;
             }} />}
             {todayLabel && <ReferenceLine x={todayLabel} stroke="#34d399" strokeDasharray="2 3" label={{ value: 'Today', fill: '#34d399', fontSize: 11, position: 'insideTopRight' }} />}
           </ComposedChart>

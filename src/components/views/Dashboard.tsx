@@ -10,17 +10,21 @@ import { CountUp } from '../motion';
 import { ShieldCheck, TriangleAlert, XCircle as XIcon } from 'lucide-react';
 import { projectHealth } from '@/lib/report';
 import { SCurvePanel } from '../SCurvePanel';
+import CodEditor, { type CodKind } from '../CodEditor';
+import { isActualsOnly } from '@/lib/types';
 import { CriticalPanel, LastTwoWeeks, SectionColumns, type ColumnRow } from '../DashboardExtras';
 import { weekWork } from '@/lib/weekWork';
 import { criticalView } from '@/lib/critical';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
-import { buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
+import { expectedCod as lastFinish, buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
 import SectionProgress from './SectionProgress';
 import SectionStatus from '../SectionStatus';
 
 export default function Dashboard() {
-const { model, activities, project } = useApp();
+const { model, activities, project, user } = useApp();
+const canCod = user.canEdit && !isActualsOnly(user);
+const [codEdit, setCodEdit] = useState<CodKind | null>(null);
 const m = model!;
 const k = m.kpis;
 const health = projectHealth(k);
@@ -136,7 +140,8 @@ return (
 {/* Overall S-curve */}
 <div className="grid gap-4 xl:grid-cols-3">
 <div className="xl:col-span-2">
-<SCurvePanel plannedPct={sc.plannedToday} curve={sc.points} today={m.today} baseline={sc.baselineTarget} forecast={sc.forecastDate} expectedCod={sc.expectedCod} actualPct={sc.actualToday} height={300} />
+<SCurvePanel plannedPct={sc.plannedToday} curve={sc.points} today={m.today} baseline={sc.baselineTarget} forecast={sc.forecastDate} expectedCod={sc.expectedCod} plannedCod={sc.plannedCod} onEditCod={canCod ? setCodEdit : undefined} actualPct={sc.actualToday} height={300} />
+{codEdit && <CodEditor kind={codEdit} value={(codEdit === 'planned' ? sc.plannedCod ?? sc.baselineTarget : sc.expectedCod) ?? ''} auto={(codEdit === 'planned' ? sc.baselineTarget : lastFinish(activities)) ?? ''} fixed={!!(codEdit === 'planned' ? project?.plannedCod : project?.expectedCod)} onClose={() => setCodEdit(null)} />}
 </div>
 <Card title="Activity Status Distribution" subtitle={`${k.total} activities`}>
 <Donut
