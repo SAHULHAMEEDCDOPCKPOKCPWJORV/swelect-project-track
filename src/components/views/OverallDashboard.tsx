@@ -15,6 +15,8 @@ import { analyzeProject } from '@/lib/schedule';
 import { buildTimePhasedSCurve, type ForecastHint, type SCurveOptions, type SCurveResult } from '@/lib/scurve';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
 import { groupProgress, stationLabel } from '@/lib/groupTotals';
+import MainDelaysCard from '../MainDelaysCard';
+import { mainDelays } from '@/lib/mainDelays';
 import type { Activity } from '@/lib/types';
 
 interface Station { id: string; label: string; name: string; cap: number; acts: Activity[] | null; error: string }
@@ -57,11 +59,13 @@ export default function OverallDashboard() {
     const capSum = ok.reduce((t, s) => t + s.cap, 0) || ok.length;
     const hints = new Map<string, ForecastHint | undefined>();
     const combined: Activity[] = [];
+    const mainRows: Parameters<typeof mainDelays>[0] = [];
     const perStation: { s: Station; r: SCurveResult; acts: Activity[]; hint: (a: Activity) => ForecastHint | undefined }[] = [];
     for (const s of ok) {
       const acts = s.acts!;
       const an = analyzeProject(acts, cal, today);
       const hint = (a: Activity) => an.byId.get(a.activityId);
+      for (const a of acts) mainRows.push({ a, m: an.byId.get(a.activityId), station: s.label });
       perStation.push({ s, acts, hint, r: buildTimePhasedSCurve(acts, { cal, today, hint }) });
       const share = (s.cap || 1) / capSum;
       for (const a of acts) {
@@ -80,7 +84,7 @@ export default function OverallDashboard() {
       const byStation = perStation.map((x) => buildTimePhasedSCurve(x.acts.filter((a) => a.section === sec), { cal, today, hint: x.hint }).actualToday);
       return { sec, r, color: colors.get(sec) ?? C.amber, curve: trimCurve(r.points), byStation };
     });
-    return { today, overall, perStation, secCurves, combinedCount: combined.length };
+    return { today, overall, perStation, secCurves, combinedCount: combined.length, mainLate: mainDelays(mainRows) };
   }, [stations, cal]);
 
   if (!info) return <div className="rounded-xl border border-dark-700 bg-dark-900 p-6 text-slate-300">This project is not part of a combined group.</div>;
@@ -161,6 +165,9 @@ export default function OverallDashboard() {
           ))}
         </div>
       </div>
+
+      {/* Main activity delays of all stations */}
+      <MainDelaysCard d={data.mainLate} scope="all stations" />
 
       {/* Section × station table */}
       <Card title="Section progress by station" subtitle="Actual progress % to date (planned in brackets for the total)">

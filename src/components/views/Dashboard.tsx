@@ -18,6 +18,8 @@ import { criticalView } from '@/lib/critical';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
 import { expectedCod as lastFinish, buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
+import MainDelaysCard from '../MainDelaysCard';
+import { mainDelays } from '@/lib/mainDelays';
 import SectionProgress from './SectionProgress';
 import SectionStatus from '../SectionStatus';
 
@@ -68,6 +70,7 @@ const secKeys = useMemo(() => m.sections.map((s) => s.key), [m]);
 const secColors = useMemo(() => sectionColorMap(secKeys), [secKeys]);
 const ww = useMemo(() => weekWork(activities, scOpts, secKeys, m.hist), [activities, scOpts, secKeys, m]);
 const cv = useMemo(() => criticalView(activities, m.an, secKeys, m.cal), [activities, m, secKeys]);
+const mainLate = useMemo(() => mainDelays(activities.map((a) => ({ a, m: m.an.byId.get(a.activityId) }))), [activities, m]);
 const columnRows: ColumnRow[] = [
 ...ww.sections.map((w, i) => { const g = m.sections.find((s) => s.key === w.key); return { no: String(i + 1), name: w.key, color: secColors.get(w.key) ?? C.emerald, planned: w.planned, actual: w.actual, done: `${g?.completed ?? 0}/${g?.total ?? 0}`, forecast: w.forecast, late: w.forecast > w.baseline }; }),
 { no: '', name: 'OVERALL PROJECT', color: C.emerald, planned: sc.plannedToday, actual: sc.actualToday, done: `${k.completed}/${k.total}`, forecast: sc.forecastDate, late: sc.forecastDate > sc.baselineTarget, overall: true },
@@ -79,7 +82,7 @@ const tiles = [
 { label: 'Planned Progress', value: `${sc.plannedToday.toFixed(2)}%`, num: sc.plannedToday, dec: 2, suf: '%', icon: <ListChecks className="h-4 w-4" />, color: C.cyan, ring: sc.plannedToday },
 { label: 'Schedule Variance', value: `${sc.variance > 0 ? '+' : ''}${sc.variance.toFixed(2)} pp`, num: sc.variance, dec: 2, suf: ' pp', plus: true, icon: sc.variance >= 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />, color: sc.variance >= 0 ? C.emerald : C.rose },
 { label: 'Activities Completed', value: `${k.completed} / ${k.total}`, icon: <CheckCircle2 className="h-4 w-4" />, color: STATUS_COLORS.Completed, ring: (k.completed / (k.total || 1)) * 100 },
-{ label: 'Forecast Finish', value: fmt(sc.forecastDate), sub: fcDelay > 0 ? `+${fcDelay} wd · ${overdue} overdue not started` : 'On / ahead of plan', hint: `Latest forecast / actual finish in the schedule. Baseline target ${fmt(sc.baselineTarget)}.`, icon: <CalendarClock className="h-4 w-4" />, color: fcDelay > 0 ? C.rose : C.emerald },
+{ label: 'Forecast Finish', value: fmt(sc.forecastDate), sub: fcDelay > 0 ? `+${fcDelay} wd · ${overdue} not started` : 'On / ahead of plan', hint: `Latest forecast / actual finish in the schedule. Baseline target ${fmt(sc.baselineTarget)}.`, icon: <CalendarClock className="h-4 w-4" />, color: fcDelay > 0 ? C.rose : C.emerald },
 { label: 'Working Days Left', value: k.workingDaysRemaining, num: k.workingDaysRemaining, dec: 0, sub: `Planned finish ${fmt(sc.baselineTarget)}`, icon: <Hourglass className="h-4 w-4" />, color: C.gold },
 ];
 const PROGRESS_TILES = ['Overall Progress', 'Planned Progress', 'Schedule Variance', 'Forecast Finish', 'Working Days Left', 'Activities Completed'];
@@ -92,26 +95,26 @@ return (
 <ProjectInfoBar project={project!} days={m.cal.countWorking(project!.plannedStartDate, project!.plannedEndDate)} packages={k.total} fmtDate={fmt} />
 {/* Health: one slim row (health full width on phones, the two gauges side by side) */}
 <div className="grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr]" data-testid="health-row">
-<div className="col-span-2 flex min-h-[56px] items-center gap-3 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5 md:col-span-1">
+<div className="col-span-2 flex min-h-[72px] items-center gap-3 rounded-xl border border-dark-700 bg-dark-850/80 px-4 py-2.5 md:col-span-1">
 <div className="shrink-0">
-<p className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">Project health</p>
-<p className="text-base font-bold leading-tight" style={{ color: healthColor }}>{health}</p>
+<p className="text-[11px] uppercase leading-tight tracking-wide text-slate-400">Project health</p>
+<p className="text-xl font-bold leading-tight" style={{ color: healthColor }}>{health}</p>
 </div>
-<div className="shrink-0 text-[11px] leading-tight text-slate-300">
+<div className="shrink-0 text-[13px] leading-snug text-slate-300">
 <p>{project!.capacityMw} MW · {project!.projectType}</p>
 <p className="text-slate-400">Data date {fmt(m.today)}</p>
 </div>
-<div className="min-w-0 flex-1" title="Actual progress trend"><Sparkline values={spark} color={healthColor} height={24} /></div>
+<div className="min-w-0 flex-1" title="Actual progress trend"><Sparkline values={spark} color={healthColor} height={28} /></div>
 </div>
 {[
 { label: 'Physical progress', text: `${sc.actualToday.toFixed(1)}%`, value: sc.actualToday, color: C.amber },
 { label: 'Activities complete', text: `${k.completed}/${k.total}`, value: (k.completed / (k.total || 1)) * 100, color: C.emerald },
 ].map((g) => (
-<div key={g.label} className="flex min-h-[56px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5">
-<div className="w-14 shrink-0"><Gauge maxWidth={56} value={g.value} display="" color={g.color} /></div>
+<div key={g.label} className="flex min-h-[72px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-4 py-2.5">
+<div className="w-[76px] shrink-0"><Gauge maxWidth={76} value={g.value} display="" color={g.color} /></div>
 <div className="min-w-0">
-<p className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">{g.label}</p>
-<p className="text-base font-bold leading-tight tabular-nums text-white">{g.text}</p>
+<p className="text-[11px] uppercase leading-tight tracking-wide text-slate-400">{g.label}</p>
+<p className="text-xl font-bold leading-tight tabular-nums text-white">{g.text}</p>
 </div>
 </div>
 ))}
@@ -122,19 +125,19 @@ return (
 {tileRows.map((row, ri) => (
 <div key={ri} className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
 {row.map((t, ti) => (
-<div key={t.label} style={{ ['--i' as string]: ti + ri * 6 }} title={'hint' in t ? (t as { hint?: string }).hint : undefined} className="sw-rise sw-lift flex min-h-[56px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5">
+<div key={t.label} style={{ ['--i' as string]: ti + ri * 6 }} title={'hint' in t ? (t as { hint?: string }).hint : undefined} className="sw-rise sw-lift flex min-h-[72px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-2.5">
 {t.ring != null ? (
 <div className="relative">
-<Ring value={t.ring} color={t.color} size={34} />
+<Ring value={t.ring} color={t.color} size={42} />
 <span className="absolute inset-0 flex items-center justify-center" style={{ color: t.color }}>{t.icon}</span>
 </div>
 ) : (
-<div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full" style={{ background: `${t.color}22`, color: t.color }}>{t.icon}</div>
+<div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full" style={{ background: `${t.color}22`, color: t.color }}>{t.icon}</div>
 )}
 <div className="min-w-0">
-<div className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">{t.label}</div>
-<div className={`whitespace-nowrap font-bold leading-tight text-white ${String(t.value).length > 8 ? 'text-sm' : 'text-base'}`}>{'num' in t && t.num !== undefined ? <CountUp value={t.num} decimals={t.dec ?? 0} prefix={'plus' in t && t.num > 0 ? '+' : ''} suffix={'suf' in t ? t.suf : ''} /> : t.value}</div>
-{t.sub && <div className="text-[10px] leading-tight" style={{ color: t.color }}>{t.sub.replace(/-/g, '\u2011')}</div>}
+<div className="text-[11px] uppercase leading-tight tracking-wide text-slate-400">{t.label}</div>
+<div className={`whitespace-nowrap font-bold leading-tight text-white ${String(t.value).length > 8 ? 'text-base' : 'text-xl'}`}>{'num' in t && t.num !== undefined ? <CountUp value={t.num} decimals={t.dec ?? 0} prefix={'plus' in t && t.num > 0 ? '+' : ''} suffix={'suf' in t ? t.suf : ''} /> : t.value}</div>
+{t.sub && <div className="mt-0.5 text-[11px] leading-tight" style={{ color: t.color }}>{t.sub.replace(/-/g, '\u2011')}</div>}
 </div>
 </div>
 ))}
@@ -200,26 +203,8 @@ badge={<span className="ml-1 shrink-0"><Badge color={!rs.spiValid ? C.slate : rs
 </div>
 </div>
 
-{/* Section progress */}
-<Card title="Section Progress" subtitle="Actual vs planned to date, with white tick at planned">
-<div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
-{m.sections.map((s) => {
-const color = !s.spiValid ? C.slate : s.spi >= 0.95 ? C.emerald : s.spi >= 0.85 ? C.amber : C.rose;
-return (
-<div key={s.key}>
-<div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-xs">
-<span className="min-w-0 truncate text-slate-200">{s.key}</span>
-<span className="shrink-0 whitespace-nowrap font-mono text-slate-400"><span style={{ color }}>{s.actual.toFixed(2)}%</span> / {s.planned.toFixed(2)}% · SPI {fmtSpi(s)}</span>
-</div>
-<div className="relative h-3 overflow-hidden rounded-full bg-dark-700">
-<div className="sw-grow absolute h-full rounded-full bg-brand-cyan/30" style={{ width: `${s.planned}%` }} />
-<div className="sw-grow absolute h-full rounded-full" style={{ width: `${s.actual}%`, background: color, ['--i' as string]: 2 }} />
-</div>
-</div>
-);
-})}
-</div>
-</Card>
+{/* Main activity delays (from the Master Schedule) */}
+<MainDelaysCard d={mainLate} />
 
 {/* Section-wise planned vs actual columns (as PDF page 2) */}
 <SectionColumns rows={columnRows} />
