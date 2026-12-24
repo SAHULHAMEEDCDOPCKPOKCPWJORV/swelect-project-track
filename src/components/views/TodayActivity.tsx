@@ -69,7 +69,7 @@ export default function TodayActivity() {
         <Button variant="outline" size="sm" onClick={load}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
       </div>}>
       {/* One summary per account */}
-      <div className="grid gap-3 border-b border-dark-700 p-4 lg:grid-cols-2" data-testid="today-summary">
+      <div className="grid grid-cols-1 gap-3 border-b border-dark-700 p-4 lg:grid-cols-2" data-testid="today-summary">
         {per.map((p) => (
           <div key={p.email} className="rounded-xl border border-dark-700 bg-dark-950/40 p-3">
             <div className="mb-2 flex items-center gap-2">
@@ -77,7 +77,7 @@ export default function TodayActivity() {
               <span className="font-semibold text-white">{p.email}</span>
               <span className="ml-auto text-xs text-slate-400">{p.changes} change{p.changes === 1 ? '' : 's'}</span>
             </div>
-            <dl className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-2 text-xs">
+            <dl className="grid grid-cols-1 gap-x-3 sm:grid-cols-[7.5rem_minmax(0,1fr)] gap-y-2 text-xs">
               <dt className="flex items-center gap-1 text-slate-400"><LogIn className="h-3.5 w-3.5" />Signed in</dt>
               <dd className="flex flex-wrap gap-1.5">{p.signIns.length ? p.signIns.map((l) => (
                 <span key={l.id} className={l.action === 'LOGIN' ? 'rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-emerald-300' : 'rounded bg-rose-500/10 px-1.5 py-0.5 font-mono text-rose-300'} title={l.action === 'LOGIN' ? 'Signed in' : 'Sign-in failed'}>{l.action === 'LOGIN' ? '✓' : '✗'} {time(l.timestamp)}</span>

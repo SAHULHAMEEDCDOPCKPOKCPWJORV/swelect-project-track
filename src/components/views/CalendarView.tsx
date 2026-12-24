@@ -75,7 +75,7 @@ export default function CalendarView() {
           <span className="px-3 font-mono text-lg font-bold text-white">{year}</span>
           <Button variant="ghost" size="sm" onClick={() => setYear(year + 1)}><ChevronRight className="h-4 w-4" /></Button>
         </div>
-        <div className="grid flex-1 grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid w-full grid-cols-2 gap-3 sm:w-auto sm:flex-1 md:grid-cols-4">
           {[
             { l: 'Working days', v: stats.work, c: C.emerald, i: <CalendarCheck className="h-5 w-5" /> },
             { l: 'Working Saturdays', v: stats.sat, c: C.cyan, i: <Sun className="h-5 w-5" /> },

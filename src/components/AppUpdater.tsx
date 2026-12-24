@@ -22,7 +22,10 @@ export default function AppUpdater() {
         const { build } = (await r.json()) as { build?: string };
         if (build && build !== mine) {
           await navigator.serviceWorker?.getRegistration().then((reg) => reg?.update()).catch(() => undefined);
-          if ((window as unknown as { __swelectUnsaved?: boolean }).__swelectUnsaved) setPending(true);
+          // unsaved edits, an open window or a field being typed in: never reload over the user's work
+          const el = document.activeElement;
+          const typing = !!document.querySelector('[data-modal]') || (el instanceof HTMLElement && el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, [contenteditable=true]') && !!(el as HTMLInputElement).value);
+          if (typing || (window as unknown as { __swelectUnsaved?: boolean }).__swelectUnsaved) setPending(true);
           else location.reload();
         }
       } catch {

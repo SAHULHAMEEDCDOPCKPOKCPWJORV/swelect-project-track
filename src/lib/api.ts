@@ -62,18 +62,51 @@ export class ApiError extends Error {
 /** Time of this browser's last successful save, so live updates can skip echoes of our own changes. */
 export let lastLocalWrite = 0;
 
+/** A request that got no answer (no internet, or the connection is too slow). Not an ApiError: the server never answered. */
+export class NetworkError extends Error {}
+
+/** One try, given up after `ms` so that a weak connection can never leave a page waiting for ever. */
+async function send(url: string, init: RequestInit, ms: number): Promise<{ res: Response; data: { error?: string } }> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { ...init, signal: ctl.signal });
+    const data = await res.json().catch((e) => { if (ctl.signal.aborted) throw e; return {}; });
+    return { res, data };
+  } catch {
+    throw new NetworkError(ctl.signal.aborted ? 'The connection is too slow: no answer from the server. Please try again.' : 'No internet connection. Please check it and try again.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function req<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
+  const { json, ...rest } = init ?? {};
+  const read = !init?.method || init.method === 'GET';
+  const long = url.startsWith('/api/backups') || url.startsWith('/api/automation');
+  const o: RequestInit = {
+    ...rest,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
+    body: json !== undefined ? JSON.stringify(json) : init?.body,
     credentials: 'same-origin',
     cache: 'no-store',
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
-  if (init?.method && init.method !== 'GET') lastLocalWrite = Date.now();
-  return data as T;
+  };
+  const once = () => send(url, o, long ? 330_000 : read ? 25_000 : 90_000);
+  let a: Awaited<ReturnType<typeof once>>;
+  try {
+    a = await once();
+    // Reading is safe to repeat: a short interruption is tried once more. Saving is never sent twice.
+    if (read && [502, 503, 504].includes(a.res.status)) { await new Promise((ok) => setTimeout(ok, 800)); a = await once(); }
+  } catch (e) {
+    if (!read || (typeof navigator !== 'undefined' && !navigator.onLine)) throw e;
+    await new Promise((ok) => setTimeout(ok, 800));
+    a = await once();
+  }
+  // Signed out (session ended): the app goes back to the sign-in page instead of failing on every click.
+  if (a.res.status === 401 && !url.startsWith('/api/auth/') && typeof window !== 'undefined') window.dispatchEvent(new Event('swelect:signed-out'));
+  if (!a.res.ok) throw new ApiError(a.res.status, a.data.error ?? `Request failed (${a.res.status})`);
+  if (!read) lastLocalWrite = Date.now();
+  return a.data as T;
 }
 
 export interface MonitorData {

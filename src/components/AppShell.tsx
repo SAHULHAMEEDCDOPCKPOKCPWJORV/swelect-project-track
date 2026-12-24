@@ -1,4 +1,5 @@
 'use client';
+import ErrorBoundary, { PageProblem, reloadIfOldFiles } from './ErrorBoundary';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { enableDragScroll } from '@/lib/dragScroll';
 import clsx from 'clsx';
@@ -158,7 +159,7 @@ export default function AppShell() {
       .then((r) => { isOffline = false; setOffline(false); setUser(r.user); setStoreKind(r.store); })
       .catch((e) => {
         // No internet (the installed app can still open): show a clear offline screen instead of the sign-in page.
-        // A request that never reached the server throws a TypeError; a server answer is an ApiError.
+        // A request that never reached the server throws a NetworkError; a server answer is an ApiError.
         if (!(e instanceof ApiError)) { isOffline = true; setOffline(true); return; }
         setBootError(e.message); setUser(null);
       });
@@ -167,6 +168,14 @@ export default function AppShell() {
     const timer = setInterval(retry, 10_000); // also covers "Wi-Fi connected but no internet"
     window.addEventListener('online', retry);
     return () => { clearInterval(timer); window.removeEventListener('online', retry); };
+  }, []);
+  useEffect(() => {
+    const out = () => {
+      if ((window as unknown as { __swelectUnsaved?: boolean }).__swelectUnsaved) return; // keep what was typed on screen
+      setUser((u) => { if (u) setBootError('You have been signed out. Please sign in again.'); return u ? null : u; });
+    };
+    window.addEventListener('swelect:signed-out', out);
+    return () => window.removeEventListener('swelect:signed-out', out);
   }, []);
   if (offline) return <OfflineScreen />;
   if (user === undefined) return <div className="min-h-screen bg-dark-950"><Spinner label="Starting SWELECT Project Control…" /></div>;
@@ -225,6 +234,8 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const onUserRef = useRef(onUser);
   onUserRef.current = onUser;
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [loadErr, setLoadErr] = useState(''); // the open project could not be loaded
+  const [listErr, setListErr] = useState(''); // the project list could not be loaded
   const [hist, setHist] = useState<ProgressHistory>(new Map());
   pidRef.current = projectId;
 
@@ -272,16 +283,18 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     setProject(r.project);
     setActivities(r.activities);
     setLoadedFor(projectId);
+    setLoadErr('');
     // Recorded progress changes: the only source for the past part of the actual S-curve.
     api.progressHistory(projectId).then((h) => { if (pidRef.current === projectId) setHist(historyFromAudit(h.logs)); }).catch(() => setHist(new Map()));
   }, [projectId, toast]);
 
+  const [listTry, setListTry] = useState(0);
   useEffect(() => {
     // Every visit starts with all projects locked: a project's password is asked each time it is opened.
     Promise.all(canProjects ? [api.lockProject('_all').catch(() => undefined).then(() => reloadProjects()), reloadHolidays()] : [])
-      .catch((e) => toast(e.message, 'err'))
+      .then(() => setListErr(''), (e) => setListErr((e as Error).message))
       .finally(() => setLoading(false));
-  }, [reloadProjects, reloadHolidays, toast, canProjects]);
+  }, [reloadProjects, reloadHolidays, canProjects, listTry]);
   // Activity History: record each time a project is opened (once per switch to it).
   const openedRef = useRef<string | null>(null);
   useEffect(() => {
@@ -312,8 +325,9 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
     // Drop the previous project's data at once so a newly created/selected project never shows old details.
     setProject((p) => (p?.id === projectId ? p : null));
     setActivities((a) => (a[0]?.projectId === projectId ? a : []));
-    reloadProject().catch((e) => toast(e.message, 'err'));
-  }, [projectId, reloadProject, toast]);
+    setLoadErr('');
+    reloadProject().catch((e) => { if (pidRef.current === projectId) setLoadErr((e as Error).message); });
+  }, [projectId, reloadProject]);
 
   // ── Live updates: other people's saves appear here within seconds, no refresh needed ──
   const reloadProjectRef = useRef(reloadProject);
@@ -432,6 +446,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
       await exportPage(page, kind, deps);
       toast(`${page === 'schedule' ? 'All pages' : 'This page'} downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
     } catch (e) {
+      if (!saveFn.current && reloadIfOldFiles(e)) return; // files of an older version: reload to the new one
       toast(`Export failed: ${(e as Error).message}`, 'err');
     } finally {
       setBusy('');
@@ -445,6 +460,8 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
   const onProjectPage = PROJECT_VIEWS.includes(current.view);
   let body: ReactNode;
   if (loading) body = <Spinner />;
+  else if (listErr && !projects.length && current.group !== 'Admin') body = <PageProblem title="The projects could not be loaded" text={listErr} onRetry={() => { setLoading(true); setListTry((n) => n + 1); }} />;
+  else if (current.needsProject && projectId && loadErr && loadedFor !== projectId) body = <PageProblem title="The project could not be opened" text={loadErr} onRetry={() => { setLoadErr(''); reloadProject().catch((e) => setLoadErr((e as Error).message)); }} />;
   else if (current.needsProject && !projectId) body = <ProjectsView notice="Open a project here first. Password-protected projects ask for their password." />;
   else if (current.needsProject && !project) body = <Spinner label="Opening project…" />;
   else if (current.needsProject && project && !model)
@@ -593,7 +610,7 @@ function Workspace({ user, storeKind, onLogout, onUser }: { user: SessionUser; s
               <span className="hidden items-center gap-1.5 rounded-lg border border-solar-amber/40 bg-dark-900 px-3 py-1.5 text-xs font-bold text-solar-gold sm:flex"><span className="h-2 w-2 rounded-full bg-solar-gold" />{user.department}</span>
             </div>
           </header>
-          <main className="flex-1 px-3 pb-24 pt-4 sm:px-4 sm:pt-5 lg:px-6 lg:pb-8">{body}</main>
+          <main className="flex-1 px-3 pb-24 pt-4 sm:px-4 sm:pt-5 lg:px-6 lg:pb-8"><ErrorBoundary resetKey={`${current.view}|${projectId ?? ''}`}>{body}</ErrorBoundary></main>
           <footer className="border-t border-dark-800 px-6 py-3 text-center text-[11px] text-slate-500">SWELECT Energy Systems Limited · Powering the world responsibly · Confidential</footer>
         </div>
 

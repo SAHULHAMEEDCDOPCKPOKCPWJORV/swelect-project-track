@@ -171,7 +171,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={onClose}>
+    <div data-modal className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={onClose}>
       <div className={clsx('mt-10 w-full rounded-2xl border border-dark-600 bg-dark-850 shadow-pop', wide ? 'max-w-5xl' : 'max-w-xl')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-dark-700 px-5 py-3.5">
           <h2 className="text-base font-semibold text-white">{title}</h2>
