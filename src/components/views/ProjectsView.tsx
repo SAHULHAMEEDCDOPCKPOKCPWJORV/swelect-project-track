@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { groupProgress } from '@/lib/groupTotals';
-import { Plus, MapPin, Pencil, Trash2, Copy, ExternalLink, Search, Layers, FolderOpen, Zap as Bolt, Lock, KeyRound, LayoutGrid, FileSpreadsheet } from 'lucide-react';
+import { Plus, MapPin, Pencil, Trash2, Copy, ExternalLink, Search, Layers, FolderOpen, Zap as Bolt, Lock, KeyRound, LayoutGrid, FileSpreadsheet, Sun, BatteryCharging, Building2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useApp, statusPill } from '../AppShell';
 import { Button, C, Modal, Input, SecretInput, Select, Empty, SERIES, Field } from '../ui';
@@ -16,6 +16,7 @@ import { generateFromMaster } from '@/lib/schedule';
 import { PO_COUNT, PO_SECTION, SECTIONS, STANDARD_COUNT, templateActivities } from '@/lib/master';
 
 const STATUS_COL: Record<string, string> = { Planning: C.violet, 'In Progress': C.blue, 'On Hold': C.amber, Completed: C.emerald };
+const TYPE_ICON: Record<string, typeof Sun> = { BESS: BatteryCharging, Rooftop: Building2 };
 const TYPE_LABEL: Record<string, string> = { 'Solar EPC': 'Solar EPC (Engineering, Procurement & Construction)', 'Solar IPP': 'Solar IPP (Independent Power Producer)', BESS: 'BESS (Battery Energy Storage System)', Rooftop: 'Rooftop (Rooftop Solar)' };
 
 export default function ProjectsView({ notice }: { notice?: string } = {}) {
@@ -86,9 +87,10 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
   const gpOf = (name?: string) => (name && groupTotals[name] ? groupProgress(name, groupTotals[name], projects, (id) => summaries[id]?.progress ?? 0) : null);
   // Small cards with the same rows at the same heights (type + status, name, circle + details, figures, buttons),
   // so the cards of all columns line up.
-  const CARD_H = viewOnly ? 280 : 262;
-  // One project card. narrow = inside a site-group column.
-  const card = (p: Project, narrow = false) => {
+  const CARD_H = viewOnly ? 290 : 272;
+  // One project card. narrow = inside a site-group column; accent = the colour of its site.
+  const card = (p: Project, narrow = false, accent: string = C.emerald) => {
+        const TypeIcon = TYPE_ICON[p.projectType] ?? Sun;
         const s = summaries[p.id];
         const sel = current?.id === p.id;
         const hidden = p.locked && !p.unlocked;
@@ -97,12 +99,16 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
         const place = [p.village, p.district, p.state].filter(Boolean).join(', ') || '—';
         return (
           <div key={p.id} data-testid="project-card" style={{ height: CARD_H }} className={clsx('group flex shrink-0 flex-col overflow-hidden rounded-2xl border bg-dark-900/95 shadow-lg shadow-black/30 transition duration-200', sel ? 'border-brand-emerald' : 'border-dark-700 hover:border-brand-emerald/50')}>
-            <div className="flex min-h-0 flex-1 flex-col p-3">
-              <div className="flex h-5 shrink-0 items-center justify-between gap-2 whitespace-nowrap text-xs font-semibold">
-                <span className="truncate text-slate-400">{p.projectType}</span>
-                <span className="flex shrink-0 items-center gap-1.5 text-slate-200"><span className="h-2 w-2 rounded-full" style={{ background: statusColor }} />{p.status}</span>
+            {/* heading band in the colour of the site: type, status and the project name */}
+            <div className="shrink-0 border-b px-3 pb-2.5 pt-2.5" data-testid="card-heading" style={{ background: `linear-gradient(120deg, ${accent}66 0%, ${accent}2e 60%, ${accent}14 100%)`, borderColor: `${accent}80` }}>
+              <div className="flex h-5 items-center justify-between gap-2 whitespace-nowrap text-xs font-semibold text-slate-200">
+                <span className="flex min-w-0 items-center gap-1.5"><TypeIcon className="h-4 w-4 shrink-0" style={{ color: accent }} /><span className="truncate">{p.projectType}</span></span>
+                <span className="flex shrink-0 items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: statusColor }} />{p.status}</span>
               </div>
-              <h3 className={clsx('mt-1.5 line-clamp-2 shrink-0 break-words font-extrabold leading-5 text-white', narrow ? 'text-[15px]' : 'text-[17px]')} style={{ height: 40 }} title={p.name}>{p.name}</h3>
+              {/* "1.5 MW" never splits over two lines */}
+              <h3 className={clsx('mt-1.5 line-clamp-2 break-words font-extrabold leading-5 text-white', narrow ? 'text-[15px]' : 'text-[17px]')} style={{ height: 40 }} title={p.name}>{p.name.replace(/(\d) (MWp?\b)/gi, '$1\u00a0$2')}</h3>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">
               <div className="mt-2.5 flex shrink-0 items-center gap-2.5">
                 <ProgressRing value={hidden ? null : prog} color={statusColor} />
                 <div className="min-w-0 flex-1 space-y-0.5 text-[12.5px] leading-[18px] text-slate-300">
@@ -238,7 +244,7 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
                       );
                     })()}
                   </header>
-                  {col.items.map((p) => card(p, true))}
+                  {col.items.map((p) => card(p, true, col.color))}
                 </section>
               ))}
             </div>
