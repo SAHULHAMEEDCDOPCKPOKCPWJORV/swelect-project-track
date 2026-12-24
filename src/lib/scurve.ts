@@ -105,6 +105,12 @@ export function expectedCod(acts: Activity[]): string | null {
     .reduce<string | null>((m, d) => (m == null || d > m ? d : m), null);
 }
 
+/** The curve of the whole project: an Expected COD fixed for the project replaces the one of the last activity. */
+export function buildProjectSCurve(project: { expectedCod?: string } | null | undefined, acts: Activity[], opt: SCurveOptions): SCurveResult {
+  const r = buildTimePhasedSCurve(acts, opt);
+  return project?.expectedCod ? { ...r, expectedCod: project.expectedCod } : r;
+}
+
 export function buildTimePhasedSCurve(allActs: Activity[], opt: SCurveOptions): SCurveResult {
   // Activities without planned dates are not on the plan yet (their weightage is 0): left out of the curve.
   const acts = allActs.filter(isPlanned);

@@ -6,7 +6,7 @@
 //  4. Work done in the last week and the week before, as charts
 import { addDays, fmt } from './calendar';
 import type { ExportCtx } from './exportExcel';
-import { buildTimePhasedSCurve, type SCurveOptions } from './scurve';
+import { buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from './scurve';
 import { weekWork } from './weekWork';
 import { STATUS_HEX, sectionStatusRows, sharePct } from './sectionStatus';
 import { criticalView, SEVERITY_HEX } from './critical';
@@ -59,7 +59,7 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
 
   // Same engine and options as the website dashboard.
   const scOpts: SCurveOptions = { cal: x.cal, today, hint: (a) => x.an.byId.get(a.activityId) };
-  const sc = buildTimePhasedSCurve(x.activities, scOpts);
+  const sc = buildProjectSCurve(x.project, x.activities, scOpts);
   const secKeys = x.sections.map((s) => s.key);
   const colors = sectionColorMap(secKeys);
   const secs = x.sections.map((s, i) => {

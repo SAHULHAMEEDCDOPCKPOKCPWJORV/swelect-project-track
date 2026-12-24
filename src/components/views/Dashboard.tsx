@@ -15,7 +15,7 @@ import { weekWork } from '@/lib/weekWork';
 import { criticalView } from '@/lib/critical';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
-import { buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
+import { buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
 import SectionProgress from './SectionProgress';
 import SectionStatus from '../SectionStatus';
 
@@ -27,7 +27,7 @@ const health = projectHealth(k);
 const healthColor = health === 'On Track' ? C.emerald : health === 'At Risk' ? C.amber : C.rose;
 // Overall S-curve, KPI tiles and section curves all come from the same time-phased engine and the active project's activities.
 const scOpts = useMemo<SCurveOptions>(() => ({ cal: m.cal, today: m.today, hint: (a) => m.an.byId.get(a.activityId) }), [m]);
-const sc = useMemo(() => buildTimePhasedSCurve(activities, scOpts), [activities, scOpts]);
+const sc = useMemo(() => buildProjectSCurve(project, activities, scOpts), [project, activities, scOpts]);
 const fcDelay = sc.forecastDate > sc.baselineTarget ? m.cal.workingDiff(sc.baselineTarget, sc.forecastDate) : 0;
 
 // Department-wise curves are shown only when the Excel / master schedule departments line up exactly with its sections

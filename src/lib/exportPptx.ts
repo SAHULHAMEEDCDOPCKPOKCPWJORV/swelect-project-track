@@ -9,7 +9,7 @@
 import type PptxGenJS from 'pptxgenjs';
 import { fmt } from './calendar';
 import type { PageExportDeps } from './pageExport';
-import { buildTimePhasedSCurve, type SCurveOptions } from './scurve';
+import { buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from './scurve';
 import { chartPoints } from './scurveView';
 import { sectionColorMap, trimCurve } from './sectionColors';
 import { sectionStatusRows, sharePct } from './sectionStatus';
@@ -110,7 +110,7 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
 
   // ── data (same engine and options as the dashboard) ──────────────────
   const scOpts: SCurveOptions = { cal: x.cal, today, hint: (a) => x.an.byId.get(a.activityId) };
-  const sc = buildTimePhasedSCurve(x.activities, scOpts);
+  const sc = buildProjectSCurve(x.project, x.activities, scOpts);
   const secKeys = x.sections.map((s) => s.key);
   const colors = sectionColorMap(secKeys);
   const secs = x.sections.map((s, i) => {

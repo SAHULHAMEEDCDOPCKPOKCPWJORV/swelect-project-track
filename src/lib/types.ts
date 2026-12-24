@@ -28,6 +28,8 @@ export interface Project {
   projectCode?: string;
   /** Site group shown as one column on the Project Storage page (e.g. Sirungattur). '' = Other projects. */
   siteGroup?: string;
+  /** Expected COD fixed by Planning for this project; without it the finish of the last activity is used. */
+  expectedCod?: string;
   capacityMw: number;
   projectType: string;
   state: string;
