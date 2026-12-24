@@ -389,7 +389,7 @@ export function getStore(): Store {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new HttpError(503, 'Server not configured: set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
   // Every database request goes through a timeout + retry-on-read + circuit breaker.
-  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: resilientFetch('Database', { timeoutMs: 10_000 }) } });
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: resilientFetch('Database', { timeoutMs: 10_000, slow: { match: /\/rest\/v1\/(swelect_backups|rpc\/swelect_backup)/, timeoutMs: 60_000 } /* backups are several MB */ }) } });
   return (g.__swelectStore = new SupabaseStore(db));
 }
 

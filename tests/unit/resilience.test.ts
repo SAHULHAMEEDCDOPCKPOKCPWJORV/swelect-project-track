@@ -42,3 +42,10 @@ test('cache keeps values for its time limit only', async () => {
   await wait(120);
   assert.equal(c.get('a'), undefined);
 });
+
+test('backups get a longer time limit than other database requests', async () => {
+  const slowFetch = ((_u: string, init: RequestInit) => new Promise((ok, no) => { const t = setTimeout(() => ok(new Response('{}')), 80); init.signal!.addEventListener('abort', () => { clearTimeout(t); no(new Error('aborted')); }); })) as unknown as typeof fetch;
+  const f = resilientFetch('SlowTest', { timeoutMs: 20, slow: { match: /swelect_backups/, timeoutMs: 1000 }, fetchImpl: slowFetch });
+  assert.equal((await f('https://x/rest/v1/swelect_backups', { method: 'POST' })).status, 200);
+  await assert.rejects(f('https://x/rest/v1/swelect_projects', { method: 'POST' }), /did not answer in time/);
+});

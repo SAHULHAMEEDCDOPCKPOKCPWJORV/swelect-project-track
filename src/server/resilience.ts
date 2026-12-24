@@ -55,12 +55,13 @@ const RETRYABLE = new Set([502, 503, 504]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** fetch() with timeout, one retry for reads, and a circuit breaker. Drop-in for the Supabase client. */
-export function resilientFetch(name: string, opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): typeof fetch {
-  const timeoutMs = opts.timeoutMs ?? 10_000;
+export function resilientFetch(name: string, opts: { timeoutMs?: number; /** Longer limit for a few heavy requests (by address). */ slow?: { match: RegExp; timeoutMs: number }; fetchImpl?: typeof fetch } = {}): typeof fetch {
+  const normalMs = opts.timeoutMs ?? 10_000;
   const base = opts.fetchImpl ?? fetch;
   return async (input, init) => {
     const b = breaker(name);
     b.before();
+    const timeoutMs = opts.slow?.match.test(input instanceof Request ? input.url : String(input)) ? opts.slow.timeoutMs : normalMs;
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const safe = method === 'GET' || method === 'HEAD';
     for (let attempt = 0; ; attempt++) {

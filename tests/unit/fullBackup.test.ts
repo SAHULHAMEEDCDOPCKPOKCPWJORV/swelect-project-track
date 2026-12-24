@@ -64,6 +64,17 @@ test('schedule: monthly on the 1st, weekly on the chosen day, else daily (India 
   assert.deepEqual(dueToday({ ...DEFAULT_SCHEDULE, monthly: false }, new Date('2026-12-31T20:00:00Z')), ['daily']);
 });
 
+test('a missed weekly or monthly backup is made the next day, not a week later', () => {
+  const s = { ...DEFAULT_SCHEDULE, daily: false, weekly: true, monthly: false, weekday: 1 };
+  const tue = new Date('2026-12-22T00:42:00Z');
+  assert.deepEqual(dueToday(s, tue, []), ['weekly'], 'Monday failed');
+  assert.deepEqual(dueToday(s, tue, [{ kind: 'full-weekly', createdAt: '2026-12-21T00:42:00Z' }]), []);
+  assert.deepEqual(dueToday(s, tue, [{ kind: 'full-weekly', createdAt: '2026-12-14T00:42:00Z' }]), ['weekly']);
+  const m = { ...s, monthly: true };
+  assert.deepEqual(dueToday(m, tue, []), ['monthly']);
+  assert.deepEqual(dueToday(m, tue, [{ kind: 'full-monthly', createdAt: '2026-12-02T00:42:00Z' }]), ['weekly']);
+});
+
 test('user@swelectes.com never reaches Contractor & Payments, even with the Admin role', async () => {
   const { canView, levelOf } = await import('../../src/lib/access');
   const { isActualsOnly } = await import('../../src/lib/types');

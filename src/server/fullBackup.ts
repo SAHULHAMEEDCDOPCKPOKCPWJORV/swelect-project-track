@@ -546,8 +546,18 @@ function summaryPdf(s: FullBackupSummary, m: { tables: { name: string; rowsInDat
 }
 
 // ---------- storage of backups ----------
+const SAVE_RETRY_MS = 6_000;
 export async function saveBackup(b: BuiltBackup, db = needDb()) {
-  await db.insert(BACKUP_TABLE, [{ id: b.meta.id, created_at: b.meta.createdAt, kind: b.meta.kind, created_by: b.meta.createdBy, size_bytes: b.meta.sizeBytes, summary: b.meta.summary, data: { format: 'swbk1', b64: b.file.toString('base64') } }]);
+  const row = { id: b.meta.id, created_at: b.meta.createdAt, kind: b.meta.kind, created_by: b.meta.createdBy, size_bytes: b.meta.sizeBytes, summary: b.meta.summary, data: { format: 'swbk1', b64: b.file.toString('base64') } };
+  // A large file: if the database is busy, try again (first making sure the earlier try was not saved after all).
+  for (let attempt = 1; ; attempt++) {
+    try { await db.insert(BACKUP_TABLE, [row]); return; } catch (e) {
+      if (attempt >= 3) throw e;
+      await new Promise((r) => setTimeout(r, SAVE_RETRY_MS * attempt));
+      const there = await db.select(BACKUP_TABLE, { columns: 'id', eq: { id: b.meta.id }, limit: 1 }).catch(() => []);
+      if (there.length) return;
+    }
+  }
 }
 
 export async function createFullBackup(o: BackupOptions, progress?: Progress, db = needDb()): Promise<FullBackupMeta> {
@@ -603,13 +613,23 @@ export async function prune(db = needDb()): Promise<string[]> {
   return removed;
 }
 
-/** Which scheduled backups are due today (called by the daily job). */
-export function dueToday(s: BackupSchedule, now = new Date()): BackupTrigger[] {
+/**
+ * Which scheduled backups are due today (called by the daily job). With `made` (the good backups there are), a weekly
+ * or monthly one that was missed or failed on its day is made on the next day instead of a week / month later.
+ */
+export function dueToday(s: BackupSchedule, now = new Date(), made?: { kind: string; createdAt: string }[]): BackupTrigger[] {
   const ist = new Date(now.getTime() + 5.5 * 3600_000);
   const due: BackupTrigger[] = [];
   if (s.monthly && ist.getUTCDate() === 1) due.push('monthly');
   else if (s.weekly && ist.getUTCDay() === s.weekday) due.push('weekly');
-  else if (s.daily) due.push('daily');
+  else {
+    const day = (t: number) => new Date(t + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const lastWeekly = day(now.getTime() - ((ist.getUTCDay() - s.weekday + 7) % 7) * 86400_000);
+    const missing = (kind: string, since: string) => !!made && !made.some((b) => b.kind === kind && day(Date.parse(b.createdAt)) >= since);
+    if (s.monthly && missing('full-monthly', `${day(now.getTime()).slice(0, 8)}01`)) due.push('monthly');
+    else if (s.weekly && missing('full-weekly', lastWeekly)) due.push('weekly');
+    else if (s.daily) due.push('daily');
+  }
   return due;
 }
 
@@ -617,7 +637,8 @@ export async function runScheduledBackups(db = needDb()): Promise<string> {
   if (!backupKeyConfigured()) return 'skipped: encryption key not set';
   const s = await getSchedule(db);
   const out: string[] = [];
-  for (const trigger of dueToday(s)) {
+  const made = (await listFullBackups(db)).filter((b) => b.summary?.status === 'verified');
+  for (const trigger of dueToday(s, new Date(), made)) {
     try {
       const m = await createFullBackup({ scope: 'full', trigger, by: `Automatic (${trigger})` }, undefined, db);
       out.push(`${trigger} ${m.id} ${m.summary.status}`);
