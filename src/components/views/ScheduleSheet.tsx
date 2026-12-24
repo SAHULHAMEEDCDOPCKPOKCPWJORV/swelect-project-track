@@ -218,22 +218,22 @@ export default function ScheduleSheet() {
       ? ['sno', 'name', 'astart', 'aend', 'pct', 'status', 'incharge', 'reason']
       : ['sno', 'name', 'pct', 'status', 'adur', 'astart', 'aend', 'pdur', 'pstart', 'pend', 'incharge', 'reason']) as ColKey[], 'actions'];
   const headOf: Record<ColKey, React.ReactNode> = {
-    sno: <th key="sno" className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>,
-    name: <th key="name" className={clsx(th, 'text-slate-300')}>Activity Name</th>,
-    qty: <th key="qty" className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    uom: <th key="uom" className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    done: <th key="done" className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity (Procurement: Qty (BoM/PR) received & accepted) — progress = this ÷ Total Qty; NA = enter Progress % directly. Approval sections: Approved / Not approved.">Completed Qty / Approval<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR) received</span></th>,
-    pdur: <th key="pdur" className={clsx(th, 'text-center text-solar-gold')}>Planned Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    pstart: <th key="pstart" className={clsx(th, 'text-center text-solar-gold')}>Planned Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    pend: <th key="pend" className={clsx(th, 'text-center text-solar-gold')}>Planned End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    adur: <th key="adur" className={clsx(th, 'text-center text-cyan-300')}>Actual Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    astart: <th key="astart" className={clsx(th, 'text-center text-cyan-300')}>Actual Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    aend: <th key="aend" className={clsx(th, 'text-center text-cyan-300')}>Actual End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    pct: <th key="pct" className={clsx(th, 'text-center text-emerald-300')}>Progress %{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    status: <th key="status" className={clsx(th, 'text-center text-slate-300')}>Status</th>,
-    incharge: <th key="incharge" className={clsx(th, 'text-violet-300')}>Activity Incharge{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    reason: <th key="reason" className={clsx(th, 'text-rose-300')}>Delay Reason{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
-    actions: <th key="actions" className={clsx(th, 'text-center text-slate-300')}>Actions</th>,
+    sno: <th key="sno" data-h="name" className={clsx(th, 'w-14 text-slate-300')}>S.No.</th>,
+    name: <th key="name" data-h="name" className={clsx(th, 'text-slate-300')}>Activity Name</th>,
+    qty: <th key="qty" data-h="qty" className={clsx(th, 'text-right text-sky-300')}>Total Qty{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    uom: <th key="uom" data-h="qty" className={clsx(th, 'text-sky-300')}>UOM{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    done: <th key="done" data-h="done" className={clsx(th, 'text-right text-emerald-300')} title="Completed quantity (Procurement: Qty (BoM/PR) received & accepted) — progress = this ÷ Total Qty; NA = enter Progress % directly. Approval sections: Approved / Not approved.">Completed Qty / Approval<span className="block text-[10px] font-normal text-amber-300">Procurement: Qty (BoM/PR) received</span></th>,
+    pdur: <th key="pdur" data-h="plan" className={clsx(th, 'text-center text-solar-gold')}>Planned Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pstart: <th key="pstart" data-h="plan" className={clsx(th, 'text-center text-solar-gold')}>Planned Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pend: <th key="pend" data-h="plan" className={clsx(th, 'text-center text-solar-gold')}>Planned End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    adur: <th key="adur" data-h="actual" className={clsx(th, 'text-center text-cyan-300')}>Actual Duration{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    astart: <th key="astart" data-h="actual" className={clsx(th, 'text-center text-cyan-300')}>Actual Start Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    aend: <th key="aend" data-h="actual" className={clsx(th, 'text-center text-cyan-300')}>Actual End Date{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    pct: <th key="pct" data-h="pct" className={clsx(th, 'text-center text-emerald-300')}>Progress %{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    status: <th key="status" data-h="status" className={clsx(th, 'text-center text-slate-300')}>Status</th>,
+    incharge: <th key="incharge" data-h="incharge" className={clsx(th, 'text-violet-300')}>Activity Incharge{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    reason: <th key="reason" data-h="reason" className={clsx(th, 'text-rose-300')}>Delay Reason{colEdit && <Pencil className="ml-1.5 inline h-3 w-3 opacity-60" />}</th>,
+    actions: <th key="actions" data-h="actions" className={clsx(th, 'text-center text-slate-300')}>Actions</th>,
   };
   const cellOf = (k: ColKey, a: Activity, r: Activity, mm: ActivityMetrics, ad: number | null): React.ReactNode => {
     switch (k) {
