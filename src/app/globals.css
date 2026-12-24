@@ -260,3 +260,13 @@ html.light .grid-table thead th[data-h='incharge'] { background: #e6dcfe; color:
 html.light .grid-table thead th[data-h='reason'] { background: #fdd5dc; color: #9f1239 !important; border-bottom-color: #e11d48 !important; font-weight: 700; }
 html.light .grid-table thead th[data-h='actions'] { background: #dbe3ee; color: #1e293b !important; border-bottom-color: #64748b !important; font-weight: 700; }
 html.light .grid-table thead th[data-h] span { color: inherit !important; }
+
+/* Master Schedule: the column lines run from the heading through the section rows to the last row. */
+.sched-lines { --col-line: rgb(var(--dk-600)); }
+html.light .sched-lines { --col-line: #b6c2d2; }
+.sched-lines th, .sched-lines td { border-right: 1px solid var(--col-line); }
+.sched-lines th:last-child, .sched-lines td:last-child { border-right: 0; }
+.sched-lines .sec-row td, .sched-lines .sec-title { background: color-mix(in srgb, var(--sec) 26%, rgb(var(--dk-900))) !important; }
+.sched-lines .sec-row td { border-top-color: color-mix(in srgb, var(--sec) 50%, transparent); border-bottom-color: color-mix(in srgb, var(--sec) 50%, transparent) !important; }
+/* the title has to be able to lie over the next cells without widening its own columns */
+.sched-lines .sec-row td:first-child { max-width: 0; overflow: visible; }

@@ -317,7 +317,7 @@ export default function ScheduleSheet() {
 
       <div className="overflow-hidden rounded-xl border border-dark-700 bg-[#0b111c]">
         <div className="max-h-[70vh] overflow-auto">
-          <table className="grid-table w-full border-collapse text-sm" style={{ minWidth: Math.max(900, cols.length * 140) }}>
+          <table className="grid-table sched-lines w-full border-collapse text-sm" style={{ minWidth: Math.max(900, cols.length * 140) }}>
             <thead className="sticky top-0 z-10 bg-dark-850">
               <tr>
                 {cols.map((k) => headOf[k])}
@@ -337,10 +337,11 @@ export default function ScheduleSheet() {
                 const secEnd = lastEnd(list, '');
                 return (
                   <Fragment key={g}>
-                    {/* Section heading: the section colour fills the whole row, edge to edge. */}
-                    <tr className="sec-row" style={{ background: `${color}2b` }}>
-                      <td colSpan={100} className="border-b border-t px-3 py-2.5" style={{ background: `${color}2b`, borderLeft: `4px solid ${color}`, borderBottomColor: `${color}80`, borderTopColor: `${color}80` }}>
-                        <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Section heading: the section colour fills the whole row, edge to edge. It has a cell under every column
+                        heading, so the column lines run unbroken from the heading to the last row; the title lies over them. */}
+                    <tr className="sec-row" style={{ ['--sec' as string]: color }}>
+                      <td colSpan={2} className="relative z-[1] border-t px-3 py-2.5" style={{ borderLeft: `4px solid ${color}` }}>
+                        <div className="sec-title flex w-max items-center gap-2.5 whitespace-nowrap pr-3">
                           <button onClick={() => toggle(g)} className="text-slate-300">{isCol ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</button>
                           <span className="h-3 w-3 rounded-full" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
                           <span className="font-bold" style={{ color }}>SECTION {sectionNo.get(g)}: {g}</span>
@@ -350,6 +351,7 @@ export default function ScheduleSheet() {
                           {canPlan && <button onClick={() => setAddSec(g)} className="flex items-center gap-1 rounded-md border border-solar-amber/50 px-2 py-0.5 text-xs font-semibold text-solar-gold hover:bg-solar-amber/10"><Plus className="h-3 w-3" />Add Activity</button>}
                         </div>
                       </td>
+                      {cols.slice(2).map((k) => <td key={k} className="border-t" />)}
                     </tr>
                     {!isCol && list.map((a) => {
                       const mm = m.an.byId.get(a.activityId)!;
