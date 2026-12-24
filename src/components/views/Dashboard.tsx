@@ -87,42 +87,54 @@ const byLabel = (l: string) => tiles.find((t) => t.label === l)!;
 const tileRows = [PROGRESS_TILES.map(byLabel)];
 
 return (
-<div className="space-y-5">
+<div className="space-y-3">
 <PageHeader title="Project Dashboard" />
 <ProjectInfoBar project={project!} days={m.cal.countWorking(project!.plannedStartDate, project!.plannedEndDate)} packages={k.total} fmtDate={fmt} />
-{/* Health hero: compact row of three cards (health full width on phones, gauges side by side) */}
-<div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
-<div className="relative overflow-hidden rounded-xl border border-dark-700 bg-gradient-to-br from-dark-800 via-dark-850 to-dark-900 p-4 col-span-2 md:col-span-1">
-<div className="absolute -right-10 -top-10 h-40 w-40 rounded-full blur-3xl" style={{ background: `${healthColor}33` }} />
-<p className="text-xs uppercase tracking-widest text-slate-400">Project health</p>
-<p className="mt-1 text-2xl font-bold" style={{ color: healthColor }}>{health}</p>
-<p className="mt-1 text-sm text-slate-300">{project!.capacityMw} MW · {project!.projectType}</p>
-<p className="text-xs text-slate-400">Data date {fmt(m.today)}</p>
-<div className="mt-3"><Sparkline values={spark} color={healthColor} /></div>
-<p className="text-[10px] uppercase tracking-wide text-slate-500">Actual progress trend</p>
+{/* Health: one slim row (health full width on phones, the two gauges side by side) */}
+<div className="grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr]" data-testid="health-row">
+<div className="col-span-2 flex min-h-[56px] items-center gap-3 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5 md:col-span-1">
+<div className="shrink-0">
+<p className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">Project health</p>
+<p className="text-base font-bold leading-tight" style={{ color: healthColor }}>{health}</p>
 </div>
-<Card className="xl:col-span-1" bodyClass="flex h-full items-center justify-center p-3"><Gauge maxWidth={200} value={sc.actualToday} label="Physical progress %" color={C.amber} /></Card>
-<Card className="xl:col-span-1" bodyClass="flex h-full items-center justify-center p-3"><Gauge maxWidth={200} value={(k.completed / (k.total || 1)) * 100} display={`${k.completed}/${k.total}`} label="Activities complete" color={C.emerald} /></Card>
+<div className="shrink-0 text-[11px] leading-tight text-slate-300">
+<p>{project!.capacityMw} MW · {project!.projectType}</p>
+<p className="text-slate-400">Data date {fmt(m.today)}</p>
+</div>
+<div className="min-w-0 flex-1" title="Actual progress trend"><Sparkline values={spark} color={healthColor} height={24} /></div>
+</div>
+{[
+{ label: 'Physical progress', text: `${sc.actualToday.toFixed(1)}%`, value: sc.actualToday, color: C.amber },
+{ label: 'Activities complete', text: `${k.completed}/${k.total}`, value: (k.completed / (k.total || 1)) * 100, color: C.emerald },
+].map((g) => (
+<div key={g.label} className="flex min-h-[56px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5">
+<div className="w-14 shrink-0"><Gauge maxWidth={56} value={g.value} display="" color={g.color} /></div>
+<div className="min-w-0">
+<p className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">{g.label}</p>
+<p className="text-base font-bold leading-tight tabular-nums text-white">{g.text}</p>
+</div>
+</div>
+))}
 </div>
 
 {project?.progressModel && <SectionProgress pm={project.progressModel} />}
-{/* KPI tiles: six tiles, so rows are always full (2, 3 or 6 across) */}
+{/* KPI tiles: six tiles, so rows are always full (2, 3 or 6 across), kept small */}
 {tileRows.map((row, ri) => (
-<div key={ri} className="grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1440px]:grid-cols-6">
+<div key={ri} className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
 {row.map((t, ti) => (
-<div key={t.label} style={{ ['--i' as string]: ti + ri * 6 }} title={'hint' in t ? (t as { hint?: string }).hint : undefined} className={`sw-rise sw-lift flex min-h-[84px] items-center gap-3 rounded-xl border border-dark-700 bg-dark-850/80 p-3 ${ti === tiles.length - 1 && tiles.length % 7 === 6 ? '2xl:col-span-2' : ''}`}>
+<div key={t.label} style={{ ['--i' as string]: ti + ri * 6 }} title={'hint' in t ? (t as { hint?: string }).hint : undefined} className="sw-rise sw-lift flex min-h-[56px] items-center gap-2.5 rounded-xl border border-dark-700 bg-dark-850/80 px-3 py-1.5">
 {t.ring != null ? (
 <div className="relative">
-<Ring value={t.ring} color={t.color} />
+<Ring value={t.ring} color={t.color} size={34} />
 <span className="absolute inset-0 flex items-center justify-center" style={{ color: t.color }}>{t.icon}</span>
 </div>
 ) : (
-<div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: `${t.color}22`, color: t.color }}>{t.icon}</div>
+<div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full" style={{ background: `${t.color}22`, color: t.color }}>{t.icon}</div>
 )}
 <div className="min-w-0">
 <div className="text-[10px] uppercase leading-tight tracking-wide text-slate-400">{t.label}</div>
-<div className={`whitespace-nowrap font-bold text-white ${String(t.value).length > 8 ? 'text-sm' : 'text-lg'}`}>{'num' in t && t.num !== undefined ? <CountUp value={t.num} decimals={t.dec ?? 0} prefix={'plus' in t && t.num > 0 ? '+' : ''} suffix={'suf' in t ? t.suf : ''} /> : t.value}</div>
-{t.sub && <div className="text-[10px] leading-tight" style={{ color: t.color }}>{t.sub}</div>}
+<div className={`whitespace-nowrap font-bold leading-tight text-white ${String(t.value).length > 8 ? 'text-sm' : 'text-base'}`}>{'num' in t && t.num !== undefined ? <CountUp value={t.num} decimals={t.dec ?? 0} prefix={'plus' in t && t.num > 0 ? '+' : ''} suffix={'suf' in t ? t.suf : ''} /> : t.value}</div>
+{t.sub && <div className="text-[10px] leading-tight" style={{ color: t.color }}>{t.sub.replace(/-/g, '\u2011')}</div>}
 </div>
 </div>
 ))}
@@ -132,7 +144,7 @@ return (
 <AccuracyPanel v={m.validation} />
 
 {fcDelay > 0 && (
-<div className="rounded-xl border border-brand-rose/40 bg-brand-rose/10 px-4 py-3 text-sm text-rose-100">
+<div className="rounded-xl border border-brand-rose/40 bg-brand-rose/10 px-3 py-2 text-xs leading-snug text-rose-100">
 <b>Why is the forecast finish {fmt(sc.forecastDate)}?</b> Baseline target is {fmt(sc.baselineTarget)}. The forecast is the latest actual / forecast finish in the schedule; {overdue} activities should already have started but still show 0% progress, so their remaining work is re-planned from today: +{fcDelay} working days.
 {' '}Enter actual start/end dates and progress % in <b>Master Schedule</b> and the forecast will update automatically.
 </div>
@@ -228,12 +240,12 @@ const color = v.verdict === 'Verified' ? C.emerald : v.verdict === 'Failed' ? C.
 const Icon = v.verdict === 'Verified' ? ShieldCheck : v.verdict === 'Failed' ? XIcon : TriangleAlert;
 const pass = v.checks.filter((c) => c.status === 'pass').length;
 return (
-<div className="sw-rise rounded-xl border bg-dark-850/80 p-4" style={{ borderColor: `${color}55` }}>
+<div className="sw-rise rounded-xl border bg-dark-850/80 px-3 py-1.5" style={{ borderColor: `${color}55` }}>
 <button onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-3 text-left">
-<span className="flex h-9 w-9 items-center justify-center rounded-full" style={{ background: `${color}22`, color }}><Icon className="h-5 w-5" /></span>
-<span className="min-w-0 flex-1">
-<span className="block text-sm font-semibold text-white">Calculation check: <span style={{ color }}>{v.verdict}</span></span>
-<span className="block text-xs text-slate-400">{pass} of {v.checks.length} checks passed · history coverage {v.historyCoverage.toFixed(0)}% · weights: {v.weightSource === 'approved' ? 'stored per activity' : 'fallback from duration'}</span>
+<span className="flex h-7 w-7 items-center justify-center rounded-full" style={{ background: `${color}22`, color }}><Icon className="h-4 w-4" /></span>
+<span className="min-w-0 flex-1 leading-tight">
+<span className="mr-3 text-xs font-semibold text-white">Calculation check: <span style={{ color }}>{v.verdict}</span></span>
+<span className="text-[11px] text-slate-400">{pass} of {v.checks.length} checks passed · history coverage {v.historyCoverage.toFixed(0)}% · weights: {v.weightSource === 'approved' ? 'stored per activity' : 'fallback from duration'}</span>
 </span>
 <span className="text-xs text-slate-400">{open ? 'Hide details' : 'Show details'}</span>
 </button>
