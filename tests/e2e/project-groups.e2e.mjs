@@ -32,6 +32,14 @@ let l = (await admin.call('GET', '/api/projects')).data;
 const oi = (g) => l.groupOrder.indexOf(g);
 check('group order: first group first, new group last', oi(G1) >= 0 && oi(G2) > oi(G1), JSON.stringify(l.groupOrder));
 check('list carries each project group', l.projects.find((p) => p.id === a.id)?.siteGroup === G1 && l.projects.find((p) => p.id === b.id)?.siteGroup === G2);
+// renaming the column of its only project keeps the column's place
+const G3 = `Sitethree${RUN}`, G2b = `Siterenamed${RUN}`;
+const e = await mk(`Grp E ${RUN}`, G3);
+await admin.call('POST', `/api/projects/${b.id}/unlock`, { password: 'pw-1' });
+await admin.call('PATCH', `/api/projects/${b.id}`, { siteGroup: G2b });
+l = (await admin.call('GET', '/api/projects')).data;
+check('a renamed column keeps its place', oi(G1) < oi(G2b) && oi(G2b) < oi(G3) && oi(G2) === -1, JSON.stringify(l.groupOrder));
+await admin.call('DELETE', `/api/projects/${e.id}`, { password: 'pw-1', declaration: true });
 // move B into G1: G2 has no project left and disappears from the order
 await admin.call('POST', `/api/projects/${b.id}/unlock`, { password: 'pw-1' });
 const mv = await admin.call('PATCH', `/api/projects/${b.id}`, { siteGroup: G1 });

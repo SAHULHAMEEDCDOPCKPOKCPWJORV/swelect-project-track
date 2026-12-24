@@ -43,7 +43,10 @@ export async function setProjectGroup(projectId: string, name: string): Promise<
   else delete byProject[projectId];
   // keep only groups that still have a project, in their order; a new group goes last
   const used = new Set(Object.values(byProject));
-  const order = [...g.order.filter((x) => used.has(x)), ...(after && !g.order.includes(after) ? [after] : [])];
+  // (a column renamed through its only project keeps its place)
+  const isNew = !!after && !g.order.includes(after);
+  const renamed = isNew && !!before && !used.has(before) && g.order.includes(before);
+  const order = [...g.order.map((x) => (renamed && x === before ? after : x)).filter((x) => used.has(x)), ...(isNew && !renamed ? [after] : [])];
   await setSetting(KEY, { ...g, order, byProject }); // keeps the order inside each column (seq)
   cache.clear();
   return { before, after };

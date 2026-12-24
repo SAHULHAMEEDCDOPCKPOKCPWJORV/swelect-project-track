@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { groupProgress } from '@/lib/groupTotals';
-import { Plus, MapPin, Zap, Pencil, Trash2, Copy, ExternalLink, Search, CalendarDays, Clock, Layers, TrendingUp, FolderOpen, X, Zap as Bolt, Lock, Tag, KeyRound, LayoutGrid, FileSpreadsheet } from 'lucide-react';
+import { Plus, MapPin, Pencil, Trash2, Copy, ExternalLink, Search, Layers, FolderOpen, Zap as Bolt, Lock, KeyRound, LayoutGrid, FileSpreadsheet } from 'lucide-react';
 import clsx from 'clsx';
 import { useApp, statusPill } from '../AppShell';
 import { Button, C, Modal, Input, SecretInput, Select, Empty, SERIES, Field } from '../ui';
@@ -84,9 +84,9 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
     : null;
   // Combined groups (Rajasthan Station 1 + 2 + 3): total progress in the column heading.
   const gpOf = (name?: string) => (name && groupTotals[name] ? groupProgress(name, groupTotals[name], projects, (id) => summaries[id]?.progress ?? 0) : null);
-  // Every card has the same rows at the same heights (type + status, name, place, ID, progress, figures, buttons),
+  // Small cards with the same rows at the same heights (type + status, name, circle + details, figures, buttons),
   // so the cards of all columns line up.
-  const PHOTO_H = 154, CARD_H = PHOTO_H + 224 + (viewOnly ? 28 : 0); // admin@: room for the two large buttons
+  const CARD_H = viewOnly ? 280 : 262;
   // One project card. narrow = inside a site-group column.
   const card = (p: Project, narrow = false) => {
         const s = summaries[p.id];
@@ -97,50 +97,34 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
         const place = [p.village, p.district, p.state].filter(Boolean).join(', ') || '—';
         return (
           <div key={p.id} data-testid="project-card" style={{ height: CARD_H }} className={clsx('group flex shrink-0 flex-col overflow-hidden rounded-2xl border bg-dark-900/95 shadow-lg shadow-black/30 transition duration-200', sel ? 'border-brand-emerald' : 'border-dark-700 hover:border-brand-emerald/50')}>
-            {/* photo strip: type + status, name, place, Project ID */}
-            <div className="login-hero relative shrink-0 overflow-hidden" style={{ height: PHOTO_H }}>
-              <img src="/solar-farm.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
-              <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(2,12,20,0.78) 0%, rgba(2,12,20,0.9) 100%)' }} />
-              <div className="relative flex h-full flex-col px-3 py-3">
-                <div className="flex h-6 shrink-0 items-center justify-between gap-2 whitespace-nowrap text-xs font-bold">
-                  <span className="truncate" style={{ color: '#ecfdf5' }}>{p.projectType}</span>
-                  <span className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5" style={{ background: statusColor, color: '#ffffff' }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: '#ffffff' }} />{p.status}</span>
-                </div>
-                <h3 className={clsx('mt-2 line-clamp-2 break-words font-extrabold leading-[21px]', narrow ? 'text-[15px]' : 'text-[17px]')} style={{ ...WHITE, height: 42 }} title={p.name}>{p.name}</h3>
-                <dl className="mt-auto space-y-1 text-[12.5px] font-semibold" style={{ color: '#ecfdf5' }}>
-                  <div className="flex items-center gap-2" title={place}><dt className="shrink-0"><MapPin className="h-3.5 w-3.5" style={{ color: '#6ee7b7' }} aria-label="Place" /></dt><dd className="min-w-0 truncate">{[p.village, p.district, p.village && p.district ? '' : p.state].filter(Boolean).join(', ') || '—'}</dd></div>
-                  <div className="flex items-center gap-2" title="Project ID"><dt className="shrink-0"><Tag className="h-3.5 w-3.5" style={{ color: '#6ee7b7' }} aria-label="Project ID" /></dt><dd className="min-w-0 truncate">{p.projectCode ? `ID ${p.projectCode}` : 'ID —'}</dd></div>
-                </dl>
+            <div className="flex min-h-0 flex-1 flex-col p-3">
+              <div className="flex h-5 shrink-0 items-center justify-between gap-2 whitespace-nowrap text-xs font-semibold">
+                <span className="truncate text-slate-400">{p.projectType}</span>
+                <span className="flex shrink-0 items-center gap-1.5 text-slate-200"><span className="h-2 w-2 rounded-full" style={{ background: statusColor }} />{p.status}</span>
               </div>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3">
-              {hidden ? (
-                <div className="mb-2 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-dark-600 bg-dark-950/50 p-3 text-center">
-                  <Lock className="h-7 w-7 text-solar-gold" />
-                  <div className="mt-2 text-sm font-semibold text-white">Password protected</div>
-                  <div className="mt-1 text-xs text-slate-400">Unlock the project with its password to see the schedule and progress.</div>
+              <h3 className={clsx('mt-1.5 line-clamp-2 shrink-0 break-words font-extrabold leading-5 text-white', narrow ? 'text-[15px]' : 'text-[17px]')} style={{ height: 40 }} title={p.name}>{p.name}</h3>
+              <div className="mt-2.5 flex shrink-0 items-center gap-2.5">
+                <ProgressRing value={hidden ? null : prog} color={statusColor} />
+                <div className="min-w-0 flex-1 space-y-0.5 text-[12.5px] leading-[18px] text-slate-300">
+                  <div className="truncate" title={place}>{p.village || p.district || p.state || '—'}</div>
+                  <div className="truncate" title="Project ID">{p.projectCode ? `ID ${p.projectCode}` : 'ID —'}</div>
+                  <div className="truncate text-[12px] font-bold tracking-tight tabular-nums text-slate-100" title="Capacity and planned duration">{p.capacityMw} MWp{hidden ? '' : ` · ${cal.countWorking(p.plannedStartDate, p.plannedEndDate)} days`}</div>
                 </div>
+              </div>
+              {hidden ? (
+                <div className="mt-2.5 flex h-[42px] shrink-0 items-center justify-center gap-2 text-xs font-semibold text-slate-300"><Lock className="h-4 w-4 text-solar-gold" />Password protected</div>
               ) : (
-                <>
-                  <div className="flex items-end justify-between"><span className="text-[13px] font-semibold text-slate-300">Physical Progress</span><span className="text-xl font-extrabold leading-none tabular-nums text-emerald-300">{Math.round(prog)}%</span></div>
-                  <div className="mt-2 h-2 shrink-0 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, prog)}%` }} /></div>
-                  <div className="mt-3 flex items-center justify-between whitespace-nowrap text-[13px] font-bold tabular-nums text-slate-100">
-                    <span className="flex items-center gap-1.5"><Zap className="h-3.5 w-3.5 text-solar-amber" />{p.capacityMw} MWp</span>
-                    <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 text-brand-emerald" />{cal.countWorking(p.plannedStartDate, p.plannedEndDate)} days</span>
-                  </div>
-                  <div className="mt-2.5 grid grid-cols-3 divide-x divide-dark-700 rounded-lg border border-dark-700 py-1.5 text-center">
-                    {([['Activities', s?.activities, 'text-slate-100'], ['Done', s?.completed, 'text-emerald-300'], ['Delayed', s?.delayed, 'text-rose-300']] as const).map(([l, v, c]) => (
-                      <div key={l}><div className={clsx('text-[15px] font-extrabold leading-tight tabular-nums', c)}>{v ?? 0}</div><div className="text-[11px] font-medium text-slate-400">{l}</div></div>
-                    ))}
-                  </div>
-                  <div className="mt-1.5 text-[11px] text-slate-400">Modified {fmt((p.updatedAt ?? p.createdAt ?? todayIso()).slice(0, 10))}</div>
-                </>
+                <div className="mt-2.5 grid h-[42px] shrink-0 grid-cols-3 divide-x divide-dark-700 text-center" title={`Modified ${fmt((p.updatedAt ?? p.createdAt ?? todayIso()).slice(0, 10))}`}>
+                  {([['Activities', s?.activities, 'text-slate-100'], ['Done', s?.completed, 'text-emerald-300'], ['Delayed', s?.delayed, 'text-rose-300']] as const).map(([l, v, c]) => (
+                    <div key={l}><div className={clsx('text-[15px] font-extrabold leading-5 tabular-nums', c)}>{v ?? 0}</div><div className="text-[11px] font-medium leading-4 text-slate-400">{l}</div></div>
+                  ))}
+                </div>
               )}
               <div className="mt-auto flex items-center gap-0.5 border-t border-dark-700 pt-2">
                 {viewOnly ? (
                   <div className="grid w-full grid-cols-[5fr_6fr] gap-2">
-                    <button onClick={() => openProject(p.id, 'dashboard')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[60px] flex-col gap-1 px-1', narrow ? 'text-[11.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/25')}><LayoutGrid className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Dashboard</span></button>
-                    <button onClick={() => openProject(p.id, 'schedule')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[60px] flex-col gap-1 px-1', narrow ? 'text-[11.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg shadow-blue-500/25')}><FileSpreadsheet className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Master Schedule</span></button>
+                    <button onClick={() => openProject(p.id, 'dashboard')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[52px] flex-col gap-0.5 px-1', narrow ? 'text-[11.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/25')}><LayoutGrid className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Dashboard</span></button>
+                    <button onClick={() => openProject(p.id, 'schedule')} className={clsx('flex min-w-0 items-center justify-center rounded-xl font-bold leading-tight text-white whitespace-nowrap hover:brightness-110', 'h-[52px] flex-col gap-0.5 px-1', narrow ? 'text-[11.5px]' : 'text-[13.5px]', 'bg-gradient-to-r from-blue-500 to-cyan-500 shadow-lg shadow-blue-500/25')}><FileSpreadsheet className="h-[18px] w-[18px] shrink-0" /><span className="max-w-full overflow-hidden text-ellipsis">Master Schedule</span></button>
                   </div>
                 ) : (
                   <>
@@ -241,8 +225,8 @@ export default function ProjectsView({ notice }: { notice?: string } = {}) {
             // Columns side by side from tablet width up (each at least 252 px; a narrow screen scrolls sideways), stacked on a phone.
             <div className="flex flex-col gap-4 md:flex-row md:gap-3 md:items-start md:overflow-x-auto md:pb-2">
               {groupCols.map((col) => (
-                <section key={col.name || '_other'} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-dark-700 bg-dark-900/40 p-2.5 md:min-w-[252px] md:flex-1 md:basis-0">
-                  <header className="flex shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl border px-3" style={{ height: 68, borderColor: `${col.color}66`, background: `${col.color}22` }}>
+                <section key={col.name || '_other'} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-dark-700 bg-dark-900/40 p-2.5 md:min-w-[252px] md:flex-1 md:basis-0">
+                  <header className="flex shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-xl border px-3" style={{ height: 60, borderColor: `${col.color}66`, background: `${col.color}22` }}>
                     {(() => {
                       const gp = gpOf(col.name); // combined group (Rajasthan): its own MW and total progress
                       const mw = gp?.totalMw ?? +col.items.reduce((m, x) => m + (Number(x.capacityMw) || 0), 0).toFixed(2);
@@ -719,5 +703,19 @@ function SetupForm({ project, onDone }: { project: Project | null; onDone: () =>
         {!readOnly && <Button onClick={save} loading={busy} className="px-6">{project ? 'Update Project Setup' : 'Create Project & Generate Schedule'}</Button>}
       </div>
     </fieldset>
+  );
+}
+
+/** Progress as a circle with the % in the middle (a lock while the project is locked). */
+function ProgressRing({ value, color }: { value: number | null; color: string }) {
+  const r = 27, c = 2 * Math.PI * r, v = value == null ? 0 : Math.max(0, Math.min(100, value));
+  return (
+    <div className="relative h-[60px] w-[60px] shrink-0" role="img" aria-label={value == null ? 'Locked' : `Physical progress ${Math.round(v)}%`} title="Physical progress">
+      <svg viewBox="0 0 64 64" className="h-full w-full -rotate-90 text-dark-700">
+        <circle cx="32" cy="32" r={r} fill="none" stroke="currentColor" strokeWidth="6" />
+        {v > 0 && <circle cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} />}
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[15px] font-extrabold tabular-nums text-white">{value == null ? <Lock className="h-4 w-4 text-solar-gold" /> : `${Math.round(v)}%`}</span>
+    </div>
   );
 }
