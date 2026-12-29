@@ -18,6 +18,8 @@ import { criticalView } from '@/lib/critical';
 import { PageHeader, ProjectInfoBar } from '../Brand';
 import { sectionColorMap, trimCurve } from '@/lib/sectionColors';
 import { expectedCod as lastFinish, buildProjectSCurve, buildTimePhasedSCurve, type SCurveOptions } from '@/lib/scurve';
+import ManpowerCard from '../ManpowerCard';
+import { canView } from '@/lib/access';
 import MainDelaysCard from '../MainDelaysCard';
 import { mainDelays } from '@/lib/mainDelays';
 import SectionProgress from './SectionProgress';
@@ -202,6 +204,9 @@ badge={<span className="ml-1 shrink-0"><Badge color={!rs.spiValid ? C.slate : rs
 })}
 </div>
 </div>
+
+{/* Manpower on site (only for accounts with Manpower Management) */}
+{canView(user, 'manpower') && <ManpowerCard />}
 
 {/* Main activity delays (from the Master Schedule) */}
 <MainDelaysCard d={mainLate} />

@@ -350,3 +350,104 @@ export function dailyTotals(daily: MPDaily[], activityIds?: Set<string>): DayTot
 }
 
 
+
+// ───────── project dashboard: manpower graph ─────────
+
+export type GraphMode = 'day' | 'week' | 'month';
+export interface GraphBar {
+  key: string;
+  /** Short name under the bar. */
+  label: string;
+  /** Full period, for the tooltip. */
+  full: string;
+  /** Day: people on site. Week / month: man-days. null = nothing entered (not the same as 0). */
+  people: number | null;
+  daysEntered: number;
+  avg: number | null;
+}
+export interface ManpowerGraph {
+  latest: DayTotal | null;
+  manDays: number;
+  daysEntered: number;
+  avgPerDay: number | null;
+  peak: DayTotal | null;
+  bars: Record<GraphMode, GraphBar[]>;
+  /** Man-days of each activity, most first. */
+  activities: { activityId: string; sNo: number; name: string; manDays: number; days: number }[];
+}
+
+const DAYS_SHOWN = 30, WEEKS_SHOWN = 12, MONTHS_SHOWN = 12;
+
+/** The figures of the dashboard's manpower graph, from the same daily totals as the Manpower Management page. */
+export function manpowerGraph(acts: Activity[], daily: MPDaily[], today: string, sections?: string[] | null): ManpowerGraph {
+  const civil = manpowerActivities(acts, sections);
+  const totals = dailyTotals(daily, new Set(civil.map((a) => a.activityId))).filter((d) => d.date <= today); // newest first
+  const byDate = new Map(totals.map((d) => [d.date, d]));
+  const manDays = totals.reduce((s, d) => s + d.total, 0);
+  const first = totals[totals.length - 1]?.date;
+
+  const bar = (key: string, label: string, full: string, ds: DayTotal[]): GraphBar => {
+    const sum = ds.reduce((s, d) => s + d.total, 0);
+    return { key, label, full, people: ds.length ? sum : null, daysEntered: ds.length, avg: ds.length ? sum / ds.length : null };
+  };
+  const bars: ManpowerGraph['bars'] = { day: [], week: [], month: [] };
+  if (first) {
+    const from = [first, addDays(today, 1 - DAYS_SHOWN)].sort()[1];
+    for (let d = from; d <= today; d = addDays(d, 1)) bars.day.push(bar(d, dmy(d).slice(0, 5), `${dmy(d)} ${weekdayOf(d)}`, byDate.has(d) ? [byDate.get(d)!] : []));
+    const wFrom = [weekStart(first), addDays(weekStart(today), -7 * (WEEKS_SHOWN - 1))].sort()[1];
+    for (let w = wFrom; w <= today; w = addDays(w, 7)) { const end = addDays(w, 6); bars.week.push(bar(w, dmy(w).slice(0, 5), `${dmy(w)} – ${dmy(end)}`, totals.filter((d) => d.date >= w && d.date <= end))); }
+    let [y, m] = first.split('-').map(Number);
+    for (let k = first.slice(0, 7); k <= today.slice(0, 7); k = `${y}-${String(m).padStart(2, '0')}`) {
+      const label = toDate(`${k}-01`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+      bars.month.push(bar(k, label, label, totals.filter((d) => d.date.startsWith(k))));
+      if (++m > 12) { m = 1; y++; }
+    }
+    bars.month = bars.month.slice(-MONTHS_SHOWN);
+  }
+
+  const per = new Map<string, { manDays: number; days: number }>();
+  for (const d of totals) for (const p of d.parts) {
+    const x = per.get(p.activityId) ?? { manDays: 0, days: 0 };
+    x.manDays += p.actual;
+    if (p.actual > 0) x.days++;
+    per.set(p.activityId, x);
+  }
+  return {
+    latest: totals[0] ?? null,
+    manDays,
+    daysEntered: totals.length,
+    avgPerDay: totals.length ? manDays / totals.length : null,
+    peak: totals.reduce<DayTotal | null>((a, d) => (!a || d.total > a.total ? d : a), null),
+    bars,
+    activities: civil.flatMap((a) => { const x = per.get(a.activityId); return x?.manDays ? [{ activityId: a.activityId, sNo: a.sNo, name: a.activityName, ...x }] : []; }).sort((a, b) => b.manDays - a.manDays || a.sNo - b.sNo),
+  };
+}
+
+export interface WorkWeek { key: string; label: string; full: string; count: number }
+export interface WorkPlan {
+  weeks: WorkWeek[];
+  /** Not finished yet: in progress today first, then the next ones to start. */
+  list: { activityId: string; sNo: number; name: string; start: string; end: string; running: boolean }[];
+  running: number;
+  upcoming: number;
+  total: number;
+}
+/**
+ * The manpower activities by their actual dates (Master Schedule): how many are on each week from this week on, and
+ * which run now or start next. Shown on the dashboard while no manpower has been entered yet. Counts activities, not people.
+ */
+export function workPlan(acts: Activity[], today: string, sections?: string[] | null): WorkPlan {
+  const civil = manpowerActivities(acts, sections).filter((a) => !a.notApplicable);
+  const on = civil.flatMap((a) => {
+    const r = activityRange(a, today);
+    return r && r.end >= today && Number(a.progressPercent) < 100 ? [{ activityId: a.activityId, sNo: a.sNo, name: a.activityName, start: r.start, end: r.end, running: r.start <= today }] : [];
+  }).sort((a, b) => Number(b.running) - Number(a.running) || (a.running ? a.sNo - b.sNo : a.start.localeCompare(b.start) || a.sNo - b.sNo));
+  const weeks: WorkWeek[] = [];
+  const last = on.reduce((m, a) => (a.end > m ? a.end : m), '');
+  for (let w = weekStart(today); w <= last && weeks.length < 16; w = addDays(w, 7)) {
+    const end = addDays(w, 6), from = w < today ? today : w;
+    weeks.push({ key: w, label: dmy(w).slice(0, 5), full: `${dmy(w)} – ${dmy(end)}`, count: on.filter((a) => a.start <= end && a.end >= from).length });
+  }
+  const running = on.filter((a) => a.running).length;
+  return { weeks, list: on, running, upcoming: on.length - running, total: civil.length };
+}
