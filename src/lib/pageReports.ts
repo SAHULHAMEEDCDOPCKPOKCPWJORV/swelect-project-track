@@ -6,6 +6,7 @@ import type { Activity, AuditLog, Project } from './types';
 import type { ExportCtx } from './exportExcel';
 import { fmt } from './calendar';
 import { isPlanned } from './schedule';
+import { activityPct, isQtyNA, sectionOf, totalQty } from './qtyProgress';
 import { sectionColorMap } from './sectionColors';
 import { nextPage, type PdfSession } from './pdfKit';
 
@@ -35,33 +36,65 @@ export async function drawSchedulePdf(s: PdfSession, x: ExportCtx) {
   nextPage(s);
   banner(s, 'Master Schedule', `${x.project.name}  |  ${fmt(x.today)}`, `${x.activities.length} activities  |  Overall progress ${x.kpis.overallProgress}%  |  Planned ${x.kpis.plannedProgress}%  |  NA = not applicable (not counted)`);
   const colors = sectionColorMap(x.sections.map((q) => q.key));
+  // Columns in the order of the Master Schedule page: progress, status, actual dates, then the planned dates
+  // (with Total Qty / UOM / Completed Qty in projects that work by quantity).
+  const pm = x.project.progressModel ?? null;
+  const modeOf = (section: string) => (pm ? sectionOf(pm, section)?.mode ?? null : null);
+  const showQty = !!pm || x.activities.some((a) => totalQty(a) != null);
+  const num = (v: unknown) => Number(v ?? 0).toLocaleString('en-IN');
+  const days = (n: number | null | undefined) => (n == null ? '-' : `${n} d`);
+  const actualDays = (a: Activity) => a.actualDuration ?? (a.actualStartDate && a.actualEndDate && a.actualEndDate >= a.actualStartDate ? x.cal.countWorking(a.actualStartDate, a.actualEndDate) : null);
+  type PdfCol = { h: string; w: number; align?: 'left' | 'right' | 'center'; head: RGB; v: (a: Activity) => string | number };
+  const ID: RGB = NAVY, QTY: RGB = [3, 105, 161], PCT: RGB = [21, 128, 61], STA: RGB = [67, 56, 202], ACT: RGB = [14, 116, 144], PLAN: RGB = [180, 83, 9];
+  const statusOf = (a: Activity) => { const m = x.an.byId.get(a.activityId); return a.notApplicable ? 'NA' : clean(`${m?.status ?? a.status}${m && m.delayDays > 0 ? ` +${m.delayDays}d` : ''}`); };
+  const pctOf = (a: Activity) => { const m = modeOf(a.section); return a.notApplicable || !m ? pctText(a) : `${Math.round((activityPct(a, m) ?? 0) * 10) / 10}%`; };
+  const doneOf = (a: Activity) => { const m = modeOf(a.section); return m === 'milestone' ? (a.approvedOn ? 'Approved' : 'Not approved') : m === 'quantity' && isQtyNA(a) ? 'NA' : m === 'quantity' || (!pm && totalQty(a) != null) ? num(a.completedQty) : '-'; };
+  const pDur: PdfCol = { h: 'Planned Duration', w: 16, align: 'center', head: PLAN, v: (a) => (a.isMilestone ? 'MS' : !a.plannedStartDate || !a.plannedEndDate ? '-' : days(a.plannedDuration)) };
+  const pStart: PdfCol = { h: 'Planned Start', w: 18, align: 'center', head: PLAN, v: (a) => clean(fmt(a.plannedStartDate)) || '-' };
+  const pEnd: PdfCol = { h: 'Planned End', w: 18, align: 'center', head: PLAN, v: (a) => clean(fmt(a.plannedEndDate)) || '-' };
+  const cols: PdfCol[] = [
+    { h: 'S.No', w: 10, align: 'center', head: ID, v: (a) => a.sNo },
+    { h: 'Activity Name', w: showQty ? 74 : 121, head: ID, v: (a) => clean(a.activityName) + (a.isMilestone ? ' (milestone)' : '') },
+    ...(showQty ? [
+      { h: 'Total Qty', w: 16, align: 'right', head: QTY, v: (a) => (totalQty(a) != null ? num(a.quantity) : modeOf(a.section) === 'quantity' ? 'NA' : '-') },
+      { h: 'UOM', w: 13, align: 'center', head: QTY, v: (a) => clean(a.uom ?? '') || '-' },
+      { h: 'Completed', w: 18, align: 'right', head: QTY, v: doneOf },
+    ] as PdfCol[] : []),
+    { h: 'Progress %', w: 15, align: 'center', head: PCT, v: pctOf },
+    { h: 'Status', w: 27, align: 'center', head: STA, v: statusOf },
+    { h: 'Actual Duration', w: 16, align: 'center', head: ACT, v: (a) => days(actualDays(a)) },
+    { h: 'Actual Start', w: 18, align: 'center', head: ACT, v: (a) => clean(fmt(a.actualStartDate)) || '-' },
+    { h: 'Actual End', w: 18, align: 'center', head: ACT, v: (a) => clean(fmt(a.actualEndDate)) || '-' },
+    // (the page shows the planned duration last in projects with quantities)
+    ...(showQty ? [pStart, pEnd, pDur] : [pDur, pStart, pEnd]),
+  ];
+  const statusCol = cols.findIndex((c) => c.h === 'Status');
   const body: (string | number)[][] = [];
   const secRows = new Map<number, string>();
   for (const sec of x.sections) {
     const acts = x.activities.filter((a) => a.section === sec.key);
     if (!acts.length) continue;
     secRows.set(body.length, sec.key);
-    body.push([clean(`${sec.key}  (${acts.length} activities, actual ${sec.actual}% vs planned ${sec.planned}%)`), '', '', '', '', '', '', '', '', '']);
-    for (const a of acts) {
-      const m = x.an.byId.get(a.activityId);
-      body.push([a.sNo, a.activityId, clean(a.activityName), a.isMilestone ? 'MS' : a.plannedDuration, fmt(a.plannedStartDate), fmt(a.plannedEndDate), fmt(a.actualStartDate), fmt(a.actualEndDate), pctText(a),
-        a.notApplicable ? 'NA' : clean(`${m?.status ?? a.status}${m && m.delayDays > 0 ? ` +${m.delayDays}d` : ''}`)]);
-    }
+    body.push([clean(`${sec.key}  (${acts.length} activities, actual ${sec.actual}% vs planned ${sec.planned}%)`), ...cols.slice(1).map(() => '')]);
+    for (const a of acts) body.push(cols.map((c) => c.v(a)));
   }
+  const W = doc.internal.pageSize.getWidth(), tableW = cols.reduce((n, c) => n + c.w, 0);
   autoTable(doc, {
-    startY: 28, theme: 'grid', styles: { fontSize: 7, cellPadding: 1.2 }, headStyles: { fillColor: NAVY },
-    head: [['S.No', 'ID', 'Activity', 'Dur.', 'Planned start', 'Planned end', 'Actual start', 'Actual end', 'Progress', 'Status']],
+    startY: 28, theme: 'grid', margin: { left: (W - tableW) / 2, right: (W - tableW) / 2, bottom: 10 }, tableWidth: tableW, rowPageBreak: 'avoid',
+    styles: { fontSize: 7, cellPadding: 1.2, valign: 'middle' }, headStyles: { halign: 'center', textColor: [255, 255, 255] },
+    head: [cols.map((c) => c.h)],
     body,
-    columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 16 }, 2: { cellWidth: 92 }, 3: { cellWidth: 11, halign: 'right' }, 8: { halign: 'right' } },
+    columnStyles: Object.fromEntries(cols.map((c, i) => [i, { cellWidth: c.w, halign: c.align ?? 'left' }])),
     didParseCell: (c) => {
+      if (c.section === 'head') { c.cell.styles.fillColor = cols[c.column.index].head; return; }
       if (c.section !== 'body') return;
       const key = secRows.get(c.row.index);
       if (key != null) {
-        if (c.column.index === 0) c.cell.colSpan = 10;
+        if (c.column.index === 0) { c.cell.colSpan = cols.length; c.cell.styles.halign = 'left'; }
         c.cell.styles.fillColor = tintRgb(colors.get(key) ?? '#64748b', 0.8); c.cell.styles.fontStyle = 'bold';
-      } else if (c.column.index === 9) {
+      } else if (c.column.index === statusCol) {
         const t = String(c.cell.raw ?? '');
-        c.cell.styles.textColor = t.startsWith('Delayed') ? [190, 18, 60] : t.startsWith('Completed') ? [4, 120, 87] : t === 'NA' ? [100, 116, 139] : [30, 41, 59];
+        c.cell.styles.textColor = t.startsWith('Delayed') ? [190, 18, 60] : t.startsWith('Completed') ? [4, 120, 87] : t.startsWith('In Progress') ? [29, 78, 216] : t === 'NA' ? [100, 116, 139] : [30, 41, 59];
       }
     },
   });

@@ -93,7 +93,7 @@ export default function InstallApp() {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="float-ctl fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full border border-white/15 bg-[#0f1523]/95 px-4 py-2 text-xs font-semibold text-amber-300 shadow-lg backdrop-blur hover:bg-[#161e31] print:hidden"
+        className="float-ctl fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full border border-dark-600 bg-dark-850 px-4 py-2 text-xs font-semibold text-amber-300 shadow-lg backdrop-blur hover:bg-dark-750 print:hidden"
       >
         <Download size={14} /> Install app
       </button>
@@ -106,17 +106,17 @@ export default function InstallApp() {
       aria-label="Install SWELECT Project Control"
       className="fixed inset-x-0 bottom-0 z-[100] flex justify-center p-3 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:p-0"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#0f1523] p-4 text-white shadow-2xl">
+      <div className="w-full max-w-sm rounded-2xl border border-dark-600 bg-dark-850 p-4 text-white shadow-2xl">
         <div className="flex items-start gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icons/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 rounded-xl" />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Install SWELECT PC</div>
-            <p className="mt-0.5 text-xs text-white/70">
+            <p className="mt-0.5 text-xs text-slate-300">
               Get the app on your device for faster opening and full-screen use. Free, no app store needed.
             </p>
           </div>
-          <button onClick={close} aria-label="Close" className="rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white">
+          <button onClick={close} aria-label="Close" className="rounded-md p-1 text-slate-400 hover:bg-dark-700 hover:text-white">
             <X size={16} />
           </button>
         </div>
@@ -129,19 +129,19 @@ export default function InstallApp() {
             <Download size={16} /> Install app
           </button>
         ) : (
-          <ol className="mt-3 space-y-2 text-xs text-white/80">
+          <ol className="mt-3 space-y-2 text-xs text-slate-200">
             <li className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10">1</span>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-dark-700">1</span>
               Tap the <Share size={14} className="inline" /> Share button in Safari
             </li>
             <li className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10">2</span>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-dark-700">2</span>
               Choose <PlusSquare size={14} className="inline" /> <b>Add to Home Screen</b>
             </li>
           </ol>
         )}
 
-        <button onClick={close} className="mt-2 w-full text-center text-xs text-white/50 hover:text-white/80">
+        <button onClick={close} className="mt-2 w-full text-center text-xs text-slate-400 hover:text-slate-200">
           Not now
         </button>
       </div>

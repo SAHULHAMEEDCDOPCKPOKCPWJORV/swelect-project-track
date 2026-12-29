@@ -13,6 +13,8 @@ import { criticalView, SEVERITY_HEX } from './critical';
 import { chartPoints } from './scurveView';
 import { sectionColorMap, trimCurve } from './sectionColors';
 import { ringPng, siteSCurvePng, weekBarsPng, type WeekRow } from './reportCharts';
+import type { ManpowerData } from './api';
+import { dmy, fmtCount, manpowerGraph, workPlan, type GraphBar } from './manpower';
 import { finishPdf, fileSafe, newPdf, nextPage, type PdfSession } from './pdfKit';
 
 // Standard PDF fonts only cover WinAnsi; replace characters they cannot draw.
@@ -39,7 +41,12 @@ async function logoDataUrl(): Promise<string | null> {
 
 
 /** Parts of the project report: the dashboard pages (1–4) and the delay pages (critical activities). */
-export interface ReportParts { dashboard?: boolean; delays?: boolean }
+export interface ReportParts {
+  dashboard?: boolean;
+  delays?: boolean;
+  /** Manpower data for the manpower graph page; null = it could not be loaded; undefined = no such page. */
+  manpower?: ManpowerData | null;
+}
 
 /** The whole project report as a PDF (dashboard and critical-activity pages). */
 export async function exportPdf(x: ExportCtx, parts: ReportParts = { dashboard: true, delays: true }, file?: string) {
@@ -56,6 +63,7 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
   const M = 10;
   const p = x.project, k = x.kpis, r = x.report, today = x.today;
   const logo = await logoDataUrl();
+  const { manpower } = parts;
 
   // Same engine and options as the website dashboard.
   const scOpts: SCurveOptions = { cal: x.cal, today, hint: (a) => x.an.byId.get(a.activityId) };
@@ -117,6 +125,110 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
     doc.roundedRect(cx, cy - 3.2, w, 4.4, 1.2, 1.2, 'F');
     text(label, cx + 2, cy, { size: o.size ?? 7, bold: true, color: o.fg ?? [255, 255, 255] });
     return w;
+  };
+
+  /** Column chart. A null value is a day without an entry: an empty space, never a 0. */
+  const columns = (cx: number, cy: number, cw: number, ch: number, bars: { label: string; value: number | null }[], hex: string, avg?: number | null) => {
+    const L = cx + 9, R = cx + cw - 2, top = cy + 5, bot = cy + ch - 6;
+    const max = Math.max(1, avg ?? 0, ...bars.map((b) => b.value ?? 0));
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000].find((q) => max / q <= 5) ?? Math.ceil(max / 5);
+    const hi = Math.ceil(max / step) * step;
+    const Y = (v: number) => bot - ((bot - top) * v) / hi;
+    for (let v = 0; v <= hi; v += step) {
+      doc.setDrawColor(...(v === 0 ? ([148, 163, 184] as RGB) : LINE)); doc.setLineWidth(v === 0 ? 0.35 : 0.2);
+      if (v) doc.setLineDashPattern([0.8, 0.8], 0);
+      doc.line(L, Y(v), R, Y(v)); doc.setLineDashPattern([], 0);
+      text(v, L - 1.5, Y(v) + 1, { size: 6.5, color: MUTED, align: 'right' });
+    }
+    const gw = (R - L) / Math.max(1, bars.length), bw = Math.min(11, gw * 0.7);
+    let labelEnd = -1;
+    bars.forEach((b, i) => {
+      const mid = L + gw * (i + 0.5);
+      if (b.value != null) {
+        const h = bot - Y(b.value);
+        doc.setFillColor(...rgb(hex));
+        if (h > 0.1) doc.rect(mid - bw / 2, Y(b.value), bw, h, 'F');
+        text(b.value, mid, Y(b.value) - 1.2, { size: bw > 6 ? 7.5 : 6.5, bold: true, align: 'center' });
+      }
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
+      const lw = doc.getTextWidth(b.label);
+      if (mid - lw / 2 > labelEnd) { text(b.label, mid, bot + 4, { size: 6.5, color: MUTED, align: 'center' }); labelEnd = mid + lw / 2 + 1.5; }
+    });
+    if (avg != null) { doc.setDrawColor(...rgb(AMBER)); doc.setLineWidth(0.45); doc.setLineDashPattern([1.8, 1.2], 0); doc.line(L, Y(avg), R, Y(avg)); doc.setLineDashPattern([], 0); }
+  };
+  const fit = (t: string, w: number, size: number) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(size); let v = clean(t); while (doc.getTextWidth(v) > w && v.length > 4) v = `${v.slice(0, -2)}…`; return v; };
+
+  /** Manpower on Site: the same figures and graphs as the website dashboard (daily, weekly, monthly, and the activities of the latest day). */
+  const manpowerPage = (d: ManpowerData | null) => {
+    if (!d) { page(0, 'Manpower on Site', 'Manpower could not be loaded for this download. Please download the PDF again.'); return; }
+    const acts = x.activities.length ? x.activities : d.activities;
+    const g = manpowerGraph(acts, d.daily, d.today, d.sections);
+    const top = 38, bottom = H - 11, gap = 4;
+    if (!g.daysEntered) {
+      const w = workPlan(acts, d.today, d.sections);
+      page(0, 'Manpower on Site', 'No manpower entered yet: civil and site execution work by actual dates (Master Schedule)');
+      const lw = 168, rx = M + lw + gap, rw = W - M - rx;
+      card(M, top, lw, bottom - top, GREEN);
+      text('Activities on Site Each Week', M + 5, top + 8, { size: 11, bold: true });
+      text('Number of activities (not people), week starting Monday', M + 5, top + 12.5, { size: 7.5, color: MUTED });
+      if (w.weeks.length) columns(M + 3, top + 16, lw - 6, bottom - top - 18, w.weeks.map((q) => ({ label: q.label, value: q.count })), GREEN);
+      else text('No civil or site execution activity is in progress or coming up.', M + 5, top + 24, { size: 9, color: MUTED });
+      card(rx, top, rw, bottom - top, BLUE);
+      text(`${w.running} in progress today  •  ${w.upcoming} coming up`, rx + 5, top + 8, { size: 10, bold: true });
+      const rh = 6, fits = Math.floor((bottom - top - 18) / rh), shown = w.list.slice(0, w.list.length > fits ? fits - 1 : fits);
+      let y = top + 16;
+      shown.forEach((a, i) => {
+        if (i % 2 === 0) { doc.setFillColor(...SOFT); doc.rect(rx + 2, y - 4, rw - 4, rh, 'F'); }
+        doc.setFillColor(...rgb(a.running ? GREEN : BLUE)); doc.circle(rx + 5, y - 1, 1, 'F');
+        text(fit(a.name, rw - 48, 7), rx + 8, y, { size: 7 });
+        text(`${dmy(a.start)} to ${dmy(a.end)}`, rx + rw - 4, y, { size: 6.5, color: MUTED, align: 'right' });
+        y += rh;
+      });
+      if (w.list.length > shown.length) text(`+ ${w.list.length - shown.length} more`, rx + 8, y, { size: 7, bold: true, color: MUTED });
+      return;
+    }
+    page(0, 'Manpower on Site', `People on site and man-days, from Manpower Management  |  first entry ${dmy(g.first!)}, latest ${dmy(g.latest!.date)}`);
+    const avg = g.avgPerDay == null ? null : Math.round(g.avgPerDay * 10) / 10;
+    const kh = 19, kw = (W - 2 * M - 2 * gap) / 3;
+    ([
+      ['LATEST DAY', `${g.latest!.total} people`, dmy(g.latest!.date), PLAN_HEX],
+      ['AVERAGE PER DAY', `${fmtCount(avg)} people`, `${g.daysEntered} day${g.daysEntered === 1 ? '' : 's'} entered`, AMBER],
+      ['HIGHEST DAY', `${g.peak!.total} people`, dmy(g.peak!.date), ROSE],
+    ] as const).forEach(([l, v, sub, hex], i) => {
+      const kx = M + i * (kw + gap);
+      card(kx, top, kw, kh, hex);
+      text(l, kx + 5, top + 6, { size: 6.8, color: MUTED });
+      text(v, kx + 5, top + 12, { size: 12.5, bold: true });
+      text(sub, kx + 5, top + 16.3, { size: 7, color: MUTED });
+    });
+    const y1 = top + kh + gap, lw = 182, h1 = 67, y2 = y1 + h1 + gap, h2 = bottom - y2, half = (lw - gap) / 2;
+    const vals = (b: GraphBar[]) => b.map((q) => ({ label: q.label, value: q.people }));
+    card(M, y1, lw, h1, PLAN_HEX);
+    text('Daily: People on Site (last 30 days)', M + 5, y1 + 7.5, { size: 10, bold: true });
+    doc.setDrawColor(...rgb(AMBER)); doc.setLineWidth(0.45); doc.setLineDashPattern([1.8, 1.2], 0); doc.line(M + lw - 71, y1 + 6.4, M + lw - 64.5, y1 + 6.4); doc.setLineDashPattern([], 0);
+    text(`Average ${fmtCount(avg)}   |   Empty space = manpower not entered`, M + lw - 5, y1 + 7.3, { size: 6.8, color: MUTED, align: 'right' });
+    columns(M + 3, y1 + 10, lw - 6, h1 - 11, vals(g.bars.day), PLAN_HEX, avg);
+    ([['Weekly: Man-days (week starting)', g.bars.week], ['Monthly: Man-days', g.bars.month]] as const).forEach(([t, b], i) => {
+      const cx = M + i * (half + gap);
+      card(cx, y2, half, h2, PLAN_HEX);
+      text(t, cx + 5, y2 + 7.5, { size: 10, bold: true });
+      columns(cx + 3, y2 + 10, half - 6, h2 - 11, vals(b), PLAN_HEX);
+    });
+    const rx = M + lw + gap, rw = W - M - rx;
+    card(rx, y1, rw, bottom - y1, GREEN);
+    text('Activity-wise Manpower (day)', rx + 5, y1 + 7.5, { size: 10, bold: true });
+    text(`Latest entry ${dmy(g.latest!.date)}  •  ${g.latest!.total} people on site`, rx + 5, y1 + 12, { size: 7.5, color: MUTED });
+    const people = g.byDay.get(g.latest!.date)?.activities ?? [];
+    const rh = 8, fits = Math.floor((bottom - y1 - 20) / rh), list = people.slice(0, people.length > fits ? fits - 1 : fits), rest = people.slice(list.length);
+    let y = y1 + 19;
+    for (const a of list) {
+      text(fit(a.name, rw - 24, 7.2), rx + 5, y, { size: 7.2 });
+      text(a.people, rx + rw - 5, y, { size: 7.5, bold: true, align: 'right' });
+      doc.setFillColor(...LINE); doc.roundedRect(rx + 5, y + 1.4, rw - 10, 2, 1, 1, 'F');
+      doc.setFillColor(...rgb(GREEN)); doc.roundedRect(rx + 5, y + 1.4, Math.max(2, ((rw - 10) * a.people) / list[0].people), 2, 1, 1, 'F');
+      y += rh;
+    }
+    if (rest.length) text(`+ ${rest.length} more activities: ${rest.reduce((n, a) => n + a.people, 0)} people`, rx + 5, y, { size: 7, bold: true, color: MUTED });
   };
 
   const healthHex = r.health === 'On Track' ? GREEN : r.health === 'At Risk' ? AMBER : ROSE;
@@ -300,6 +412,9 @@ export async function drawReportPdf(s: PdfSession, x: ExportCtx, parts: ReportPa
       });
     });
   }
+
+  // ── Manpower on site (as on the website dashboard) ────────────────────
+  if (manpower !== undefined) manpowerPage(manpower);
 
   // ── Page 4: last week and previous week ──────────────────────────────
   const lastFrom = addDays(today, -6), prevFrom = addDays(today, -13), prevTo = addDays(today, -7);

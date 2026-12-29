@@ -75,7 +75,7 @@ export function NotificationBell() {
         {unread > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-brand-rose px-1 text-center font-mono text-[10px] font-bold leading-[18px] text-white">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[min(92vw,380px)] overflow-hidden rounded-xl border border-dark-600 bg-[#0d121c] shadow-2xl">
+        <div className="absolute right-0 top-11 z-50 w-[min(92vw,380px)] overflow-hidden rounded-xl border border-dark-600 bg-dark-850 shadow-2xl">
           <div className="flex items-center justify-between border-b border-dark-700 px-3 py-2.5">
             <span className="text-sm font-semibold text-white">Notifications <span className="text-xs font-normal text-slate-400">({unread} unread)</span></span>
             {unread > 0 && <button className="flex items-center gap-1 text-xs text-solar-gold hover:underline" onClick={async () => { try { setUnread((await api.markNotifications('all', true)).unread); void refresh(false); changed(); } catch (e) { toast((e as Error).message, 'err'); } }}><CheckCheck className="h-3.5 w-3.5" />Mark all as read</button>}

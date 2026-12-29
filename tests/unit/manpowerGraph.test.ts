@@ -9,10 +9,11 @@ const rec = (activityId: string, date: string, actual: number | null) => ({ acti
 const acts = [act('A', 1), act('B', 2), act('C', 3, 'LAND')];
 const today = '2026-12-29'; // Tuesday
 
-test('totals, average, highest day and activities; other sections are left out', () => {
+test('totals, average, highest day and the activities of each day; other sections are left out', () => {
   const g = manpowerGraph(acts, [rec('A', '2026-12-28', 10), rec('B', '2026-12-28', 5), rec('A', '2026-12-21', 9), rec('C', '2026-12-28', 99), rec('B', '2026-12-22', null)], today);
   assert.deepEqual([g.latest?.date, g.latest?.total, g.manDays, g.daysEntered, g.avgPerDay, g.peak?.total], ['2026-12-28', 15, 24, 2, 12, 15]);
-  assert.deepEqual(g.activities.map((a) => [a.activityId, a.manDays, a.days]), [['A', 19, 2], ['B', 5, 1]]);
+  assert.deepEqual(g.byDay.get('2026-12-28'), { total: 15, activities: [{ activityId: 'A', sNo: 1, name: 'Work A', people: 10 }, { activityId: 'B', sNo: 2, name: 'Work B', people: 5 }] });
+  assert.deepEqual([g.byDay.get('2026-12-21')?.activities.length, g.byDay.get('2026-12-22'), g.first], [1, undefined, '2026-12-21']);
 });
 
 test('days without an entry are empty, a real 0 stays 0; bars add up in every view', () => {

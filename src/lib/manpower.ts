@@ -372,9 +372,12 @@ export interface ManpowerGraph {
   avgPerDay: number | null;
   peak: DayTotal | null;
   bars: Record<GraphMode, GraphBar[]>;
-  /** Man-days of each activity, most first. */
-  activities: { activityId: string; sNo: number; name: string; manDays: number; days: number }[];
+  /** Date of the first entry. */
+  first: string | null;
+  /** Each day with an entry: its total and the people of each activity, most first. */
+  byDay: Map<string, { total: number; activities: DayActivity[] }>;
 }
+export interface DayActivity { activityId: string; sNo: number; name: string; people: number }
 
 const DAYS_SHOWN = 30, WEEKS_SHOWN = 12, MONTHS_SHOWN = 12;
 
@@ -405,13 +408,11 @@ export function manpowerGraph(acts: Activity[], daily: MPDaily[], today: string,
     bars.month = bars.month.slice(-MONTHS_SHOWN);
   }
 
-  const per = new Map<string, { manDays: number; days: number }>();
-  for (const d of totals) for (const p of d.parts) {
-    const x = per.get(p.activityId) ?? { manDays: 0, days: 0 };
-    x.manDays += p.actual;
-    if (p.actual > 0) x.days++;
-    per.set(p.activityId, x);
-  }
+  const names = new Map(civil.map((x) => [x.activityId, x]));
+  const byDay: ManpowerGraph['byDay'] = new Map(totals.map((d) => [d.date, {
+    total: d.total,
+    activities: d.parts.filter((p) => p.actual > 0).map((p) => ({ activityId: p.activityId, sNo: names.get(p.activityId)!.sNo, name: names.get(p.activityId)!.activityName, people: p.actual })).sort((x, y) => y.people - x.people || x.sNo - y.sNo),
+  }]));
   return {
     latest: totals[0] ?? null,
     manDays,
@@ -419,7 +420,8 @@ export function manpowerGraph(acts: Activity[], daily: MPDaily[], today: string,
     avgPerDay: totals.length ? manDays / totals.length : null,
     peak: totals.reduce<DayTotal | null>((a, d) => (!a || d.total > a.total ? d : a), null),
     bars,
-    activities: civil.flatMap((a) => { const x = per.get(a.activityId); return x?.manDays ? [{ activityId: a.activityId, sNo: a.sNo, name: a.activityName, ...x }] : []; }).sort((a, b) => b.manDays - a.manDays || a.sNo - b.sNo),
+    first: first ?? null,
+    byDay,
   };
 }
 

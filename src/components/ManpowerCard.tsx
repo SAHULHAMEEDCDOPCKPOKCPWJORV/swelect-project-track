@@ -1,16 +1,17 @@
 'use client';
-// Project dashboard: manpower on site (daily / weekly / monthly) and the man-days of each activity,
+// Project dashboard: manpower on site (daily / weekly / monthly) and the people of each activity on a chosen day,
 // from the numbers entered on Manpower Management. A day without an entry is an empty space, never a 0.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from './AppShell';
 import { Button, Card } from './ui';
 import { api, type ManpowerData } from '@/lib/api';
-import { dmy, fmtCount, manpowerGraph, workPlan, type GraphBar, type GraphMode, type WorkPlan, type WorkWeek } from '@/lib/manpower';
+import { dmy, fmtCount, manpowerGraph, weekdayOf, workPlan, type GraphBar, type GraphMode, type WorkPlan, type WorkWeek } from '@/lib/manpower';
 
 const BLUE = '#2f80ed', AVG = '#f59e0b', GREEN = '#10b981';
 const MODES: [GraphMode, string][] = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
-const ACTIVITIES_SHOWN = 8;
+const ACTIVITIES_SHOWN = 8; // coming-up list while nothing is entered
 const round1 = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
 
 export default function ManpowerCard() {
@@ -38,8 +39,13 @@ export default function ManpowerCard() {
   const g = useMemo(() => (data ? manpowerGraph(activities.length ? activities : data.activities, data.daily, data.today, data.sections) : null), [data, activities]);
   const plan = useMemo(() => (data && g && !g.daysEntered ? workPlan(activities.length ? activities : data.activities, data.today, data.sections) : null), [data, g, activities]);
   const bars = g?.bars[mode] ?? [];
-  const top = g?.activities.slice(0, ACTIVITIES_SHOWN) ?? [];
-  const rest = g?.activities.slice(ACTIVITIES_SHOWN) ?? [];
+  // Activity-wise list: the people of one day. Opens on the latest entry; another date can be chosen.
+  const [pick, setPick] = useState<{ pid: string; date: string } | null>(null);
+  const day = (pick?.pid === pid ? pick.date : null) ?? g?.latest?.date ?? '';
+  const setDay = (date: string) => { if (date) setPick({ pid, date }); };
+  const onDay = g?.byDay.get(day);
+  const entered = useMemo(() => [...(g?.byDay.keys() ?? [])].sort(), [g]); // days with an entry, oldest first
+  const prevDay = entered.filter((d) => d < day).at(-1), nextDay = entered.find((d) => d > day);
   const avg = round1(g?.avgPerDay ?? null);
 
   return (
@@ -60,14 +66,13 @@ export default function ManpowerCard() {
           <PlannedWork w={plan!} open={() => setView('manpower')} />
         ) : (
           <>
-            <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="manpower-figures">
+            <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="manpower-figures">
               {[
                 { l: 'Latest day', v: `${g.latest!.total} people`, s: dmy(g.latest!.date), c: BLUE },
                 { l: 'Average per day', v: `${fmtCount(avg)} people`, s: `${g.daysEntered} day${g.daysEntered === 1 ? '' : 's'} entered`, c: AVG },
                 { l: 'Highest day', v: `${g.peak!.total} people`, s: dmy(g.peak!.date), c: '#f43f5e' },
-                { l: 'Total manpower', v: `${g.manDays} man-days`, s: 'since the first entry', c: GREEN },
               ].map((t) => (
-                <div key={t.l} className="rounded-lg border border-dark-700 bg-dark-900/60 px-3 py-2" style={{ borderLeft: `3px solid ${t.c}` }}>
+                <div key={t.l} className="rounded-lg border border-dark-700 bg-dark-900/60 px-3 py-2 last:max-sm:col-span-2" style={{ borderLeft: `3px solid ${t.c}` }}>
                   <div className="text-[11px] uppercase leading-tight tracking-wide text-slate-400">{t.l}</div>
                   <div className="whitespace-nowrap text-base font-bold leading-snug tabular-nums text-white sm:text-lg">{t.v}</div>
                   <div className="text-[11px] tabular-nums text-slate-400">{t.s}</div>
@@ -82,7 +87,9 @@ export default function ManpowerCard() {
                     <XAxis dataKey="label" stroke="#64748b" fontSize={11} tickLine={false} interval="preserveStartEnd" minTickGap={8} />
                     <YAxis stroke="#64748b" fontSize={11} tickLine={false} allowDecimals={false} />
                     <Tooltip cursor={false} content={<Tip mode={mode} />} />
-                    <Bar dataKey="people" fill={BLUE} radius={[4, 4, 0, 0]} maxBarSize={46} isAnimationActive={false}>
+                    <Bar dataKey="people" fill={BLUE} radius={[4, 4, 0, 0]} maxBarSize={46} isAnimationActive={false} cursor={mode === 'day' ? 'pointer' : undefined}
+                      onClick={(b) => { const k = (b as { payload?: GraphBar }).payload?.key; if (mode === 'day' && k) setDay(k); }}>
+                      {bars.map((b) => <Cell key={b.key} fill={mode === 'day' && b.key === day ? GREEN : BLUE} />)}
                       <LabelList dataKey="people" content={<BarNumber />} />
                     </Bar>
                     {mode === 'day' && avg != null && <ReferenceLine y={avg} stroke={AVG} strokeWidth={1.5} strokeDasharray="6 4" />}
@@ -92,19 +99,31 @@ export default function ManpowerCard() {
                   <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm" style={{ background: BLUE }} />{mode === 'day' ? 'People on site' : 'Man-days'}</span>
                   {mode === 'day' && <span className="flex items-center gap-1.5"><i className="w-4 border-t-2 border-dashed" style={{ borderColor: AVG }} />Average {fmtCount(avg)}</span>}
                   <span>Empty space = manpower not entered</span>
+                  {mode === 'day' && <span>Click a bar to see that day&apos;s activities</span>}
                 </div>
               </div>
               <div className="min-w-0" data-testid="manpower-activities">
-                <h4 className="mb-2.5 text-xs font-semibold text-slate-200">Activity-wise manpower (man-days)</h4>
-                <ol className="space-y-2.5">
-                  {top.map((a) => (
-                    <li key={a.activityId}>
-                      <div className="flex items-baseline justify-between gap-3 text-xs"><span className="min-w-0 truncate text-slate-200" title={`S.No ${a.sNo} · ${a.name} · ${a.days} day${a.days === 1 ? '' : 's'} with manpower`}>{a.name}</span><b className="shrink-0 tabular-nums text-white">{a.manDays}</b></div>
-                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full" style={{ width: `${Math.max(2, (a.manDays / top[0].manDays) * 100)}%`, background: GREEN }} /></div>
-                    </li>
-                  ))}
-                </ol>
-                {rest.length > 0 && <p className="mt-2.5 text-[11px] text-slate-400">+ {rest.length} more activit{rest.length === 1 ? 'y' : 'ies'}: {rest.reduce((s, a) => s + a.manDays, 0)} man-days</p>}
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-slate-200">Activity-wise manpower (day)</h4>
+                  <div className="flex items-center gap-1">
+                    <button aria-label="Previous day with an entry" disabled={!prevDay} onClick={() => setDay(prevDay!)} className="rounded-md border border-dark-600 p-1.5 text-slate-300 hover:bg-dark-700 disabled:opacity-35"><ChevronLeft className="h-3.5 w-3.5" /></button>
+                    <input type="date" aria-label="Manpower date" value={day} min={g.first ?? undefined} max={data!.today} onChange={(e) => setDay(e.target.value)}
+                      className="rounded-md border border-dark-600 bg-dark-900 px-2 py-1 text-xs tabular-nums text-slate-100 focus:border-brand-blue focus:outline-none" />
+                    <button aria-label="Next day with an entry" disabled={!nextDay} onClick={() => setDay(nextDay!)} className="rounded-md border border-dark-600 p-1.5 text-slate-300 hover:bg-dark-700 disabled:opacity-35"><ChevronRight className="h-3.5 w-3.5" /></button>
+                  </div>
+                </div>
+                <p className="mb-2.5 text-[13px] text-slate-300"><b className="text-white">{dmy(day)}</b> {weekdayOf(day)}{onDay ? <> · <b className="text-white">{onDay.total}</b> people on site</> : ''}</p>
+                {!onDay ? <p className="rounded-lg border border-dark-700 px-3 py-4 text-center text-xs text-slate-400">Manpower not entered on this day.</p>
+                  : !onDay.activities.length ? <p className="rounded-lg border border-dark-700 px-3 py-4 text-center text-xs text-slate-400">No people on site this day.</p> : (
+                    <ol className="max-h-[300px] space-y-2.5 overflow-y-auto pr-1">
+                      {onDay.activities.map((a) => (
+                        <li key={a.activityId}>
+                          <div className="flex items-baseline justify-between gap-3 text-xs"><span className="min-w-0 truncate text-slate-200" title={`S.No ${a.sNo} · ${a.name}`}>{a.name}</span><b className="shrink-0 tabular-nums text-white">{a.people}</b></div>
+                          <div className="mt-1 h-2 overflow-hidden rounded-full bg-dark-700"><div className="h-full rounded-full" style={{ width: `${Math.max(2, (a.people / onDay.activities[0].people) * 100)}%`, background: GREEN }} /></div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
               </div>
             </div>
           </>

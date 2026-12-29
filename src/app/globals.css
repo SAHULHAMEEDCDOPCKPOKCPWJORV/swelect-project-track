@@ -16,7 +16,7 @@ body { font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI'
 .recharts-legend-item-text { color: rgb(var(--sl-300)) !important; }
 html.light { --vendor-label: #b45309; --progress-label: #a21caf; }
 .recharts-surface:focus, .recharts-wrapper:focus, .recharts-sector:focus { outline: none; }
-input[type='date']::-webkit-calendar-picker-indicator { filter: invert(0.7); }
+input[type='date']::-webkit-calendar-picker-indicator { filter: none; opacity: 0.8; }
 .sheet-input { @apply w-full bg-transparent px-1.5 py-1 text-xs text-slate-100 outline-none focus:bg-dark-700 focus:ring-1 focus:ring-solar-amber; }
 @media print { aside, header, footer { display: none !important; } main { padding: 0 !important; } }
 

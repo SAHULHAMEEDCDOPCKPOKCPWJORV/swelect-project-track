@@ -80,7 +80,10 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
   const r = () => need(d.report, 'report');
 
   // Data that other pages load on their own (only when that page is part of the download)
-  const mp = want('manpower') && d.canManpower && d.project ? await d.loadManpower(d.project.id).then((m) => manpowerCtx(m, d.activities ?? [])).catch((e) => { if (!all) throw e; return null; }) : null;
+  // (the PDF's dashboard pages have the manpower graph too)
+  const graphPage = kind === 'pdf' && want('dashboard') && page !== 'overall';
+  const md = (want('manpower') || graphPage) && d.canManpower && d.project ? await d.loadManpower(d.project.id).catch((e) => { if (page === 'manpower') throw e; return null; }) : null;
+  const mp = want('manpower') && md ? manpowerCtx(md, d.activities ?? []) : null;
   const ct = want('contracts') && d.canContracts && d.project && d.report
     ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch((e) => { if (!all) throw e; return null; })
     : null;
@@ -95,7 +98,7 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
     const { newPdf, finishPdf } = await import('./pdfKit');
     const s = await newPdf();
     const pr = await import('./pageReports');
-    if (want('dashboard')) { await (await import('./exportPdf')).drawReportPdf(s, r(), { dashboard: true }); parts.push('dashboard'); }
+    if (want('dashboard')) { await (await import('./exportPdf')).drawReportPdf(s, r(), { dashboard: true, manpower: graphPage && d.canManpower ? md : undefined }); parts.push('dashboard'); }
     if (all) { await pr.drawSchedulePdf(s, r()); parts.push('master schedule'); }
     if (want('gantt')) { pr.drawGanttPdf(s, r()); parts.push('gantt'); }
     if (want('delays')) { await (await import('./exportPdf')).drawReportPdf(s, r(), { delays: true }); parts.push('delays'); }
