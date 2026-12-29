@@ -128,6 +128,8 @@ function rowFilter(t: CatTable, o: BackupOptions): ((r: Row) => boolean) | null 
 // ---------- export ----------
 interface TableExport {
   t: CatTable; columns: CatCol[]; excluded: { column: string; reason: string }[];
+  /** Rows left out on purpose (secret settings). */
+  omitted?: number;
   countInDb: number; fetched: number; rows: Row[]; filtered: boolean; attempts: number; ok: boolean; detail: string;
 }
 
@@ -157,10 +159,12 @@ async function exportTable(db: BackupDb, t: CatTable, o: BackupOptions, redactio
   const ex = last!;
   for (const r of ex.rows) for (const c of drop) delete r[c];
   if (t.name === SETTINGS) {
+    const all = ex.rows.length;
     ex.rows = ex.rows.filter((r) => {
       if (SECRET_SETTINGS.has(String(r.key))) { redactions.push({ table: t.name, key: String(r.key), what: 'whole value (secret settings)' }); return false; }
       return true;
     });
+    ex.omitted = all - ex.rows.length;
   }
   // remove credential fields inside JSON values
   const jsonCols = columns.filter((c) => c.isJson).map((c) => c.name);
@@ -434,8 +438,9 @@ export async function buildBackup(o: BackupOptions, progress: Progress = () => u
   const missing = inScope.filter((n) => !exports.some((e) => e.t.name === n));
   checks.push({ name: 'All tables included', ok: !missing.length, detail: missing.length ? `missing: ${missing.join(', ')}` : `${exports.length} of ${inScope.length} tables` });
   const bad = exports.filter((e) => !e.ok);
-  const unfilteredOk = exports.filter((e) => !e.filtered).every((e) => rowsOut.get(e.t.name) === e.countInDb);
-  checks.push({ name: 'Record counts match the database', ok: !bad.length && unfilteredOk, detail: bad.length ? bad.map((e) => `${e.t.name}: ${e.detail}`).join('; ') : `${exports.reduce((s, e) => s + e.countInDb, 0)} records read, ${exported.reduce((s, e) => s + e.rows, 0)} in backup${exports.some((e) => e.filtered) ? ' (filtered by project / date range)' : ''}` });
+  const unfilteredOk = exports.filter((e) => !e.filtered).every((e) => (rowsOut.get(e.t.name) ?? 0) + (e.omitted ?? 0) === e.countInDb);
+  const omitted = exports.reduce((n, e) => n + (e.omitted ?? 0), 0);
+  checks.push({ name: 'Record counts match the database', ok: !bad.length && unfilteredOk, detail: bad.length ? bad.map((e) => `${e.t.name}: ${e.detail}`).join('; ') : `${exports.reduce((s, e) => s + e.countInDb, 0)} records read, ${exported.reduce((s, e) => s + e.rows, 0)} in backup${omitted ? `, ${omitted} secret setting${omitted === 1 ? '' : 's'} left out on purpose` : ''}${exports.some((e) => e.filtered) ? ' (filtered by project / date range)' : ''}` });
   if (wantDocs) checks.push({ name: 'All uploaded files copied', ok: !docErrors.length && docs.length === (cat.storage.list ?? []).length, detail: docErrors.length ? docErrors.slice(0, 5).join('; ') : `${docs.length} of ${cat.storage.files} files` });
   if (tables.some((t) => t.name === 'swelect_projects') && o.scope !== 'project') checks.push({ name: 'Every project included', ok: projects.length === (cat.tables.find((t) => t.name === 'swelect_projects')?.rows ?? 0), detail: `${projects.length} projects` });
   if (o.scope === 'project') checks.push({ name: 'Project included', ok: projects.length === 1, detail: projects[0] ? String(projects[0].name) : 'not found' });
@@ -546,17 +551,37 @@ function summaryPdf(s: FullBackupSummary, m: { tables: { name: string; rowsInDat
 }
 
 // ---------- storage of backups ----------
-const SAVE_RETRY_MS = 6_000;
-export async function saveBackup(b: BuiltBackup, db = needDb()) {
-  const row = { id: b.meta.id, created_at: b.meta.createdAt, kind: b.meta.kind, created_by: b.meta.createdBy, size_bytes: b.meta.sizeBytes, summary: b.meta.summary, data: { format: 'swbk1', b64: b.file.toString('base64') } };
-  // A large file: if the database is busy, try again (first making sure the earlier try was not saved after all).
+const SAVE_RETRY_MS = 4_000;
+/** The file is stored in pieces of this size, each in its own row: one big write takes the database too long. */
+const PART_BYTES = 1_500_000;
+const PART_KIND = 'full-part';
+const partId = (id: string, n: number) => `${id}#${String(n).padStart(3, '0')}`;
+
+/** One insert, tried again when the database is busy (first making sure the earlier try was not saved after all). */
+async function insertRow(db: BackupDb, row: Row, retryMs: number) {
   for (let attempt = 1; ; attempt++) {
     try { await db.insert(BACKUP_TABLE, [row]); return; } catch (e) {
-      if (attempt >= 3) throw e;
-      await new Promise((r) => setTimeout(r, SAVE_RETRY_MS * attempt));
-      const there = await db.select(BACKUP_TABLE, { columns: 'id', eq: { id: b.meta.id }, limit: 1 }).catch(() => []);
+      if (attempt >= 4) throw e;
+      await new Promise((r) => setTimeout(r, retryMs * attempt));
+      const there = await db.select(BACKUP_TABLE, { columns: 'id', eq: { id: row.id }, limit: 1 }).catch(() => []);
       if (there.length) return;
     }
+  }
+}
+
+export async function saveBackup(b: BuiltBackup, db = needDb(), retryMs = SAVE_RETRY_MS) {
+  const m = b.meta, base = { created_at: m.createdAt, created_by: m.createdBy };
+  const parts = Math.max(1, Math.ceil(b.file.length / PART_BYTES));
+  try {
+    for (let n = 0; n < parts; n++) {
+      const piece = b.file.subarray(n * PART_BYTES, (n + 1) * PART_BYTES);
+      await insertRow(db, { ...base, id: partId(m.id, n), kind: PART_KIND, size_bytes: piece.length, summary: {}, data: { b64: piece.toString('base64') } }, retryMs);
+    }
+    // the backup itself last: it is only listed once all its pieces are stored
+    await insertRow(db, { ...base, id: m.id, kind: m.kind, size_bytes: m.sizeBytes, summary: m.summary, data: { format: 'swbk1', parts, sha256: sha256(b.file) } }, retryMs);
+  } catch (e) {
+    for (let n = 0; n < parts; n++) await db.remove(BACKUP_TABLE, { id: partId(m.id, n) }).catch(() => undefined);
+    throw e;
   }
 }
 
@@ -571,14 +596,26 @@ export async function createFullBackup(o: BackupOptions, progress?: Progress, db
 const metaOf = (r: Row): FullBackupMeta => ({ id: String(r.id), createdAt: String(r.created_at), createdBy: String(r.created_by ?? ''), kind: String(r.kind), sizeBytes: Number(r.size_bytes ?? 0), summary: parseJson(r.summary) as FullBackupSummary });
 
 export async function listFullBackups(db = needDb()): Promise<FullBackupMeta[]> {
-  const rows = await db.select(BACKUP_TABLE, { columns: 'id,created_at,kind,created_by,size_bytes,summary', like: ['kind', 'full-%'], order: ['created_at', 'desc'], limit: 500 });
-  return rows.map(metaOf);
+  const rows = await db.select(BACKUP_TABLE, { columns: 'id,created_at,kind,created_by,size_bytes,summary', like: ['kind', 'full-%'], order: ['created_at', 'desc'], limit: 1000 });
+  return rows.filter((r) => r.kind !== PART_KIND).map(metaOf);
 }
 
 export async function getFullBackupFile(id: string, db = needDb()): Promise<{ meta: FullBackupMeta; file: Buffer }> {
   const [r] = await db.select(BACKUP_TABLE, { eq: { id }, limit: 1 });
-  if (!r || !String(r.kind).startsWith('full-')) throw new Error('Backup not found');
-  const d = parseJson(r.data) as { format?: string; b64?: string };
+  if (!r || !String(r.kind).startsWith('full-') || r.kind === PART_KIND) throw new Error('Backup not found');
+  const d = parseJson(r.data) as { format?: string; b64?: string; parts?: number; sha256?: string };
+  if (d?.format === 'swbk1' && d.parts) {
+    const pieces: Buffer[] = [];
+    for (let n = 0; n < d.parts; n++) {
+      const [p] = await db.select(BACKUP_TABLE, { columns: 'data', eq: { id: partId(id, n) }, limit: 1 });
+      const b64 = (parseJson(p?.data) as { b64?: string } | null)?.b64;
+      if (!b64) throw new Error(`This backup is incomplete (piece ${n + 1} of ${d.parts} is missing)`);
+      pieces.push(Buffer.from(b64, 'base64'));
+    }
+    const file = Buffer.concat(pieces);
+    if (d.sha256 && sha256(file) !== d.sha256) throw new Error('This backup is damaged');
+    return { meta: metaOf(r), file };
+  }
   if (d?.format !== 'swbk1' || !d.b64) throw new Error('This backup has no file');
   return { meta: metaOf(r), file: Buffer.from(d.b64, 'base64') };
 }
@@ -610,6 +647,10 @@ export async function prune(db = needDb()): Promise<string[]> {
   for (const [kind, n] of Object.entries(keep)) {
     for (const b of all.filter((x) => x.kind === kind).slice(n)) { await db.remove(BACKUP_TABLE, { id: b.id }); removed.push(b.id); }
   }
+  // pieces whose backup is gone
+  const have = new Set(all.map((b) => b.id).filter((id) => !removed.includes(id)));
+  const pieces = await db.select(BACKUP_TABLE, { columns: 'id', eq: { kind: PART_KIND }, limit: 1000 });
+  for (const p of pieces) if (!have.has(String(p.id).split('#')[0])) await db.remove(BACKUP_TABLE, { id: String(p.id) });
   return removed;
 }
 

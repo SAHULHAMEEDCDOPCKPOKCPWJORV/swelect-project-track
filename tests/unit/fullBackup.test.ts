@@ -75,6 +75,39 @@ test('a missed weekly or monthly backup is made the next day, not a week later',
   assert.deepEqual(dueToday(m, tue, [{ kind: 'full-monthly', createdAt: '2026-12-02T00:42:00Z' }]), ['weekly']);
 });
 
+test('a large backup is stored in pieces, survives a busy database, reads back exactly, and is removed completely', async () => {
+  const { saveBackup, getFullBackupFile, listFullBackups, prune } = await import('../../src/server/fullBackup');
+  let rows: Record<string, unknown>[] = [], fails = 0, biggest = 0;
+  const db = {
+    async rpc() { throw new Error('not used'); },
+    async select(_t: string, o: { eq?: Record<string, string>; like?: [string, string] }) {
+      return structuredClone(rows.filter((r) => Object.entries(o.eq ?? {}).every(([k, v]) => r[k] === v) && (!o.like || String(r[o.like[0]]).startsWith(o.like[1].replace('%', '')))).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+    },
+    async insert(_t: string, x: Record<string, unknown>[]) { if (fails-- > 0) throw new Error('canceling statement due to statement timeout'); biggest = Math.max(biggest, JSON.stringify(x).length); rows.push(...structuredClone(x)); },
+    async upsert() {},
+    async remove(_t: string, eq: Record<string, string>) { rows = rows.filter((r) => !Object.entries(eq).every(([k, v]) => r[k] === v)); },
+  } as unknown as NonNullable<Parameters<typeof saveBackup>[1]>;
+  const file = Buffer.alloc(4_000_001, 0).map((_, i) => (i * 7) % 251) as Buffer;
+  const make = (id: string, day: number) => ({ file: Buffer.from(file), meta: { id, createdAt: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z`, createdBy: 't', kind: 'full-manual', sizeBytes: file.length, summary: { status: 'verified' } } }) as unknown as Parameters<typeof saveBackup>[0];
+  fails = 2;
+  await saveBackup(make('FB-1', 1), db, 1);
+  assert.ok(biggest < 2_100_000, 'no single write is large');
+  assert.deepEqual((await listFullBackups(db)).map((b) => b.id), ['FB-1'], 'pieces are not listed as backups');
+  assert.ok((await getFullBackupFile('FB-1', db)).file.equals(file));
+  await assert.rejects(getFullBackupFile('FB-1#000', db), /not found/);
+  fails = 99;
+  await assert.rejects(saveBackup(make('FB-X', 2), db, 1), /statement timeout/);
+  assert.equal(rows.length, 4, 'nothing left of a failed save');
+  fails = 0;
+  for (let d = 3; d < 20; d++) await saveBackup(make(`FB-${d}`, d), db, 1);
+  await prune(db);
+  const left = await listFullBackups(db);
+  assert.ok(left.length < 18 && !left.some((b) => b.id === 'FB-1'));
+  assert.equal(rows.length, left.length * 4, 'pieces of removed backups are gone too');
+  rows = rows.filter((r) => r.id !== `${left[0].id}#001`);
+  await assert.rejects(getFullBackupFile(left[0].id, db), /incomplete/);
+});
+
 test('user@swelectes.com never reaches Contractor & Payments, even with the Admin role', async () => {
   const { canView, levelOf } = await import('../../src/lib/access');
   const { isActualsOnly } = await import('../../src/lib/types');
