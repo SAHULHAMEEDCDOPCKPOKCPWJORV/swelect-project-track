@@ -28,9 +28,9 @@ const FIELD: Record<string, string> = {
   plannedDuration: 'Planned duration', completedQty: 'Completed qty', quantity: 'Total qty', uom: 'UOM', status: 'Status', remarks: 'Remarks', incharge: 'Incharge', delayReason: 'Delay reason',
   approvedOn: 'Approved on', notApplicable: 'Not applicable (NA)', activityName: 'Activity name', section: 'Section', department: 'Department', progressMode: 'Progress mode', weightage: 'Weightage',
 };
-const fieldText = (f?: string | null) => (f ? FIELD[f] ?? f : '');
+export const fieldText = (f?: string | null) => (f ? FIELD[f] ?? f : '');
 const isDate = (v?: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const val = (f: string | null | undefined, v: string | null | undefined) => (v == null || v === '' ? '—' : isDate(v) ? fmt(v) : f === 'progressPercent' ? `${v}%` : v);
+export const val = (f: string | null | undefined, v: string | null | undefined) => (v == null || v === '' ? '—' : isDate(v) ? fmt(v) : f === 'progressPercent' ? `${v}%` : v);
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 const who = (email?: string | null) => (email ?? '').split('@')[0].toUpperCase();
 const pct = (n: number | null) => (n == null ? '—' : `${n.toFixed(2)}%`);

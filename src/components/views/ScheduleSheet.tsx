@@ -17,6 +17,7 @@ import { activityPct, isManualPct, isNA, isQtyNA, progressInput, sectionOf, tota
 import { hasFullAccess } from '@/lib/access';
 import ImportModal from './ImportModal';
 import ApprovedModal from './ApprovedModal';
+import { UserUpdatesButton, UserUpdatesPanel, useUserUpdates } from './UserUpdates';
 import { sectionColorMap } from '@/lib/sectionColors';
 import { AlertTriangle, UserRound } from 'lucide-react';
 
@@ -66,6 +67,7 @@ const actualDur = (cal: WorkCalendar, a: Activity) => (a.actualStartDate && a.ac
 export default function ScheduleSheet() {
   const { activities, project, model, user, applyUpdate, toast, cal, registerSave, setView, exportPage } = useApp();
   const m = model!;
+  const updates = useUserUpdates();
   const [draft, setDraft] = useState<Record<string, Patch>>({});
   // "Open activity" from a monitoring notification: start with that activity in the filter
   const [q, setQ] = useState(() => { try { const v = sessionStorage.getItem('swelect.focusActivity'); if (v) { sessionStorage.removeItem('swelect.focusActivity'); return v; } } catch { /* ignore */ } return ''; });
@@ -290,7 +292,8 @@ export default function ScheduleSheet() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Master Schedule" right={<Button onClick={() => setView('dashboard')}><LayoutGrid className="h-4 w-4" />Go to Dashboard</Button>} />
+      <PageHeader title="Master Schedule" right={<div className="flex flex-wrap items-center gap-2"><UserUpdatesButton s={updates} /><Button onClick={() => setView('dashboard')}><LayoutGrid className="h-4 w-4" />Go to Dashboard</Button></div>} />
+      <UserUpdatesPanel s={updates} />
       <ProjectInfoBar project={project!} days={wd} packages={activities.length} fmtDate={fmt} />
 
       <div className="flex flex-wrap items-center gap-2">

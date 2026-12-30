@@ -84,6 +84,18 @@ check("plan@swelectes.com's changes are listed", hs.some((l) => l.userEmail === 
 check('a failed sign-in on plan@swelectes.com is still listed', hs.some((l) => l.userEmail === 'plan@swelectes.com' && l.action === 'LOGIN_FAILED'));
 check("other accounts' actions are listed", hs.some((l) => l.userEmail === 'user@swelectes.com' && l.action === 'LOGIN') && hs.some((l) => l.userEmail === 'admin@swelectes.com' && l.action === 'LOGIN'));
 
+// Master Schedule → "Today's updates": only user@swelectes.com's changes, only with access to the project
+const up = `/api/projects/${OP.id}/updates`;
+check("today's updates: refused while the project is locked for user@", (await usr.call('GET', up)).status === 423);
+check('user@swelectes.com unlocks the project', (await usr.call('POST', `/api/projects/${OP.id}/unlock`, { password: 'pw-1' })).status === 200);
+check("today's updates: empty before user@ changes anything (plan@'s change is not listed)", (await usr.call('GET', up)).data.updates?.length === 0);
+check('user@swelectes.com enters progress', (await usr.call('PUT', `/api/projects/${OP.id}/activities`, { action: 'edit', activities: [{ activityId: oa.activityId, progressPercent: 35, actualStartDate: '2026-12-01' }] })).status === 200);
+for (const [n, c] of [['plan@', owner], ['admin@', mgmt], ['user@', usr]]) {
+  const r = (await c.call('GET', up)).data; const x = r.updates?.[0]; const pf = x?.fields.find((f) => f.field === 'progressPercent');
+  check(`today's updates: ${n} sees the activity and its old and new progress`, r.updates?.length === 1 && x.activityId === oa.activityId && Number(pf?.before) === 0 && Number(pf?.after) === 35 && r.email === 'user@swelectes.com', JSON.stringify(r).slice(0, 300));
+}
+check("today's updates: signed out is refused", (await new Client().call('GET', up)).status === 401);
+
 for (const r of results) console.log(r.join('  '));
 const failedN = results.filter((r) => r[0] === 'FAIL').length;
 console.log(`\n${results.length - failedN}/${results.length} passed`);

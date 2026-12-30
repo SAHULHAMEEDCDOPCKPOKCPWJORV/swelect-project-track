@@ -1,4 +1,5 @@
 'use client';
+import type { UserUpdates } from './userUpdates';
 import type { Activity, AppUser, AuditLog, Holiday, Project, SessionUser } from './types';
 import type { BackupDashboard, BackupJob, BackupSchedule, BackupScope, FullBackupMeta, RestoreMode, RestorePreview } from './fullBackupTypes';
 import type { Level, ModuleKey } from './access';
@@ -214,6 +215,7 @@ export const api = {
   pushSubscribe: (subscription: unknown, device: string) => req<{ ok: boolean }>('/api/notifications/push', { method: 'POST', json: { subscription, device } }),
   pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>('/api/notifications/push', { method: 'DELETE', json: { endpoint } }),
   projectClosed: (id: string) => req<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/closed`, { method: 'POST' }),
+  userUpdates: (id: string) => req<UserUpdates>(`/api/projects/${encodeURIComponent(id)}/updates`),
   historyToday: (date?: string) => req<{ date: string; emails: string[]; logs: AuditLog[]; progress: { userEmail: string; projectId: string; projectName: string; changes: number; before: number | null; now: number | null; hidden?: boolean }[] }>(`/api/audit/today${date ? `?date=${encodeURIComponent(date)}` : ''}`),
   setProgressWeights: (id: string, json: { sectionWeights?: Record<string, number>; milestoneWeights?: Record<string, number> }) =>
     req<{ project: Project; activities: Activity[]; changed: number }>(`/api/projects/${encodeURIComponent(id)}/progress-model`, { method: 'PUT', json }),
