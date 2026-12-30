@@ -2,7 +2,7 @@
 // Every section is either
 //   quantity  : activity progress = completed qty / total qty × 100   (balance = total − completed)
 //               a row whose Total Qty or Completed Qty is NA is not quantity based: its Progress % is entered directly
-//               Progress % may also be typed on any quantity row (manual) until a completed quantity is entered again
+//               Progress % may also be typed on any quantity row: the completed quantity is then set to match it
 //   milestone : activity progress = 100 only once the official approval date is entered, else 0
 // Section progress = weighted average of its activities (quantity sections by planned duration, milestone
 // sections by milestone weight, 1 each unless set). Overall progress = Σ section progress × section weight.
@@ -33,6 +33,38 @@ type QtyRow = Pick<Activity, 'quantity'> & Partial<Pick<Activity, 'completedQty'
 export const isQtyNA = (a: QtyRow) => totalQty(a) == null || !!a.qtyNa || isNA(a.completedQty);
 /** Quantity-section row whose Progress % is the typed one: quantities NA, or % typed directly (until a completed qty is entered). */
 export const isManualPct = (a: QtyRow, mode: SectionMode | null | undefined) => mode === 'quantity' && (isQtyNA(a) || !!a.pctManual);
+
+/** Completed ÷ total quantity as Progress % (one decimal, 0–100). */
+export const pctFromQty = (total: number, done: unknown) => r1(Math.min(100, Math.max(0, (Number(done) || 0) / total) * 100));
+
+/** Completed quantity for a typed Progress %: the shortest number that gives this % again (50 % of 3,903 → 1952, 44.3 % of 14.11 → 6.25). */
+export function qtyFromPct(total: number, pct: number): number {
+  const p = Math.min(100, Math.max(0, Number(pct) || 0));
+  if (p === 0) return 0;
+  if (p >= 100) return total;
+  const exact = (total * p) / 100;
+  for (let d = 0; d <= 6; d++) {
+    const n = Number(exact.toFixed(d));
+    if (n > 0 && n <= total && pctFromQty(total, n) === r1(p)) return n;
+  }
+  return Number(exact.toFixed(6));
+}
+
+/**
+ * Completed Qty and Progress % of one activity always go together (every project, wherever there is a total quantity):
+ * a new completed or total quantity sets the %, a new % sets the completed quantity. `next` is the activity after the
+ * edit; the result is what else has to change. Without a total quantity, or with the quantity NA, the % stands alone.
+ */
+export function linkQtyPct(next: Activity, edited: 'completedQty' | 'quantity' | 'progressPercent'): { completedQty?: number; progressPercent?: number } {
+  const t = totalQty(next);
+  if (t == null || isQtyNA(next)) return {};
+  if (edited === 'progressPercent') return next.notApplicable ? {} : { completedQty: qtyFromPct(t, Number(next.progressPercent)) };
+  const done = next.completedQty as unknown;
+  const blank = done == null || String(done).trim() === '';
+  if (edited === 'quantity' && blank) return {}; // nothing entered as completed yet: the % stays
+  if (!blank && !Number.isFinite(Number(done))) return {}; // still typing
+  return { progressPercent: pctFromQty(t, done) };
+}
 
 /** Progress % of one activity under the model (NA rows of quantity sections: the entered Progress %). */
 export function activityPct(a: Activity, mode: SectionMode): number | null {
@@ -115,7 +147,7 @@ export function progressInput(wasNA: boolean, v: unknown): { progressPercent?: n
   const clamp = (n: number) => Math.min(100, Math.max(0, n));
   const s = v == null ? '' : String(v).trim();
   if (wasNA) {
-    if (/^n\/?a$/i.test(s)) return { notApplicable: true }; // unchanged
+    if (/^n\/?a[/a]*$/i.test(s)) return { notApplicable: true }; // unchanged (the box shows NA after the N: the A typed next makes it NAA)
     const digits = s.replace(/[^0-9.]/g, '');
     return { progressPercent: clamp(Number(digits) || 0), notApplicable: false };
   }

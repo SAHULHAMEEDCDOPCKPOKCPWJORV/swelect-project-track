@@ -6,7 +6,7 @@ import { CUSTOM_SECTION, PO_SECTION, PO_SPAN_DAYS, templateActivities } from '@/
 import { activityKey, analyzeProject, computeWeights, firstStart, generateFromMaster, isPlanned, lastEnd, renumberBySection, withDerivedFields } from '@/lib/schedule';
 import { getStore, HttpError } from './store';
 import { getSetting, setSetting } from './db';
-import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel } from '@/lib/qtyProgress';
+import { PROGRESS_MODEL_KEY, activityPct, applyProgressModel, isNA, isQtyNA, sectionOf, totalQty, type ProgressModel, linkQtyPct, pctFromQty } from '@/lib/qtyProgress';
 import { audit } from './auth';
 import { canSeeActivity, hasFullAccess } from '@/lib/access';
 import { activitiesFromRows, assertApproved, assertCanCreate, cleanRows } from './projectTypes';
@@ -328,7 +328,7 @@ export async function updateActivities(
       logs.push(audit(u, { action: 'ACTIVITY_ADDED', projectId, projectName: project.name, activityId: aid, activityName: name, section: a.section, newValue: `${a.plannedStartDate} → ${a.plannedEndDate}` }));
     }
     const wasApproved = a.approvedOn ?? null;
-    const pctBefore = Number(a.progressPercent);
+    const pctBefore = Number(a.progressPercent), qtyBefore = a.completedQty ?? null, totalBefore = a.quantity ?? null;
     for (const k of EDITABLE) {
       if (!(k in p) || k === ('activityId' as string)) continue;
       if (actualsOnly && !(ACTUAL_FIELDS as readonly string[]).includes(k)) {
@@ -341,7 +341,7 @@ export async function updateActivities(
       }
       if (!full && k === 'department') continue; // department staff cannot move activities to another department
       if (pm && k === 'progressPercent') {
-        // Quantity sections take a typed Progress % too (NA rows always; rows with quantities as a manual override).
+        // Quantity sections take a typed Progress % too (NA rows always; rows with quantities: it sets the completed quantity).
         // Approval milestones only follow Approved / Not approved.
         if (sectionOf(pm, String('section' in p ? p.section : a.section))?.mode !== 'quantity') {
           if (action === 'import') continue; // an imported sheet's % is ignored: quantities decide
@@ -380,14 +380,30 @@ export async function updateActivities(
       touched.add(aid);
       logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: k, oldValue: ov == null ? null : String(ov), newValue: nv == null ? null : String(nv) }));
     }
+    // Completed Qty and Progress % go together: whichever was changed sets the other (a changed quantity wins over a % sent with it).
+    if (!pm || sectionOf(pm, a.section)?.mode === 'quantity') {
+      const qtyChanged = 'completedQty' in p && !isNA(p.completedQty) && (a.completedQty ?? null) !== qtyBefore;
+      const pctChanged = 'progressPercent' in p && Number(a.progressPercent) !== pctBefore;
+      const t = totalQty(a);
+      const agree = t != null && Math.abs(pctFromQty(t, a.completedQty) - Number(a.progressPercent)) < 0.0501;
+      const link = qtyChanged ? (pctChanged && agree ? {} : linkQtyPct(a, 'completedQty')) : pctChanged ? linkQtyPct(a, 'progressPercent') : (a.quantity ?? null) !== totalBefore ? linkQtyPct(a, 'quantity') : {};
+      for (const [k, nv] of Object.entries(link) as ['completedQty' | 'progressPercent', number][]) {
+        const ov = a[k];
+        if (ov != null && Number(ov) === nv) continue;
+        if (pm && k === 'progressPercent') continue; // set (and recorded) with the progress model below
+        a[k] = nv;
+        touched.add(aid);
+        const l = logs.find((x) => x.activityId === aid && x.fieldName === k); // changed by hand and corrected: one entry
+        if (l) l.newValue = String(nv);
+        else logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: k, oldValue: ov == null ? null : String(ov), newValue: String(nv) }));
+      }
+    }
     if (pm) {
       const sec = sectionOf(pm, a.section);
       if (sec?.mode === 'quantity') {
-        // Both ways for a row with quantities: a typed Progress % overrides (manual) until a completed qty is entered again.
-        const typed = 'progressPercent' in p && Number(a.progressPercent) !== pctBefore;
+        // Rows with quantities always follow completed ÷ total (a typed Progress % has set the completed quantity above).
         const wasManual = !!a.pctManual;
-        if (typed && !isQtyNA(a)) a.pctManual = true;
-        else if (!typed && (('completedQty' in p && !isNA(p.completedQty)) || (p as Record<string, unknown>).pctManual === false)) a.pctManual = false;
+        if (wasManual && !isQtyNA(a) && ('progressPercent' in p || 'completedQty' in p || (p as Record<string, unknown>).pctManual === false)) a.pctManual = false;
         if (!!a.pctManual !== wasManual) {
           logs.push(audit(u, { action: actLabel, projectId, projectName: project.name, activityId: aid, activityName: a.activityName, section: a.section, fieldName: 'progressMode', oldValue: wasManual ? 'manual %' : 'from quantity', newValue: a.pctManual ? 'manual %' : 'from quantity' }));
           touched.add(aid);

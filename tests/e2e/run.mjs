@@ -20,6 +20,7 @@ const groups = [
   ['tests/e2e/audit-trail.e2e.mjs', 'tests/e2e/project-lock.e2e.mjs', 'tests/e2e/manpower.e2e.mjs', 'tests/e2e/project-hidden.e2e.mjs', 'tests/e2e/project-code.e2e.mjs', 'tests/e2e/project-groups.e2e.mjs', 'tests/e2e/manpower-sections.e2e.mjs', 'tests/e2e/contracts.e2e.mjs'],
   ['tests/e2e/monitor.e2e.mjs', 'tests/e2e/photos.e2e.mjs'],
   ['tests/e2e/project-types.e2e.mjs'],
+  ['tests/e2e/qty-progress.e2e.mjs'],
 ];
 let failed = 0;
 for (const [i, files] of groups.entries()) {

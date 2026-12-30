@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkCalendar } from '../../src/lib/calendar';
-import { activityPct, applyProgressModel, isManualPct, sectionProgress, type ProgressModel } from '../../src/lib/qtyProgress';
+import { activityPct, applyProgressModel, isManualPct, linkQtyPct, pctFromQty, progressInput, qtyFromPct, sectionProgress, type ProgressModel } from '../../src/lib/qtyProgress';
 import { weightsFor, earnedPct } from '../../src/lib/schedule';
 import type { Activity } from '../../src/lib/types';
 
@@ -61,4 +61,30 @@ test('section weights drive activity weightage, overall progress and the engine 
   // the app's engine (weights → earned %) gives the same overall progress
   assert.ok(Math.abs(earnedPct(acts) - sp.overall) < 0.05, `${earnedPct(acts)} vs ${sp.overall}`);
   assert.ok(Math.abs(weightsFor(acts).reduce((s, x) => s + x, 0) - 100) < 1e-6);
+});
+
+test('completed quantity and Progress % set each other', () => {
+  assert.equal(qtyFromPct(3903, 50), 1952);
+  assert.equal(qtyFromPct(9940, 90), 8946);
+  assert.equal(qtyFromPct(14.11, 44.3), 6.25);
+  assert.equal(qtyFromPct(14.11, 100), 14.11);
+  assert.equal(qtyFromPct(14.11, 0), 0);
+  for (const t of [1, 2, 3, 0.5, 14.11, 28, 666, 27916, 83856.5]) for (let p = 0; p <= 1000; p++) {
+    const q = qtyFromPct(t, p / 10);
+    assert.ok(q >= 0 && q <= t); assert.equal(pctFromQty(t, q), p / 10, `${p / 10}% of ${t}`);
+  }
+  const a = mk('A', 'Procurement', '2026-10-01', '2026-10-10', { quantity: 200, completedQty: 50, progressPercent: 25 });
+  assert.deepEqual(linkQtyPct({ ...a, completedQty: 100 }, 'completedQty'), { progressPercent: 50 });
+  assert.deepEqual(linkQtyPct({ ...a, completedQty: null }, 'completedQty'), { progressPercent: 0 });
+  assert.deepEqual(linkQtyPct({ ...a, progressPercent: 75 }, 'progressPercent'), { completedQty: 150 });
+  assert.deepEqual(linkQtyPct({ ...a, quantity: 100 }, 'quantity'), { progressPercent: 50 });
+  assert.deepEqual(linkQtyPct({ ...a, quantity: null }, 'progressPercent'), {}); // no total quantity: the % stands alone
+  assert.deepEqual(linkQtyPct({ ...a, qtyNa: true }, 'progressPercent'), {});
+});
+
+test('typing NA letter by letter stays NA', () => {
+  assert.deepEqual(progressInput(false, 'N'), { notApplicable: true });
+  assert.deepEqual(progressInput(true, 'NAA'), { notApplicable: true });
+  assert.deepEqual(progressInput(true, 'N'), { progressPercent: 0, notApplicable: false }); // one letter deleted: NA is cleared
+  assert.deepEqual(progressInput(true, 'NA75'), { progressPercent: 75, notApplicable: false });
 });
