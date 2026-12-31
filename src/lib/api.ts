@@ -42,7 +42,9 @@ export interface ProjectSummary {
 export interface LiveChange { id: string; projectId: string; projectName: string | null; activityId: string | null; action: string; by: string | null; email: string | null; at: string }
 
 export interface ManpowerEntry { activityId: string; date: string; planned?: number | null; actual?: number | null; siteIncharge?: string | null; remarks?: string | null; offDayWork?: boolean }
-export interface ContractsData { packages: ContractPackage[]; payments: ContractPayment[]; poLines: PoLine[]; poLinks: PoLinks; poImport: PoImportInfo | null; canEdit?: boolean }
+export interface ContractsData { packages: ContractPackage[]; payments: ContractPayment[]; poLines: PoLine[]; poLinks: PoLinks; poImport: PoImportInfo | null; canEdit?: boolean;
+  /** Stations of one combined project (e.g. Rajasthan) share their contracts: the group, and its activities with the progress of all stations together. */
+  shared?: { group: string; stations: number }; activities?: Activity[] }
 /** A package as sent for saving: activities by S.No (as in the Master Schedule) and/or whole sections. */
 export type PackageInput = Partial<Omit<ContractPackage, 'activityIds' | 'values'>> & { sNos?: number[]; activityIds?: string[] };
 

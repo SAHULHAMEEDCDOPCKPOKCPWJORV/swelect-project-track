@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 
 const PORT = Number(process.env.TEST_PORT || 3456);
 const start = async (port) => {
-  const env = { ...process.env, SWELECT_STORE: 'memory', SWELECT_TEST_ALL_USERS: '1', SESSION_SECRET: 'test-only-secret', DEMO_PASSWORD: 'Demo-pass1', PROJECT_TYPES_FILE: 'tests/fixtures/projectTypes.json', PORT: String(port) };
+  const env = { ...process.env, SWELECT_STORE: 'memory', SWELECT_TEST_ALL_USERS: '1', SESSION_SECRET: 'test-only-secret', DEMO_PASSWORD: 'Demo-pass1', SWELECT_GROUP_TOTALS: '{"Rajasthan":{"totalMw":52.5}}', PROJECT_TYPES_FILE: 'tests/fixtures/projectTypes.json', PORT: String(port) };
   const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port)], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   for (let i = 0; ; i++) {
     try { if ((await fetch(`http://localhost:${port}/api/health`)).ok) break; } catch { /* not up yet */ }
@@ -21,6 +21,7 @@ const groups = [
   ['tests/e2e/monitor.e2e.mjs', 'tests/e2e/photos.e2e.mjs'],
   ['tests/e2e/project-types.e2e.mjs'],
   ['tests/e2e/qty-progress.e2e.mjs'],
+  ['tests/e2e/contracts-shared.e2e.mjs'],
 ];
 let failed = 0;
 for (const [i, files] of groups.entries()) {

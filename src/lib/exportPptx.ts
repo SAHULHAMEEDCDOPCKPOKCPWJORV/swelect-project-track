@@ -342,7 +342,7 @@ export async function exportPptx(d: PageExportDeps, o: PptOptions = {}): Promise
     const c = await d.loadContracts(p.id).catch(() => null);
     if (c?.packages.length) {
       const cr = await import('./contractsReport');
-      const ctx = { project: p, activities: d.activities ?? x.activities, packages: c.packages, payments: c.payments, today, user: d.user };
+      const ctx = { project: p, activities: c.activities ?? d.activities ?? x.activities, packages: c.packages, payments: c.payments, today, user: d.user };
       const { vendors, total, advance } = cr.rowsOf(ctx);
       const graph = cr.vendorGraph(ctx);
       const named = vendors.filter((v) => !/^n\/?a$/i.test(v.vendor.trim()));

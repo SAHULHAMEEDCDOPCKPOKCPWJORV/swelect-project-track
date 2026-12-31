@@ -13,7 +13,7 @@ import ContractBoard from './ContractBoard';
 import ContractEntries from './ContractEntries';
 
 export default function ContractsView() {
-  const { project, activities, toast } = useApp();
+  const { project, activities: own, toast } = useApp();
   const [data, setData] = useState<ContractsData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // editing: an existing contract, or a new one ('vendor' = adding a new vendor, 'contract' = a contract, optionally for a given vendor)
@@ -21,12 +21,17 @@ export default function ContractsView() {
   const [deleting, setDeleting] = useState<ContractPackage | null>(null);
   const [busy, setBusy] = useState(false);
   const pid = project?.id;
+  const activities = data?.activities ?? own; // shared contracts: progress of all stations together
 
   const load = useCallback(async () => {
     if (!pid) return;
     try { setData(await api.contracts(pid)); setErr(null); } catch (e) { setErr((e as Error).message); }
   }, [pid]);
   useEffect(() => { setData(null); load(); }, [load]);
+  // Shared contracts: their joint progress comes from the server, so read it again when the schedule changes
+  const isShared = !!data?.shared;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (isShared) load(); }, [own]);
 
   const canEdit = !!data?.canEdit;
   const sections = useMemo(() => [...new Set(activities.map((a) => a.section))], [activities]);
@@ -55,7 +60,7 @@ export default function ContractsView() {
       <PageHeader
         title="Contractor & Payments"
         badge={`${data.packages.length} contract${data.packages.length === 1 ? '' : 's'} · ${vendorCount} vendor${vendorCount === 1 ? '' : 's'}`}
-        subtitle={`${project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
+        subtitle={`${data.shared ? `${data.shared.group} – all ${data.shared.stations} stations together` : project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
         right={canEdit ? <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setEditing({ add: 'vendor' })}><UserPlus className="h-4 w-4" />Add vendor</Button><Button onClick={() => setEditing({ add: 'contract' })}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}
       />
 

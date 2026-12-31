@@ -17,6 +17,7 @@
 //        { action: 'deletePoLine', id }                  remove a row entered in the app (report rows cannot be removed)
 //        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null, workHeading?: string | null }   progress of a PO: its activities (S.No) or an entered %; its package of work
 // Physical progress is not stored here: it is read live from the Master Schedule.
+import { contractsHome, type ContractsHome } from '@/server/contractsShared';
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
@@ -46,10 +47,11 @@ async function virtualContracts(projectId: string, packages?: Awaited<ReturnType
   return packageContracts(projectId, pk.map((pkg) => ({ pkg, activityIds: packageActivities(pkg, acts).map((a) => a.activityId) })), lines, links);
 }
 
-async function load(projectId: string) {
+async function load(home: ContractsHome) {
+  const projectId = home.id;
   const [packages, payments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
   const v = await virtualContracts(projectId, packages, poLines, poLinks);
-  return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport };
+  return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport, ...(home.shared ? { shared: home.shared, activities: await home.activities() } : {}) };
 }
 
 /** A package shown as a contract is saved as a contract (with its activities) the first time it is changed. */
@@ -76,13 +78,17 @@ export const GET = handler(async (_req: Request, ctx: Ctx) => {
   const u = await requireUser({ module: 'contracts' });
   const { id } = await ctx.params;
   await project(u, id);
-  return ok({ ...(await load(id)), canEdit: canEditModule(u, 'contracts') });
+  return ok({ ...(await load(await contractsHome(id))), canEdit: canEditModule(u, 'contracts') });
 });
 
 export const POST = handler(async (req: Request, ctx: Ctx) => {
   const u = await requireUser({ edit: true, module: 'contracts' });
-  const { id } = await ctx.params;
-  const p = await project(u, id);
+  const { id: openId } = await ctx.params;
+  let p = await project(u, openId);
+  // stations of one combined project (e.g. Rajasthan) share one list of contracts, whichever station is open
+  const home = await contractsHome(openId);
+  const id = home.id;
+  if (id !== openId) p = (await getStore().getProject(id)) ?? p;
   const store = getStore();
   const b = await body<Record<string, unknown>>(req);
   const log = (e: { action: string; fieldName?: string; oldValue?: string | null; newValue?: string | null; activityName?: string | null }) =>
@@ -133,7 +139,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const desc = (q: ContractPackage | null) =>
       q ? `${q.name} | ${q.contractor || 'contractor not entered'} | S.No ${snoListText(packageActivities(q, acts).map((a) => Number(a.sNo)))} | value ${rupees(q.contractValue)}` : null;
     await log({ action: before ? 'CONTRACT_PACKAGE_CHANGED' : 'CONTRACT_PACKAGE_ADDED', activityName: pkg.name, fieldName: 'package', oldValue: desc(before), newValue: desc(pkg) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'setAmount') {
@@ -147,11 +153,11 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const v = value == null ? null : Math.round(value * 100) / 100;
     const key = field as 'contractValue' | 'eligible' | 'invoiced' | 'paid';
     const old = (pkg[key] ?? null) as number | null;
-    if (old === v) return ok(await load(id));
+    if (old === v) return ok(await load(home));
     await savePackage({ ...pkg, [key]: v }, u.email);
     const label = { contractValue: 'PO value', eligible: 'Eligible', invoiced: 'Invoiced', paid: 'Paid' }[key];
     await log({ action: 'CONTRACT_AMOUNT_SET', activityName: `${pkg.name} – ${pkg.contractor || 'contractor not entered'}`, fieldName: label, oldValue: old == null ? null : rupees(old), newValue: v == null ? null : rupees(v) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'deletePackage') {
@@ -160,7 +166,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const paid = (await listPayments(id)).filter((x) => x.packageId === before.id);
     await deletePackage(before.id);
     await log({ action: 'CONTRACT_PACKAGE_DELETED', activityName: before.name, fieldName: 'package', oldValue: `${before.name} | ${before.contractor} | ${paid.length} payment(s), ${rupees(paid.reduce((s, x) => s + x.amount, 0))}`, newValue: null });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'setValue') {
@@ -180,7 +186,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     else pkg.values[act.activityId] = cur;
     await savePackage(pkg, u.email);
     await log({ action: 'CONTRACT_VALUE_SET', activityName: `${pkg.name} – S.No ${act.sNo} ${act.activityName}`, fieldName: field === 'share' ? 'Value share' : 'Work done value', oldValue: old == null ? null : rupees(old), newValue: value == null ? null : rupees(value) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'addPayment') {
@@ -191,7 +197,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e11) throw new HttpError(400, 'Amount must be more than ₹ 0');
     const pay = await addPayment({ packageId: pkg.id, projectId: id, paidOn: b.paidOn as string, ref: text(b.ref, 80, 'Bill / reference'), amount: Math.round(amount * 100) / 100, note: text(b.note, 300, 'Remarks') }, u.email);
     await log({ action: 'CONTRACT_PAYMENT_ADDED', activityName: pkg.name, fieldName: 'payment', oldValue: null, newValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}` });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'addEntry') {
@@ -215,7 +221,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     await savePackage({ ...pkg, [field]: next }, u.email);
     await log({ action: 'CONTRACT_ENTRY_ADDED', activityName: `${pkg.name} – ${pkg.contractor || 'vendor not entered'}`, fieldName: ENTRY_LABEL[kind], oldValue: old == null ? null : rupees(old),
       newValue: `${rupees(next)} (+${rupees(amt)} ${ENTRY_LABEL[kind]}${entry.paidOn ? ` on ${entry.paidOn}` : ''}${entry.ref ? `, ${entry.ref}` : ''})` });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'deleteEntry') {
@@ -233,7 +239,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
       await log({ action: 'CONTRACT_ENTRY_DELETED', activityName: `${pkg.name} – ${pkg.contractor || 'vendor not entered'}`, fieldName: ENTRY_LABEL[kind], oldValue: old == null ? null : rupees(old),
         newValue: `${next == null ? '—' : rupees(next)} (−${rupees(e.amount)} ${ENTRY_LABEL[kind]} of ${e.paidOn}${e.ref ? `, ${e.ref}` : ''} removed)` });
     }
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'updatePayment') {
@@ -258,7 +264,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const pkg = await getPackage(next.packageId);
     const show = (x: typeof next) => `${rupees(x.amount)} on ${x.paidOn || 'date not given'}${x.ref ? ` (${x.ref})` : ''}${x.note ? ` – ${x.note}` : ''}`;
     await log({ action: 'CONTRACT_PAYMENT_CHANGED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: show(before), newValue: show(next) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'deletePayment') {
@@ -267,7 +273,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const pkg = await getPackage(pay.packageId);
     await deletePayment(pay.id);
     await log({ action: 'CONTRACT_PAYMENT_DELETED', activityName: pkg?.name ?? null, fieldName: 'payment', oldValue: `${rupees(pay.amount)} on ${pay.paidOn}${pay.ref ? ` (${pay.ref})` : ''}`, newValue: null });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'importPo') {
@@ -295,7 +301,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     await replacePoLines(id, lines, info);
     const pos = (ls: { vendor: string; poNo: string }[]) => new Set(ls.map((l) => `${l.vendor}|${l.poNo}`)).size;
     await log({ action: 'CONTRACT_PO_IMPORTED', activityName: info.fileName, fieldName: 'PO report', oldValue: before.length ? `${before.length} invoice rows, ${pos(before)} POs` : null, newValue: `${lines.length} invoice rows, ${pos(lines)} POs, ${new Set(lines.map((l) => l.vendor)).size} contractors` });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'addContract') {
@@ -325,7 +331,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (ids.length) { const links = await getPoLinks(id); links[poNo] = { activityIds: ids, manualPct: null }; await setPoLinks(id, links); }
     const snoTxt = ids.length ? `S.No ${snoListText(acts.filter((a) => ids.includes(a.activityId)).map((a) => Number(a.sNo)))}` : 'no activities linked';
     await log({ action: 'CONTRACT_PO_ADDED', activityName: `${vendor} – ${poNo.startsWith(NO_PO_PREFIX) ? 'PO not issued' : `PO ${poNo}`}`, fieldName: 'contract', oldValue: null, newValue: `${scope} | ${pv == null ? 'PO value not entered' : rupees(pv)} | ${snoTxt}` });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'addInvoice') {
@@ -336,7 +342,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const f = po[0];
     await addManualPoLine(id, { vendor: f.vendor, poNo: f.poNo, poDate: f.poDate, scope: f.scope, poValue: f.poValue, invoiceNo: '', invoiceDate: '', invoiceValue: null, paymentValue: null, paymentDate: '', status: 'WIP' }, u.email);
     await log({ action: 'CONTRACT_PO_EDITED', activityName: `${f.vendor} – PO ${f.poNo}`, fieldName: 'Invoice row', oldValue: null, newValue: 'added' });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'deletePoLine') {
@@ -350,7 +356,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!rest.length) { const links = await getPoLinks(id); if (links[line.poNo]) { delete links[line.poNo]; await setPoLinks(id, links); } }
     await log({ action: rest.length ? 'CONTRACT_PO_EDITED' : 'CONTRACT_PO_DELETED', activityName: `${line.vendor} – PO ${line.poNo}`, fieldName: rest.length ? 'Invoice row' : 'contract',
       oldValue: hasInvoice(line) ? `${line.invoiceNo || 'invoice'} ${line.invoiceValue != null ? rupees(line.invoiceValue) : ''}`.trim() : line.scope, newValue: null });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'editPo' || b.action === 'editPoLine') {
@@ -402,7 +408,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
       }
       const label = { vendor: 'Contractor', poNo: 'PO No', poDate: 'PO date', scope: 'Scope of work', poValue: 'PO value' }[b.field as string];
       await log({ action: 'CONTRACT_PO_EDITED', activityName: `${before.vendor} – PO ${poNo}`, fieldName: label, oldValue: shown(old, kind), newValue: shown(value, kind) });
-      return ok(await load(id));
+      return ok(await load(home));
     }
     const line = lines.find((l) => l.id === b.id);
     if (!line) throw new HttpError(404, 'Invoice row not found in this project');
@@ -424,7 +430,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     await patchPoLines(id, [line.id], { [col]: value });
     const label = { invoiceNo: 'Invoice no', invoiceDate: 'Invoice date', invoiceValue: 'Invoice basic value', paymentValue: 'Payment value', paymentDate: 'Payment date', status: 'Status' }[b.field as string];
     await log({ action: 'CONTRACT_PO_EDITED', activityName: `${line.vendor} – PO ${line.poNo} – invoice ${line.invoiceNo || line.lineNo}`, fieldName: label, oldValue: shown(old, kind), newValue: shown(value, kind) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   if (b.action === 'linkPo') {
@@ -460,7 +466,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const vendor = lines.find((l) => l.poNo === poNo)?.vendor ?? '';
     if (b.workHeading !== undefined) await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'work heading', oldValue: oldHeading, newValue: cur.workHeading ?? '(automatic)' });
     else await log({ action: 'CONTRACT_PO_LINKED', activityName: `${vendor} – PO ${poNo}`, fieldName: 'progress from', oldValue: old, newValue: show(cur) });
-    return ok(await load(id));
+    return ok(await load(home));
   }
 
   throw new HttpError(400, 'Unknown action');

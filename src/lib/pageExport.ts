@@ -32,7 +32,7 @@ export interface PageExportDeps {
   canContracts: boolean;
   canManpower: boolean;
   loadManpower: (projectId: string) => Promise<ManpowerData>;
-  loadContracts: (projectId: string) => Promise<Pick<ContractsCtx, 'packages' | 'payments'>>;
+  loadContracts: (projectId: string) => Promise<Pick<ContractsCtx, 'packages' | 'payments'> & { activities?: ContractsCtx['activities'] }>;
 }
 
 /** Manpower export data, as the Manpower page builds it (every activity and date). */
@@ -66,7 +66,7 @@ async function fillWorkbook(page: ExportPage, d: PageExportDeps, mp: ManpowerExp
 export async function projectWorkbook(d: PageExportDeps): Promise<any> {
   const mp = d.canManpower && d.project ? await d.loadManpower(d.project.id).then((m) => manpowerCtx(m, d.activities ?? [])).catch(() => null) : null;
   const ct = d.canContracts && d.project && d.report
-    ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch(() => null)
+    ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: c.activities ?? d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch(() => null)
     : null;
   return fillWorkbook('schedule', d, mp, ct, []);
 }
@@ -85,7 +85,7 @@ export async function exportPage(page: ExportPage, kind: 'xlsx' | 'pdf', d: Page
   const md = (want('manpower') || graphPage) && d.canManpower && d.project ? await d.loadManpower(d.project.id).catch((e) => { if (page === 'manpower') throw e; return null; }) : null;
   const mp = want('manpower') && md ? manpowerCtx(md, d.activities ?? []) : null;
   const ct = want('contracts') && d.canContracts && d.project && d.report
-    ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch((e) => { if (!all) throw e; return null; })
+    ? await d.loadContracts(d.project.id).then((c): ContractsCtx => ({ project: d.project!, activities: c.activities ?? d.activities ?? [], packages: c.packages, payments: c.payments, today: d.today, user: d.user })).catch((e) => { if (!all) throw e; return null; })
     : null;
   if (page === 'contracts' && !d.canContracts) throw new Error('Contractor & Payments is not available for this account');
 
