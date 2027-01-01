@@ -42,6 +42,11 @@ check('each split contract has the progress of its own station', scoped.map((sid
 const b2 = (await plan.call('GET', `/api/projects/${S[0].id}`)).data.activities[1];
 r = await plan.call('POST', url(S[1]), { action: 'savePackage', package: { ...r.packages.find((x) => x.id === ids[1]), activityIds: undefined, sNos: [a.sNo, b2.sNo], contractor: 'V3' } });
 check('edited by S.No: it stays with Station 2', r.status === 200 && r.data.packages.find((x) => x.id === ids[1]).activityIds.join() === [a, b2].map((x) => `${x.activityId}@${S[1].id}`).join(), JSON.stringify(r.data).slice(0, 300));
+// one PO price for several works: the contract with the PO value covers the same activities as the vendor's works without an amount
+const over = (contractor, contractValue) => plan.call('POST', url(S[0]), { action: 'savePackage', package: { name: 'PO total', contractor, contractValue, activityIds: [scoped[0]] } });
+check('another vendor cannot take the same activity', (await over('V9', 1000)).status === 409);
+check('nor the same vendor in a second contract without amount', (await over('V2', null)).status === 409);
+check('the PO value contract of the same vendor can', (await over('V2', 1000)).status === 200);
 r = (await plan.call('GET', url(other))).data;
 check('a project outside the group is not affected', r.packages.length === 0 && !r.shared && !r.activities);
 await site.call('POST', `/api/projects/${S[1].id}/unlock`, { password: 'pw-1' });

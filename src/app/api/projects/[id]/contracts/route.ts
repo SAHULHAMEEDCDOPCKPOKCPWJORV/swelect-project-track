@@ -131,9 +131,11 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
       values: before?.values ?? {}, // amounts per activity are changed with 'setValue' only
       note: text(x.note, 500, 'Note'),
     };
-    // one activity is paid through one contractor only
+    // one activity is paid through one contractor only. One PO price for several works: the contract with the PO value may
+    // cover the whole section while the same vendor's works without an amount of their own list their activities too.
+    const samePo = (o: ContractPackage) => (o.contractValue == null) !== (pkg.contractValue == null) && !!pkg.contractor && norm(o.contractor) === norm(pkg.contractor);
     const mine = new Set(packageActivities(pkg, acts).map((a) => a.activityId));
-    for (const other of (await listPackages(id)).filter((o) => o.id !== pkg.id)) {
+    for (const other of (await listPackages(id)).filter((o) => o.id !== pkg.id && !samePo(o))) {
       const clash = packageActivities(other, acts).filter((a) => mine.has(a.activityId));
       if (clash.length) throw new HttpError(409, `S.No ${snoListText(clash.map((a) => Number(a.sNo)))} already belong to "${other.name}"`);
     }
