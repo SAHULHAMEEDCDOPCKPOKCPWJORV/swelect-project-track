@@ -17,7 +17,7 @@
 //        { action: 'deletePoLine', id }                  remove a row entered in the app (report rows cannot be removed)
 //        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null, workHeading?: string | null }   progress of a PO: its activities (S.No) or an entered %; its package of work
 // Physical progress is not stored here: it is read live from the Master Schedule.
-import { contractsHome, packageStation, stationOf, type ContractsHome } from '@/server/contractsShared';
+import { contractsHome, packageStation, shownIn, stationOf, type ContractsHome } from '@/server/contractsShared';
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
@@ -49,7 +49,10 @@ async function virtualContracts(projectId: string, packages?: Awaited<ReturnType
 
 async function load(home: ContractsHome) {
   const projectId = home.id;
-  const [packages, payments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
+  const [allPackages, allPayments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
+  const packages = shownIn(home, allPackages);
+  const hidden = new Set(allPackages.filter((p) => !packages.includes(p)).map((p) => p.id));
+  const payments = allPayments.filter((p) => !hidden.has(p.packageId));
   const v = await virtualContracts(projectId, packages, poLines, poLinks);
   return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport, ...(home.shared ? { shared: home.shared, activities: await home.activities(packages) } : {}) };
 }

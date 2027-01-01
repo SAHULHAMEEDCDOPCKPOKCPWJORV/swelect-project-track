@@ -8,6 +8,8 @@ import { getStore } from './store';
 
 export interface ContractsHome {
   id: string; shared: { group: string; stations: number } | null;
+  /** The project that is open: a contract of one station shows only there, whole-site contracts in every station. */
+  opened: string;
   /** What the contracts page gets: the schedule with the joint progress, plus the one-station activities the contracts use. */
   activities: (packages: Pick<ContractPackage, 'activityIds'>[]) => Promise<Activity[]>;
   /** Every activity a contract can be linked to (joint ones and those of one station). */
@@ -43,7 +45,7 @@ export function combineProgress(home: Activity[], stations: { mw: number; activi
 
 /** Where the contracts of an open project are kept: the project itself, or the station that holds the group's contracts. */
 export async function contractsHome(projectId: string): Promise<ContractsHome> {
-  const alone: ContractsHome = { id: projectId, shared: null, activities: () => getStore().listActivities(projectId), all: () => getStore().listActivities(projectId) };
+  const alone: ContractsHome = { id: projectId, opened: projectId, shared: null, activities: () => getStore().listActivities(projectId), all: () => getStore().listActivities(projectId) };
   const g = await getGroups();
   const group = g.byProject[projectId];
   if (!group || !(await getGroupTotals(g))[group]) return alone;
@@ -59,7 +61,7 @@ export async function contractsHome(projectId: string): Promise<ContractsHome> {
     return { joint: combineProgress(lists.find((l) => l.id === home.id)!.activities, lists), single: lists.flatMap((l) => l.activities.map((a) => atStation(l.id, a))) };
   };
   return {
-    id: home.id, shared: { group, stations: members.length },
+    id: home.id, opened: projectId, shared: { group, stations: members.length },
     activities: async (packages) => {
       const used = new Set(packages.flatMap((p) => p.activityIds.filter(stationOf)));
       const { joint, single } = await read();
@@ -68,3 +70,7 @@ export async function contractsHome(projectId: string): Promise<ContractsHome> {
     all: async () => { const { joint, single } = await read(); return [...joint, ...single]; },
   };
 }
+
+/** The contracts to show in the opened station: its own and those of the whole site. */
+export const shownIn = <T extends Pick<ContractPackage, 'activityIds'>>(home: Pick<ContractsHome, 'opened' | 'shared'>, packages: T[]): T[] =>
+  home.shared ? packages.filter((p) => { const s = packageStation(p); return s === null || s === home.opened; }) : packages;

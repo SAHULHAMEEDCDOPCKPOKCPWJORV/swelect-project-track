@@ -60,7 +60,7 @@ export default function ContractsView() {
       <PageHeader
         title="Contractor & Payments"
         badge={`${data.packages.length} contract${data.packages.length === 1 ? '' : 's'} · ${vendorCount} vendor${vendorCount === 1 ? '' : 's'}`}
-        subtitle={`${data.shared ? `${data.shared.group} – all ${data.shared.stations} stations together` : project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
+        subtitle={`${data.shared ? `${project.name} – contracts of this station and of the whole ${data.shared.group} site` : project.name} · progress % comes live from the Master Schedule · amounts in ₹`}
         right={canEdit ? <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setEditing({ add: 'vendor' })}><UserPlus className="h-4 w-4" />Add vendor</Button><Button onClick={() => setEditing({ add: 'contract' })}><Plus className="h-4 w-4" />Add contract</Button></div> : undefined}
       />
 
