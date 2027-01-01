@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 /* Dark mode (default) and Light mode colours. The Dark / Light button switches the class on <html>. */
-:root { color-scheme: dark; --ac-400: 52 211 153; --ac-500: 16 185 129; --ac-600: 5 150 105; --shadow: 0 0 0; --dk-950: 9 13 22; --dk-900: 14 19 31; --dk-850: 19 26 41; --dk-800: 26 34 52; --dk-750: 33 43 64; --dk-700: 43 55 78; --dk-600: 62 76 102; --dk-500: 92 108 136; --sl-50: 248 250 252; --sl-100: 241 245 249; --sl-200: 226 232 240; --sl-300: 203 213 225; --sl-400: 148 163 184; --sl-500: 112 128 150; --sl-600: 71 85 105; --sl-700: 51 65 85; --sl-800: 30 41 59; --sl-900: 15 23 42; }
-html.light { color-scheme: light; --ac-400: 5 150 105; --ac-500: 4 120 87; --ac-600: 6 95 70; --shadow: 15 23 42; --dk-950: 244 247 251; --dk-900: 255 255 255; --dk-850: 255 255 255; --dk-800: 241 245 249; --dk-750: 232 237 244; --dk-700: 221 228 238; --dk-600: 196 207 222; --dk-500: 148 163 184; --sl-50: 15 23 42; --sl-100: 15 23 42; --sl-200: 30 41 59; --sl-300: 51 65 85; --sl-400: 71 85 105; --sl-500: 100 116 139; --sl-600: 148 163 184; --sl-700: 203 213 225; --sl-800: 226 232 240; --sl-900: 241 245 249; }
+:root { color-scheme: dark; --ac-400: 52 211 153; --ac-500: 16 185 129; --ac-600: 5 150 105; --shadow: 0 0 0; --dk-950: 9 13 22; --dk-900: 14 19 31; --dk-850: 19 26 41; --dk-800: 26 34 52; --dk-750: 33 43 64; --dk-700: 43 55 78; --dk-600: 62 76 102; --dk-500: 92 108 136; --sl-50: 248 250 252; --sl-100: 241 245 249; --sl-200: 226 232 240; --sl-300: 241 245 249; --sl-400: 226 232 240; --sl-500: 203 213 225; --sl-600: 176 188 206; --sl-700: 51 65 85; --sl-800: 30 41 59; --sl-900: 15 23 42; }
+html.light { color-scheme: light; --ac-400: 5 150 105; --ac-500: 4 120 87; --ac-600: 6 95 70; --shadow: 15 23 42; --dk-950: 244 247 251; --dk-900: 255 255 255; --dk-850: 255 255 255; --dk-800: 241 245 249; --dk-750: 232 237 244; --dk-700: 221 228 238; --dk-600: 196 207 222; --dk-500: 148 163 184; --sl-50: 2 6 23; --sl-100: 2 6 23; --sl-200: 2 6 23; --sl-300: 8 15 35; --sl-400: 15 23 42; --sl-500: 30 41 59; --sl-600: 51 65 85; --sl-700: 203 213 225; --sl-800: 226 232 240; --sl-900: 241 245 249; }
 html, body { background: rgb(var(--dk-950)); }
 
 body { font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-feature-settings: 'cv11', 'ss01'; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
@@ -12,49 +12,49 @@ body { font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI'
 ::-webkit-scrollbar-track { background: rgb(var(--dk-900)); }
 ::-webkit-scrollbar-thumb { background: rgb(var(--dk-600)); border-radius: 6px; border: 2px solid rgb(var(--dk-900)); }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--dk-500)); }
-.recharts-text { fill: #7c8aa5; }
+.recharts-text { fill: #e2e8f0; }
 .recharts-legend-item-text { color: rgb(var(--sl-300)) !important; }
-html.light { --vendor-label: #b45309; --progress-label: #a21caf; }
+html.light { --vendor-label: #78350f; --progress-label: #701a75; }
 .recharts-surface:focus, .recharts-wrapper:focus, .recharts-sector:focus { outline: none; }
 input[type='date']::-webkit-calendar-picker-indicator { filter: none; opacity: 0.8; }
 .sheet-input { @apply w-full bg-transparent px-1.5 py-1 text-xs text-slate-100 outline-none focus:bg-dark-700 focus:ring-1 focus:ring-solar-amber; }
 @media print { aside, header, footer { display: none !important; } main { padding: 0 !important; } }
 
 /* ---------- Light mode: white background, every colour stays readable ---------- */
-html.light body { background: #f4f7fb; color: #0f172a; }
+html.light body { background: #f4f7fb; color: #020617; }
 html.light input[type='date']::-webkit-calendar-picker-indicator { filter: none; }
-html.light .text-white:not([class*='bg-brand']):not([class*='bg-solar']):not([class*='bg-rose']):not([class*='bg-blue']):not([class*='bg-emerald']):not([class*='bg-gradient']) { color: #0f172a; }
-html.light .hover\:text-white:hover { color: #0f172a; }
+html.light .text-white:not([class*='bg-brand']):not([class*='bg-solar']):not([class*='bg-rose']):not([class*='bg-blue']):not([class*='bg-emerald']):not([class*='bg-gradient']) { color: #020617; }
+html.light .hover\:text-white:hover { color: #020617; }
 html.light .fill-white { fill: #0f172a; }
 html.light .shadow-black\/20, html.light .shadow-lg { --tw-shadow-color: rgb(15 23 42 / 0.06); }
-html.light .text-solar-gold { color: #047857; }
-html.light .text-solar-amber { color: #047857; }
-html.light .text-brand-cyan { color: #0891b2; }
-html.light .text-brand-emerald { color: #059669; }
-html.light .text-brand-rose { color: #e11d48; }
-html.light .text-rose-50, html.light .text-rose-100, html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-400 { color: #be123c; }
-html.light .text-cyan-50, html.light .text-cyan-100, html.light .text-cyan-200, html.light .text-cyan-300, html.light .text-cyan-400 { color: #0e7490; }
-html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857; }
-html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857; }
-html.light .text-violet-50, html.light .text-violet-100, html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: #6d28d9; }
-html.light .text-blue-50, html.light .text-blue-100, html.light .text-blue-200, html.light .text-blue-300, html.light .text-blue-400 { color: #1d4ed8; }
-html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857; }
-html.light .text-sky-50, html.light .text-sky-100, html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: #0369a1; }
-html.light .text-amber-50, html.light .text-amber-100, html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400, html.light .text-yellow-200, html.light .text-yellow-300, html.light .text-yellow-400 { color: #a16207; }
-html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: #c2410c; }
-html.light .text-red-50, html.light .text-red-100, html.light .text-red-200, html.light .text-red-300, html.light .text-red-400 { color: #b91c1c; }
-html.light .text-green-50, html.light .text-green-100, html.light .text-green-200, html.light .text-green-300, html.light .text-green-400 { color: #15803d; }
-html.light .text-teal-50, html.light .text-teal-100, html.light .text-teal-200, html.light .text-teal-300, html.light .text-teal-400 { color: #0f766e; }
-html.light .text-indigo-50, html.light .text-indigo-100, html.light .text-indigo-200, html.light .text-indigo-300, html.light .text-indigo-400 { color: #4338ca; }
-html.light .text-purple-50, html.light .text-purple-100, html.light .text-purple-200, html.light .text-purple-300, html.light .text-purple-400 { color: #7e22ce; }
-html.light .text-pink-50, html.light .text-pink-100, html.light .text-pink-200, html.light .text-pink-300, html.light .text-pink-400 { color: #be185d; }
-html.light .text-lime-50, html.light .text-lime-100, html.light .text-lime-200, html.light .text-lime-300, html.light .text-lime-400 { color: #4d7c0f; }
-html.light .text-fuchsia-50, html.light .text-fuchsia-100, html.light .text-fuchsia-200, html.light .text-fuchsia-300, html.light .text-fuchsia-400 { color: #a21caf; }
+html.light .text-solar-gold { color: #064e3b; }
+html.light .text-solar-amber { color: #064e3b; }
+html.light .text-brand-cyan { color: #164e63; }
+html.light .text-brand-emerald { color: #064e3b; }
+html.light .text-brand-rose { color: #881337; }
+html.light .text-rose-50, html.light .text-rose-100, html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-400 { color: #881337; }
+html.light .text-cyan-50, html.light .text-cyan-100, html.light .text-cyan-200, html.light .text-cyan-300, html.light .text-cyan-400 { color: #164e63; }
+html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #064e3b; }
+html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #064e3b; }
+html.light .text-violet-50, html.light .text-violet-100, html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: #4c1d95; }
+html.light .text-blue-50, html.light .text-blue-100, html.light .text-blue-200, html.light .text-blue-300, html.light .text-blue-400 { color: #1e3a8a; }
+html.light .text-emerald-50, html.light .text-emerald-100, html.light .text-emerald-200, html.light .text-emerald-300, html.light .text-emerald-400 { color: #064e3b; }
+html.light .text-sky-50, html.light .text-sky-100, html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: #0c4a6e; }
+html.light .text-amber-50, html.light .text-amber-100, html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400, html.light .text-yellow-200, html.light .text-yellow-300, html.light .text-yellow-400 { color: #713f12; }
+html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: #7c2d12; }
+html.light .text-red-50, html.light .text-red-100, html.light .text-red-200, html.light .text-red-300, html.light .text-red-400 { color: #7f1d1d; }
+html.light .text-green-50, html.light .text-green-100, html.light .text-green-200, html.light .text-green-300, html.light .text-green-400 { color: #14532d; }
+html.light .text-teal-50, html.light .text-teal-100, html.light .text-teal-200, html.light .text-teal-300, html.light .text-teal-400 { color: #134e4a; }
+html.light .text-indigo-50, html.light .text-indigo-100, html.light .text-indigo-200, html.light .text-indigo-300, html.light .text-indigo-400 { color: #312e81; }
+html.light .text-purple-50, html.light .text-purple-100, html.light .text-purple-200, html.light .text-purple-300, html.light .text-purple-400 { color: #581c87; }
+html.light .text-pink-50, html.light .text-pink-100, html.light .text-pink-200, html.light .text-pink-300, html.light .text-pink-400 { color: #831843; }
+html.light .text-lime-50, html.light .text-lime-100, html.light .text-lime-200, html.light .text-lime-300, html.light .text-lime-400 { color: #365314; }
+html.light .text-fuchsia-50, html.light .text-fuchsia-100, html.light .text-fuchsia-200, html.light .text-fuchsia-300, html.light .text-fuchsia-400 { color: #701a75; }
 /* charts */
-html.light .recharts-text { fill: #475569; }
+html.light .recharts-text { fill: #0f172a; }
 html.light .recharts-cartesian-grid line, html.light .recharts-polar-grid line, html.light .recharts-polar-grid path { stroke: #e2e8f0; }
 html.light .recharts-cartesian-axis-line { stroke: #cbd5e1; }
-html.light .recharts-default-tooltip { background: #ffffff !important; border-color: #e2e8f0 !important; color: #0f172a !important; box-shadow: 0 8px 24px rgb(15 23 42 / 0.12); }
+html.light .recharts-default-tooltip { background: #ffffff !important; border-color: #e2e8f0 !important; color: #020617 !important; box-shadow: 0 8px 24px rgb(15 23 42 / 0.12); }
 html.light .recharts-tooltip-cursor { fill: rgb(15 23 42 / 0.04); }
 html.light svg path[stroke='#1e283b'], html.light svg circle[stroke='#1e283b'] { stroke: #e2e8f0; }
 html.light svg text.fill-white { fill: #0f172a; }
@@ -122,8 +122,8 @@ section.rounded-2xl:hover { border-color: rgb(var(--dk-600)); }
 .login-hero img { animation: sw-zoom 24s ease-in-out infinite alternate; }
 @keyframes sw-zoom { from { transform: scale(1.05); } to { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .login-hero img { animation: none; } }
-.gantt-delay { background: rgba(76, 5, 25, 0.7); color: #fb7185; }
-html.light .gantt-delay { background: #fff1f2; color: #e11d48; }
+.gantt-delay { background: rgba(76, 5, 25, 0.7); color: #fecdd3; }
+html.light .gantt-delay { background: #fff1f2; color: #881337; }
 :root { --act-track: #6b3a14; }
 html.light { --act-track: #a7f3d0; }
 /* Manpower Sheet entry boxes: black with white numbers in both themes. */
@@ -139,65 +139,63 @@ html.light .mp-cell { background-color: #ffffff; }
 html.light .mp-cell-warn { background-color: #fff4e0; }
 .mp-off { background-color: #141d2e; }
 html.light .mp-off { background-color: #e5eaf2; }
-html.light input.mp-entry:disabled { color: #475569 !important; }
+html.light input.mp-entry:disabled { color: #0f172a !important; }
 .mp-subhead { background-color: #0f1b33; }
 html.light .mp-subhead { background-color: #e8eef8; }
 
 /* ---------- Readability pass (both themes) ---------- */
 /* Inline colours from the palette: deeper shades on white in Light mode (the dark sign-in panel keeps its own). */
-html.light [style^='color: rgb(16, 185, 129)']:not(.login-hero *), html.light [style*='; color: rgb(16, 185, 129)']:not(.login-hero *) { color: #047857 !important; }
-html.light [style^='color: rgb(52, 211, 153)']:not(.login-hero *), html.light [style*='; color: rgb(52, 211, 153)']:not(.login-hero *) { color: #047857 !important; }
-html.light [style^='color: rgb(110, 231, 183)']:not(.login-hero *), html.light [style*='; color: rgb(110, 231, 183)']:not(.login-hero *) { color: #047857 !important; }
-html.light [style^='color: rgb(167, 243, 208)']:not(.login-hero *), html.light [style*='; color: rgb(167, 243, 208)']:not(.login-hero *) { color: #047857 !important; }
-html.light [style^='color: rgb(6, 182, 212)']:not(.login-hero *), html.light [style*='; color: rgb(6, 182, 212)']:not(.login-hero *) { color: #0e7490 !important; }
-html.light [style^='color: rgb(34, 211, 238)']:not(.login-hero *), html.light [style*='; color: rgb(34, 211, 238)']:not(.login-hero *) { color: #0e7490 !important; }
-html.light [style^='color: rgb(103, 232, 249)']:not(.login-hero *), html.light [style*='; color: rgb(103, 232, 249)']:not(.login-hero *) { color: #0e7490 !important; }
-html.light [style^='color: rgb(163, 230, 53)']:not(.login-hero *), html.light [style*='; color: rgb(163, 230, 53)']:not(.login-hero *) { color: #4d7c0f !important; }
-html.light [style^='color: rgb(132, 204, 22)']:not(.login-hero *), html.light [style*='; color: rgb(132, 204, 22)']:not(.login-hero *) { color: #4d7c0f !important; }
-html.light [style^='color: rgb(245, 158, 11)']:not(.login-hero *), html.light [style*='; color: rgb(245, 158, 11)']:not(.login-hero *) { color: #b45309 !important; }
-html.light [style^='color: rgb(251, 191, 36)']:not(.login-hero *), html.light [style*='; color: rgb(251, 191, 36)']:not(.login-hero *) { color: #b45309 !important; }
-html.light [style^='color: rgb(252, 211, 77)']:not(.login-hero *), html.light [style*='; color: rgb(252, 211, 77)']:not(.login-hero *) { color: #b45309 !important; }
-html.light [style^='color: rgb(250, 204, 21)']:not(.login-hero *), html.light [style*='; color: rgb(250, 204, 21)']:not(.login-hero *) { color: #a16207 !important; }
-html.light [style^='color: rgb(234, 179, 8)']:not(.login-hero *), html.light [style*='; color: rgb(234, 179, 8)']:not(.login-hero *) { color: #a16207 !important; }
-html.light [style^='color: rgb(253, 164, 175)']:not(.login-hero *), html.light [style*='; color: rgb(253, 164, 175)']:not(.login-hero *) { color: #be123c !important; }
-html.light [style^='color: rgb(244, 63, 94)']:not(.login-hero *), html.light [style*='; color: rgb(244, 63, 94)']:not(.login-hero *) { color: #be123c !important; }
-html.light [style^='color: rgb(251, 113, 133)']:not(.login-hero *), html.light [style*='; color: rgb(251, 113, 133)']:not(.login-hero *) { color: #be123c !important; }
-html.light [style^='color: rgb(239, 68, 68)']:not(.login-hero *), html.light [style*='; color: rgb(239, 68, 68)']:not(.login-hero *) { color: #b91c1c !important; }
-html.light [style^='color: rgb(248, 113, 113)']:not(.login-hero *), html.light [style*='; color: rgb(248, 113, 113)']:not(.login-hero *) { color: #b91c1c !important; }
-html.light [style^='color: rgb(96, 165, 250)']:not(.login-hero *), html.light [style*='; color: rgb(96, 165, 250)']:not(.login-hero *) { color: #1d4ed8 !important; }
-html.light [style^='color: rgb(59, 130, 246)']:not(.login-hero *), html.light [style*='; color: rgb(59, 130, 246)']:not(.login-hero *) { color: #1d4ed8 !important; }
-html.light [style^='color: rgb(147, 197, 253)']:not(.login-hero *), html.light [style*='; color: rgb(147, 197, 253)']:not(.login-hero *) { color: #1d4ed8 !important; }
-html.light [style^='color: rgb(56, 189, 248)']:not(.login-hero *), html.light [style*='; color: rgb(56, 189, 248)']:not(.login-hero *) { color: #0369a1 !important; }
-html.light [style^='color: rgb(14, 165, 233)']:not(.login-hero *), html.light [style*='; color: rgb(14, 165, 233)']:not(.login-hero *) { color: #0369a1 !important; }
-html.light [style^='color: rgb(167, 139, 250)']:not(.login-hero *), html.light [style*='; color: rgb(167, 139, 250)']:not(.login-hero *) { color: #6d28d9 !important; }
-html.light [style^='color: rgb(139, 92, 246)']:not(.login-hero *), html.light [style*='; color: rgb(139, 92, 246)']:not(.login-hero *) { color: #6d28d9 !important; }
-html.light [style^='color: rgb(196, 181, 253)']:not(.login-hero *), html.light [style*='; color: rgb(196, 181, 253)']:not(.login-hero *) { color: #6d28d9 !important; }
-html.light [style^='color: rgb(232, 121, 249)']:not(.login-hero *), html.light [style*='; color: rgb(232, 121, 249)']:not(.login-hero *) { color: #a21caf !important; }
-html.light [style^='color: rgb(192, 132, 252)']:not(.login-hero *), html.light [style*='; color: rgb(192, 132, 252)']:not(.login-hero *) { color: #7e22ce !important; }
-html.light [style^='color: rgb(45, 212, 191)']:not(.login-hero *), html.light [style*='; color: rgb(45, 212, 191)']:not(.login-hero *) { color: #0f766e !important; }
-html.light [style^='color: rgb(20, 184, 166)']:not(.login-hero *), html.light [style*='; color: rgb(20, 184, 166)']:not(.login-hero *) { color: #0f766e !important; }
-html.light [style^='color: rgb(249, 115, 22)']:not(.login-hero *), html.light [style*='; color: rgb(249, 115, 22)']:not(.login-hero *) { color: #c2410c !important; }
-html.light [style^='color: rgb(251, 146, 60)']:not(.login-hero *), html.light [style*='; color: rgb(251, 146, 60)']:not(.login-hero *) { color: #c2410c !important; }
-html.light [style^='color: rgb(148, 163, 184)']:not(.login-hero *), html.light [style*='; color: rgb(148, 163, 184)']:not(.login-hero *) { color: #475569 !important; }
-html.light [style^='color: rgb(244, 114, 182)']:not(.login-hero *), html.light [style*='; color: rgb(244, 114, 182)']:not(.login-hero *) { color: #be185d !important; }
+html.light [style^='color: rgb(16, 185, 129)']:not(.login-hero *), html.light [style*='; color: rgb(16, 185, 129)']:not(.login-hero *) { color: #064e3b !important; }
+html.light [style^='color: rgb(52, 211, 153)']:not(.login-hero *), html.light [style*='; color: rgb(52, 211, 153)']:not(.login-hero *) { color: #064e3b !important; }
+html.light [style^='color: rgb(110, 231, 183)']:not(.login-hero *), html.light [style*='; color: rgb(110, 231, 183)']:not(.login-hero *) { color: #064e3b !important; }
+html.light [style^='color: rgb(167, 243, 208)']:not(.login-hero *), html.light [style*='; color: rgb(167, 243, 208)']:not(.login-hero *) { color: #064e3b !important; }
+html.light [style^='color: rgb(6, 182, 212)']:not(.login-hero *), html.light [style*='; color: rgb(6, 182, 212)']:not(.login-hero *) { color: #164e63 !important; }
+html.light [style^='color: rgb(34, 211, 238)']:not(.login-hero *), html.light [style*='; color: rgb(34, 211, 238)']:not(.login-hero *) { color: #164e63 !important; }
+html.light [style^='color: rgb(103, 232, 249)']:not(.login-hero *), html.light [style*='; color: rgb(103, 232, 249)']:not(.login-hero *) { color: #164e63 !important; }
+html.light [style^='color: rgb(163, 230, 53)']:not(.login-hero *), html.light [style*='; color: rgb(163, 230, 53)']:not(.login-hero *) { color: #365314 !important; }
+html.light [style^='color: rgb(132, 204, 22)']:not(.login-hero *), html.light [style*='; color: rgb(132, 204, 22)']:not(.login-hero *) { color: #365314 !important; }
+html.light [style^='color: rgb(245, 158, 11)']:not(.login-hero *), html.light [style*='; color: rgb(245, 158, 11)']:not(.login-hero *) { color: #78350f !important; }
+html.light [style^='color: rgb(251, 191, 36)']:not(.login-hero *), html.light [style*='; color: rgb(251, 191, 36)']:not(.login-hero *) { color: #78350f !important; }
+html.light [style^='color: rgb(252, 211, 77)']:not(.login-hero *), html.light [style*='; color: rgb(252, 211, 77)']:not(.login-hero *) { color: #78350f !important; }
+html.light [style^='color: rgb(250, 204, 21)']:not(.login-hero *), html.light [style*='; color: rgb(250, 204, 21)']:not(.login-hero *) { color: #713f12 !important; }
+html.light [style^='color: rgb(234, 179, 8)']:not(.login-hero *), html.light [style*='; color: rgb(234, 179, 8)']:not(.login-hero *) { color: #713f12 !important; }
+html.light [style^='color: rgb(253, 164, 175)']:not(.login-hero *), html.light [style*='; color: rgb(253, 164, 175)']:not(.login-hero *) { color: #881337 !important; }
+html.light [style^='color: rgb(244, 63, 94)']:not(.login-hero *), html.light [style*='; color: rgb(244, 63, 94)']:not(.login-hero *) { color: #881337 !important; }
+html.light [style^='color: rgb(251, 113, 133)']:not(.login-hero *), html.light [style*='; color: rgb(251, 113, 133)']:not(.login-hero *) { color: #881337 !important; }
+html.light [style^='color: rgb(239, 68, 68)']:not(.login-hero *), html.light [style*='; color: rgb(239, 68, 68)']:not(.login-hero *) { color: #7f1d1d !important; }
+html.light [style^='color: rgb(248, 113, 113)']:not(.login-hero *), html.light [style*='; color: rgb(248, 113, 113)']:not(.login-hero *) { color: #7f1d1d !important; }
+html.light [style^='color: rgb(96, 165, 250)']:not(.login-hero *), html.light [style*='; color: rgb(96, 165, 250)']:not(.login-hero *) { color: #1e3a8a !important; }
+html.light [style^='color: rgb(59, 130, 246)']:not(.login-hero *), html.light [style*='; color: rgb(59, 130, 246)']:not(.login-hero *) { color: #1e3a8a !important; }
+html.light [style^='color: rgb(147, 197, 253)']:not(.login-hero *), html.light [style*='; color: rgb(147, 197, 253)']:not(.login-hero *) { color: #1e3a8a !important; }
+html.light [style^='color: rgb(56, 189, 248)']:not(.login-hero *), html.light [style*='; color: rgb(56, 189, 248)']:not(.login-hero *) { color: #0c4a6e !important; }
+html.light [style^='color: rgb(14, 165, 233)']:not(.login-hero *), html.light [style*='; color: rgb(14, 165, 233)']:not(.login-hero *) { color: #0c4a6e !important; }
+html.light [style^='color: rgb(167, 139, 250)']:not(.login-hero *), html.light [style*='; color: rgb(167, 139, 250)']:not(.login-hero *) { color: #4c1d95 !important; }
+html.light [style^='color: rgb(139, 92, 246)']:not(.login-hero *), html.light [style*='; color: rgb(139, 92, 246)']:not(.login-hero *) { color: #4c1d95 !important; }
+html.light [style^='color: rgb(196, 181, 253)']:not(.login-hero *), html.light [style*='; color: rgb(196, 181, 253)']:not(.login-hero *) { color: #4c1d95 !important; }
+html.light [style^='color: rgb(232, 121, 249)']:not(.login-hero *), html.light [style*='; color: rgb(232, 121, 249)']:not(.login-hero *) { color: #701a75 !important; }
+html.light [style^='color: rgb(192, 132, 252)']:not(.login-hero *), html.light [style*='; color: rgb(192, 132, 252)']:not(.login-hero *) { color: #581c87 !important; }
+html.light [style^='color: rgb(45, 212, 191)']:not(.login-hero *), html.light [style*='; color: rgb(45, 212, 191)']:not(.login-hero *) { color: #134e4a !important; }
+html.light [style^='color: rgb(20, 184, 166)']:not(.login-hero *), html.light [style*='; color: rgb(20, 184, 166)']:not(.login-hero *) { color: #134e4a !important; }
+html.light [style^='color: rgb(249, 115, 22)']:not(.login-hero *), html.light [style*='; color: rgb(249, 115, 22)']:not(.login-hero *) { color: #7c2d12 !important; }
+html.light [style^='color: rgb(251, 146, 60)']:not(.login-hero *), html.light [style*='; color: rgb(251, 146, 60)']:not(.login-hero *) { color: #7c2d12 !important; }
+html.light [style^='color: rgb(148, 163, 184)']:not(.login-hero *), html.light [style*='; color: rgb(148, 163, 184)']:not(.login-hero *) { color: #0f172a !important; }
+html.light [style^='color: rgb(244, 114, 182)']:not(.login-hero *), html.light [style*='; color: rgb(244, 114, 182)']:not(.login-hero *) { color: #831843 !important; }
 /* Important-flagged accent text classes in Light mode. */
-html.light .\!text-emerald-200:not(.login-hero *), html.light .\!text-emerald-300:not(.login-hero *) { color: #047857 !important; }
-html.light .\!text-cyan-200:not(.login-hero *), html.light .\!text-cyan-300:not(.login-hero *) { color: #0e7490 !important; }
-html.light .text-rose-300\/80 { color: #be123c; }
-html.light .text-cyan-300\/80 { color: #0e7490; }
+html.light .\!text-emerald-200:not(.login-hero *), html.light .\!text-emerald-300:not(.login-hero *) { color: #064e3b !important; }
+html.light .\!text-cyan-200:not(.login-hero *), html.light .\!text-cyan-300:not(.login-hero *) { color: #164e63 !important; }
+html.light .text-rose-300\/80 { color: #881337; }
+html.light .text-cyan-300\/80 { color: #164e63; }
 /* Faint dashes / arrows: readable in both themes. */
-.text-slate-600 { color: #6b7a90; }
-html.light .text-slate-600 { color: #64748b; }
-html.light [style^='color: rgb(226, 232, 240)'], html.light [style*='; color: rgb(226, 232, 240)'], html.light [style^='color: rgb(203, 213, 225)'], html.light [style*='; color: rgb(203, 213, 225)'] { color: #334155 !important; }
-html:not(.light) [style^='color: rgb(100, 116, 139)'], html:not(.light) [style*='; color: rgb(100, 116, 139)'] { color: #94a3b8 !important; }
+html.light [style^='color: rgb(226, 232, 240)'], html.light [style*='; color: rgb(226, 232, 240)'], html.light [style^='color: rgb(203, 213, 225)'], html.light [style*='; color: rgb(203, 213, 225)'] { color: #0f172a !important; }
+html:not(.light) [style^='color: rgb(100, 116, 139)'], html:not(.light) [style*='; color: rgb(100, 116, 139)'] { color: #cbd5e1 !important; }
 /* Holiday Calendar: busy days (strong cyan) get dark numbers. */
 .cal-xheavy { color: #0b1220 !important; font-weight: 700; }
 html.light .cal-heavy { color: #0b1220 !important; font-weight: 700; }
 /* Section colours: deeper shades on white in Light mode. */
-html.light [style^='color: rgb(236, 72, 153)']:not(.login-hero *), html.light [style*='; color: rgb(236, 72, 153)']:not(.login-hero *) { color: #be185d !important; }
-html.light [style^='color: rgb(217, 70, 239)']:not(.login-hero *), html.light [style*='; color: rgb(217, 70, 239)']:not(.login-hero *) { color: #a21caf !important; }
-html.light [style^='color: rgb(99, 102, 241)']:not(.login-hero *), html.light [style*='; color: rgb(99, 102, 241)']:not(.login-hero *) { color: #4338ca !important; }
-html.light [style^='color: rgb(34, 197, 94)']:not(.login-hero *), html.light [style*='; color: rgb(34, 197, 94)']:not(.login-hero *) { color: #15803d !important; }
+html.light [style^='color: rgb(236, 72, 153)']:not(.login-hero *), html.light [style*='; color: rgb(236, 72, 153)']:not(.login-hero *) { color: #831843 !important; }
+html.light [style^='color: rgb(217, 70, 239)']:not(.login-hero *), html.light [style*='; color: rgb(217, 70, 239)']:not(.login-hero *) { color: #701a75 !important; }
+html.light [style^='color: rgb(99, 102, 241)']:not(.login-hero *), html.light [style*='; color: rgb(99, 102, 241)']:not(.login-hero *) { color: #312e81 !important; }
+html.light [style^='color: rgb(34, 197, 94)']:not(.login-hero *), html.light [style*='; color: rgb(34, 197, 94)']:not(.login-hero *) { color: #14532d !important; }
 
 /* Project Storage background: the solar farm photo under a theme-coloured veil */
 .storage-bg { background-image: linear-gradient(rgba(3,10,16,0.72), rgba(3,10,16,0.92)), url(/solar-farm.jpg); }
@@ -249,16 +247,16 @@ body.drag-can :where(td, th, div, span, p, svg, rect, line, text) { cursor: grab
 body.drag-scrolling, body.drag-scrolling * { cursor: grabbing !important; user-select: none !important; }
 
 /* Master Schedule heading in Light mode: each kind of column has its own colour. */
-html.light .grid-table thead th[data-h='name'] { background: #dbe3ee; color: #1e293b !important; border-bottom-color: #64748b !important; font-weight: 700; }
-html.light .grid-table thead th[data-h='qty'] { background: #cfe6fd; color: #075985 !important; border-bottom-color: #0284c7 !important; font-weight: 700; }
-html.light .grid-table thead th[data-h='done'] { background: #cdf3ea; color: #115e59 !important; border-bottom-color: #0d9488 !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='name'] { background: #dbe3ee; color: #020617 !important; border-bottom-color: #64748b !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='qty'] { background: #cfe6fd; color: #0c4a6e !important; border-bottom-color: #0284c7 !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='done'] { background: #cdf3ea; color: #134e4a !important; border-bottom-color: #0d9488 !important; font-weight: 700; }
 html.light .grid-table thead th[data-h='pct'] { background: #c9f2d6; color: #14532d !important; border-bottom-color: #16a34a !important; font-weight: 700; }
 html.light .grid-table thead th[data-h='status'] { background: #dcdffe; color: #3730a3 !important; border-bottom-color: #4f46e5 !important; font-weight: 700; }
-html.light .grid-table thead th[data-h='actual'] { background: #c5eef7; color: #155e75 !important; border-bottom-color: #0891b2 !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='actual'] { background: #c5eef7; color: #164e63 !important; border-bottom-color: #0891b2 !important; font-weight: 700; }
 html.light .grid-table thead th[data-h='plan'] { background: #fde9b8; color: #78350f !important; border-bottom-color: #d97706 !important; font-weight: 700; }
 html.light .grid-table thead th[data-h='incharge'] { background: #e6dcfe; color: #5b21b6 !important; border-bottom-color: #7c3aed !important; font-weight: 700; }
-html.light .grid-table thead th[data-h='reason'] { background: #fdd5dc; color: #9f1239 !important; border-bottom-color: #e11d48 !important; font-weight: 700; }
-html.light .grid-table thead th[data-h='actions'] { background: #dbe3ee; color: #1e293b !important; border-bottom-color: #64748b !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='reason'] { background: #fdd5dc; color: #881337 !important; border-bottom-color: #e11d48 !important; font-weight: 700; }
+html.light .grid-table thead th[data-h='actions'] { background: #dbe3ee; color: #020617 !important; border-bottom-color: #64748b !important; font-weight: 700; }
 html.light .grid-table thead th[data-h] span { color: inherit !important; }
 
 /* Master Schedule: the column lines run from the heading through the section rows to the last row. */
@@ -270,3 +268,78 @@ html.light .sched-lines { --col-line: #b6c2d2; }
 .sched-lines .sec-row td { border-top-color: color-mix(in srgb, var(--sec) 50%, transparent); border-bottom-color: color-mix(in srgb, var(--sec) 50%, transparent) !important; }
 /* the title has to be able to lie over the next cells without widening its own columns */
 .sched-lines .sec-row td:first-child { max-width: 0; overflow: visible; }
+
+/* ---------- Strong letters on every page: near-black on white, near-white on dark ---------- */
+/* A slightly heavier normal letter; bold text stays bold. */
+body { font-weight: 500; }
+/* Dark mode: coloured text uses its bright shade. */
+html:not(.light) :is(.text-rose-300, .text-rose-400, .text-rose-500) { color: #fecdd3; }
+html:not(.light) :is(.text-cyan-300, .text-cyan-400, .text-cyan-500) { color: #a5f3fc; }
+html:not(.light) :is(.text-emerald-300, .text-emerald-400, .text-emerald-500) { color: #a7f3d0; }
+html:not(.light) :is(.text-violet-300, .text-violet-400, .text-violet-500) { color: #ddd6fe; }
+html:not(.light) :is(.text-blue-300, .text-blue-400, .text-blue-500) { color: #bfdbfe; }
+html:not(.light) :is(.text-sky-300, .text-sky-400, .text-sky-500) { color: #bae6fd; }
+html:not(.light) :is(.text-amber-300, .text-amber-400, .text-amber-500) { color: #fde68a; }
+html:not(.light) :is(.text-orange-300, .text-orange-400, .text-orange-500) { color: #fed7aa; }
+html:not(.light) :is(.text-red-300, .text-red-400, .text-red-500) { color: #fecaca; }
+html:not(.light) :is(.text-teal-300, .text-teal-400, .text-teal-500) { color: #99f6e4; }
+html:not(.light) :is(.text-indigo-300, .text-indigo-400, .text-indigo-500) { color: #c7d2fe; }
+html:not(.light) :is(.text-purple-300, .text-purple-400, .text-purple-500) { color: #e9d5ff; }
+html:not(.light) :is(.text-pink-300, .text-pink-400, .text-pink-500) { color: #fbcfe8; }
+html:not(.light) :is(.text-green-300, .text-green-400, .text-green-500) { color: #bbf7d0; }
+html:not(.light) :is(.text-fuchsia-300, .text-fuchsia-400, .text-fuchsia-500) { color: #f5d0fe; }
+html:not(.light) .text-solar-gold, html:not(.light) .text-solar-amber, html:not(.light) .text-brand-emerald { color: #6ee7b7; }
+html:not(.light) .text-brand-rose { color: #fda4af; }
+html:not(.light) .text-brand-cyan { color: #67e8f9; }
+html:not(.light) .text-rose-300\/80 { color: #fecdd3; }
+html:not(.light) .text-cyan-300\/80 { color: #a5f3fc; }
+html:not(.light) .text-amber-300\/80 { color: #fde68a; }
+html.light .text-amber-200\/90, html.light .text-amber-300\/80 { color: #78350f; }
+html:not(.light) [style^='color: rgb(16, 185, 129)'], html:not(.light) [style*='; color: rgb(16, 185, 129)'] { color: #6ee7b7 !important; }
+html:not(.light) [style^='color: rgb(6, 182, 212)'], html:not(.light) [style*='; color: rgb(6, 182, 212)'] { color: #67e8f9 !important; }
+html:not(.light) [style^='color: rgb(34, 211, 238)'], html:not(.light) [style*='; color: rgb(34, 211, 238)'] { color: #a5f3fc !important; }
+html:not(.light) [style^='color: rgb(245, 158, 11)'], html:not(.light) [style*='; color: rgb(245, 158, 11)'] { color: #fcd34d !important; }
+html:not(.light) [style^='color: rgb(251, 191, 36)'], html:not(.light) [style*='; color: rgb(251, 191, 36)'] { color: #fde68a !important; }
+html:not(.light) [style^='color: rgb(244, 63, 94)'], html:not(.light) [style*='; color: rgb(244, 63, 94)'] { color: #fda4af !important; }
+html:not(.light) [style^='color: rgb(251, 113, 133)'], html:not(.light) [style*='; color: rgb(251, 113, 133)'] { color: #fecdd3 !important; }
+html:not(.light) [style^='color: rgb(239, 68, 68)'], html:not(.light) [style*='; color: rgb(239, 68, 68)'] { color: #fca5a5 !important; }
+html:not(.light) [style^='color: rgb(248, 113, 113)'], html:not(.light) [style*='; color: rgb(248, 113, 113)'] { color: #fecaca !important; }
+html:not(.light) [style^='color: rgb(59, 130, 246)'], html:not(.light) [style*='; color: rgb(59, 130, 246)'] { color: #93c5fd !important; }
+html:not(.light) [style^='color: rgb(96, 165, 250)'], html:not(.light) [style*='; color: rgb(96, 165, 250)'] { color: #bfdbfe !important; }
+html:not(.light) [style^='color: rgb(14, 165, 233)'], html:not(.light) [style*='; color: rgb(14, 165, 233)'] { color: #7dd3fc !important; }
+html:not(.light) [style^='color: rgb(56, 189, 248)'], html:not(.light) [style*='; color: rgb(56, 189, 248)'] { color: #bae6fd !important; }
+html:not(.light) [style^='color: rgb(139, 92, 246)'], html:not(.light) [style*='; color: rgb(139, 92, 246)'] { color: #c4b5fd !important; }
+html:not(.light) [style^='color: rgb(167, 139, 250)'], html:not(.light) [style*='; color: rgb(167, 139, 250)'] { color: #ddd6fe !important; }
+html:not(.light) [style^='color: rgb(20, 184, 166)'], html:not(.light) [style*='; color: rgb(20, 184, 166)'] { color: #5eead4 !important; }
+html:not(.light) [style^='color: rgb(45, 212, 191)'], html:not(.light) [style*='; color: rgb(45, 212, 191)'] { color: #99f6e4 !important; }
+html:not(.light) [style^='color: rgb(249, 115, 22)'], html:not(.light) [style*='; color: rgb(249, 115, 22)'] { color: #fdba74 !important; }
+html:not(.light) [style^='color: rgb(251, 146, 60)'], html:not(.light) [style*='; color: rgb(251, 146, 60)'] { color: #fed7aa !important; }
+html:not(.light) [style^='color: rgb(236, 72, 153)'], html:not(.light) [style*='; color: rgb(236, 72, 153)'] { color: #f9a8d4 !important; }
+html:not(.light) [style^='color: rgb(244, 114, 182)'], html:not(.light) [style*='; color: rgb(244, 114, 182)'] { color: #fbcfe8 !important; }
+html:not(.light) [style^='color: rgb(217, 70, 239)'], html:not(.light) [style*='; color: rgb(217, 70, 239)'] { color: #f0abfc !important; }
+html:not(.light) [style^='color: rgb(232, 121, 249)'], html:not(.light) [style*='; color: rgb(232, 121, 249)'] { color: #f5d0fe !important; }
+html:not(.light) [style^='color: rgb(192, 132, 252)'], html:not(.light) [style*='; color: rgb(192, 132, 252)'] { color: #e9d5ff !important; }
+html:not(.light) [style^='color: rgb(99, 102, 241)'], html:not(.light) [style*='; color: rgb(99, 102, 241)'] { color: #a5b4fc !important; }
+html:not(.light) [style^='color: rgb(34, 197, 94)'], html:not(.light) [style*='; color: rgb(34, 197, 94)'] { color: #86efac !important; }
+html:not(.light) [style^='color: rgb(132, 204, 22)'], html:not(.light) [style*='; color: rgb(132, 204, 22)'] { color: #bef264 !important; }
+html:not(.light) [style^='color: rgb(234, 179, 8)'], html:not(.light) [style*='; color: rgb(234, 179, 8)'] { color: #fde047 !important; }
+html:not(.light) [style^='color: rgb(148, 163, 184)'], html:not(.light) [style*='; color: rgb(148, 163, 184)'] { color: #e2e8f0 !important; }
+/* Hint text inside empty boxes stays lighter than typed text, so the two are not mixed up. */
+input::placeholder, textarea::placeholder { color: #94a3b8 !important; font-weight: 400; }
+html.light input::placeholder, html.light textarea::placeholder { color: #64748b !important; }
+/* Graph letters with a fixed grey colour. */
+svg text[fill='#94a3b8'], svg text[fill='#64748b'] { fill: #e2e8f0; }
+html.light svg text[fill='#94a3b8'], html.light svg text[fill='#64748b'] { fill: #0f172a; }
+.recharts-cartesian-axis-tick-value { fill: #e2e8f0 !important; }
+html.light .recharts-cartesian-axis-tick-value { fill: #0f172a !important; }
+html.light svg text[fill='#f59e0b'] { fill: #78350f; }
+html.light svg text[fill='#fbbf24'] { fill: #78350f; }
+html.light svg text[fill='#34d399'] { fill: #064e3b; }
+html.light svg text[fill='#10b981'] { fill: #064e3b; }
+html.light svg text[fill='#38bdf8'] { fill: #0c4a6e; }
+html.light svg text[fill='#3b82f6'] { fill: #1e3a8a; }
+html.light svg text[fill='#f43f5e'] { fill: #881337; }
+html.light svg text[fill='#8b5cf6'] { fill: #4c1d95; }
+html.light .recharts-label, html.light .recharts-label tspan { fill: #064e3b !important; }
+html.light [style^='color: rgb(100, 116, 139)'], html.light [style*='; color: rgb(100, 116, 139)'] { color: #334155 !important; }
+.gantt-delay .opacity-80 { opacity: 1; }

@@ -172,7 +172,7 @@ export function CriticalPanel({ cv, colors, bySection }: { cv: CriticalView; col
                   <span className="flex items-center gap-2 truncate text-xs font-bold text-slate-100" title={r.key}><i className="h-4 w-1 shrink-0 rounded" style={{ background: color }} /><span className="truncate">{r.key}</span></span>
                   <div className="order-last col-span-2 flex items-center gap-2 sm:order-none sm:col-span-1">
                     <div className="flex h-5 overflow-hidden rounded-md" style={{ width: `${(tot / maxN) * 88}%`, minWidth: tot ? 6 : 0 }}>
-                      {(['Critical', 'High', 'Medium'] as const).map((k) => r[k] > 0 && <div key={k} className="flex items-center justify-center font-mono text-[10px] font-bold" style={{ width: `${(r[k] / tot) * 100}%`, background: SEVERITY_HEX[k], color: k === 'Medium' ? '#0f172a' : '#fff' }}>{r[k] / tot > 0.12 ? r[k] : ''}</div>)}
+                      {(['Critical', 'High', 'Medium'] as const).map((k) => r[k] > 0 && <div key={k} className="flex items-center justify-center font-mono text-[10px] font-bold" style={{ width: `${(r[k] / tot) * 100}%`, background: k === 'High' ? '#c2410c' : SEVERITY_HEX[k], color: k === 'Medium' ? '#0f172a' : '#fff' }}>{r[k] / tot > 0.12 ? r[k] : ''}</div>)}
                     </div>
                     <span className={clsx('font-mono text-sm font-bold', tot ? 'text-white' : 'text-slate-500')}>{tot}</span>
                   </div>
@@ -197,7 +197,7 @@ export function CriticalPanel({ cv, colors, bySection }: { cv: CriticalView; col
                   const sc2 = colors.get(it.section) ?? GREEN;
                   return (
                     <tr key={it.activityId} style={{ background: `${sc2}14` }}>
-                      <td className="rounded-l-lg px-2 py-2"><span className="rounded-md px-1.5 py-0.5 text-[10px] font-bold" style={{ background: SEVERITY_HEX[it.severity as 'Critical' | 'High'], color: '#fff' }}>{it.severity === 'Critical' ? 'CRIT' : 'HIGH'}</span></td>
+                      <td className="rounded-l-lg px-2 py-2"><span className="rounded-md px-1.5 py-0.5 text-[10px] font-bold" style={{ background: it.severity === 'High' ? '#c2410c' : SEVERITY_HEX[it.severity as 'Critical' | 'High'], color: '#fff' }}>{it.severity === 'Critical' ? 'CRIT' : 'HIGH'}</span></td>
                       <td className="px-2"><div className="flex items-center gap-2"><i className="h-8 w-1 shrink-0 rounded" style={{ background: sc2 }} /><div className="min-w-0"><div className="truncate"><b className="font-mono text-slate-100">{it.activityId}</b> <span className="text-slate-200">{it.activityName}</span></div><div className="truncate text-[10px]" style={{ color: sc2 }}>{it.section}</div></div></div></td>
                       <td className="px-2">
                         {[{ v: it.plannedPct, c: PLAN }, { v: it.progress, c: ACT }].map((b, i) => (
