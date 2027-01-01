@@ -17,7 +17,7 @@
 //        { action: 'deletePoLine', id }                  remove a row entered in the app (report rows cannot be removed)
 //        { action: 'linkPo', poNo, sNos?: number[] | null, manualPct?: number | null, workHeading?: string | null }   progress of a PO: its activities (S.No) or an entered %; its package of work
 // Physical progress is not stored here: it is read live from the Master Schedule.
-import { contractsHome, type ContractsHome } from '@/server/contractsShared';
+import { contractsHome, packageStation, stationOf, type ContractsHome } from '@/server/contractsShared';
 import { audit, body, handler, ok, requireUser } from '@/server/auth';
 import { assertProjectAccess } from '@/server/projectLock';
 import { getStore, HttpError } from '@/server/store';
@@ -51,7 +51,7 @@ async function load(home: ContractsHome) {
   const projectId = home.id;
   const [packages, payments, poLines, poLinks, poImport] = await Promise.all([listPackages(projectId), listPayments(projectId), listPoLines(projectId), getPoLinks(projectId), getPoImportInfo(projectId)]);
   const v = await virtualContracts(projectId, packages, poLines, poLinks);
-  return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport, ...(home.shared ? { shared: home.shared, activities: await home.activities() } : {}) };
+  return { packages, payments, poLines: [...poLines, ...v.lines], poLinks: { ...poLinks, ...v.links }, poImport, ...(home.shared ? { shared: home.shared, activities: await home.activities(packages) } : {}) };
 }
 
 /** A package shown as a contract is saved as a contract (with its activities) the first time it is changed. */
@@ -96,7 +96,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
 
   if (b.action === 'savePackage') {
     const x = (b.package ?? {}) as Record<string, unknown>;
-    const acts: Activity[] = await store.listActivities(id);
+    const acts: Activity[] = await home.all();
     const before = typeof x.id === 'string' && x.id ? await getPackage(x.id) : null;
     if (x.id && (!before || before.projectId !== id)) throw new HttpError(404, 'Package not found');
     const name = text(x.name, 120, 'Package name');
@@ -104,7 +104,9 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     // activities: by S.No (as shown in the Master Schedule) or by activity ID
     let activityIds: string[] = [];
     if (Array.isArray(x.sNos)) {
-      const bySno = new Map(acts.map((a) => [Number(a.sNo), a.activityId]));
+      // a contract of one station keeps to that station; all others take the (joint) Master Schedule
+      const station = packageStation(before);
+      const bySno = new Map(acts.filter((a) => stationOf(a.activityId) === station).map((a) => [Number(a.sNo), a.activityId]));
       const missing = (x.sNos as unknown[]).map(Number).filter((n) => !bySno.has(n));
       if (missing.length) throw new HttpError(400, `No activity with S.No ${snoListText(missing)} in this project`);
       activityIds = (x.sNos as unknown[]).map((n) => bySno.get(Number(n))!);
@@ -174,7 +176,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     if (!pkg || pkg.projectId !== id) throw new HttpError(404, 'Package not found');
     const field = b.field === 'share' || b.field === 'done' ? b.field : null;
     if (!field) throw new HttpError(400, "field must be 'share' or 'done'");
-    const acts: Activity[] = await store.listActivities(id);
+    const acts: Activity[] = await home.all();
     const act = packageActivities(pkg, acts).find((a) => a.activityId === b.activityId);
     if (!act) throw new HttpError(400, 'That activity is not in this package');
     const value = b.value == null || b.value === '' ? null : Number(b.value);
@@ -317,7 +319,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const pv = b.poValue == null || b.poValue === '' ? null : Number(b.poValue);
     if (pv != null && (!Number.isFinite(pv) || pv < 0 || pv > 1e12)) throw new HttpError(400, 'PO value must be 0 or more (₹)');
     // activities: by S.No and/or whole sections
-    const acts: Activity[] = await store.listActivities(id);
+    const acts: Activity[] = await home.all();
     const bySno = new Map(acts.map((a) => [Number(a.sNo), a]));
     const sNos = Array.isArray(b.sNos) ? (b.sNos as unknown[]).map(Number) : [];
     const missing = sNos.filter((n) => !bySno.has(n));
@@ -441,7 +443,7 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
     const links = await getPoLinks(id);
     const cur: { activityIds: string[]; manualPct: number | null; workHeading?: string | null } = { activityIds: [...(links[poNo]?.activityIds ?? [])], manualPct: links[poNo]?.manualPct ?? null, workHeading: links[poNo]?.workHeading ?? null };
     const oldHeading = cur.workHeading ?? null;
-    const acts: Activity[] = await store.listActivities(id);
+    const acts: Activity[] = await home.all();
     const bySno = new Map(acts.map((a) => [Number(a.sNo), a]));
     const show = (l: { activityIds: string[]; manualPct?: number | null }) =>
       [l.activityIds.length ? `S.No ${snoListText(acts.filter((a) => l.activityIds.includes(a.activityId)).map((a) => Number(a.sNo)))}` : '', l.manualPct != null ? `entered ${l.manualPct}%` : ''].filter(Boolean).join(' · ') || null;

@@ -29,11 +29,24 @@ for (const [n, c] of [['plan@', plan], ['admin@', mgmt]]) for (const [i, p] of S
   check(`${n} Station ${i + 1}: same contract, PO, paid and joint progress`, d.packages?.length === 1 && d.packages[0].contractValue === 1000 && d.packages[0].paid === 400 && d.payments.length === 2 && d.shared?.group === 'Rajasthan' && d.shared.stations === 3
     && d.activities.find((x) => x.activityId === a.activityId).progressPercent === 30, JSON.stringify({ ...d, activities: undefined }).slice(0, 300));
 }
+// one PO split over the stations: each contract takes the progress of its own station
+const scoped = S.map((p) => `${a.activityId}@${p.id}`);
+const ids = [];
+for (const [i, sid] of scoped.entries()) {
+  const q = await plan.call('POST', url(S[0]), { action: 'savePackage', package: { name: `Installation ${i + 1}`, contractor: 'V2', activityIds: [sid] } });
+  check(`split contract for Station ${i + 1} added`, q.status === 200, JSON.stringify(q.data).slice(0, 200));
+  ids.push(q.data.packages?.find((x) => x.name === `Installation ${i + 1}`)?.id);
+}
+r = (await plan.call('GET', url(S[2]))).data;
+check('each split contract has the progress of its own station', scoped.map((sid) => r.activities.find((x) => x.activityId === sid)?.progressPercent).join() === '90,0,0', JSON.stringify(scoped));
+const b2 = (await plan.call('GET', `/api/projects/${S[0].id}`)).data.activities[1];
+r = await plan.call('POST', url(S[1]), { action: 'savePackage', package: { ...r.packages.find((x) => x.id === ids[1]), activityIds: undefined, sNos: [a.sNo, b2.sNo], contractor: 'V3' } });
+check('edited by S.No: it stays with Station 2', r.status === 200 && r.data.packages.find((x) => x.id === ids[1]).activityIds.join() === [a, b2].map((x) => `${x.activityId}@${S[1].id}`).join(), JSON.stringify(r.data).slice(0, 300));
 r = (await plan.call('GET', url(other))).data;
 check('a project outside the group is not affected', r.packages.length === 0 && !r.shared && !r.activities);
 await site.call('POST', `/api/projects/${S[1].id}/unlock`, { password: 'pw-1' });
 check('user@ still has no access to contracts', (await site.call('GET', url(S[1]))).status === 403);
 r = await plan.call('POST', url(S[2]), { action: 'deletePackage', id });
-check('deleted from Station 3: gone in Station 1 too', r.status === 200 && (await plan.call('GET', url(S[0]))).data.packages.length === 0);
+check('deleted from Station 3: gone in Station 1 too', r.status === 200 && !(await plan.call('GET', url(S[0]))).data.packages.some((x) => x.id === id));
 for (const x of results) console.log(x.join('  '));
 process.exit(results.some((x) => x[0] === 'FAIL') ? 1 : 0);
